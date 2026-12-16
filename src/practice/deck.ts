@@ -1,0 +1,57 @@
+// Keep one exercise per decision, regardless of how many lines pass through it.
+// A reference into the book supplies the move order and the opponent's last move.
+import { moveChapters, type PNode, type RNode } from '../repertoire'
+import { positionBefore, type PracticeLine } from './lines'
+
+export interface Exercise {
+  key: string
+  position: PNode
+  move: RNode
+  line: PracticeLine
+  ply: number
+  chapter: number
+  /** First fork of this route, used to alternate variations. */
+  branch: number
+  /** Learn the preceding move of our own before introducing this one. */
+  prerequisite: string | null
+}
+
+export function buildDeck(lines: PracticeLine[], chapters: number[] | null): Exercise[] {
+  const selected = chapters ? new Set(chapters) : null
+  const seen = new Set<string>()
+  const deck: Exercise[] = []
+  for (const line of lines) {
+    let branch = -1
+    let next = 0
+    for (let ply = 0; ply < line.moves.length; ply++) {
+      const position = positionBefore(line, ply)
+      const move = line.moves[ply]
+      if (branch < 0 && position.moves.length > 1) branch = move.id
+      if (ply !== line.mine[next]) continue
+      const key = line.cards[next]
+      const prerequisite = line.cards[next - 1] ?? null
+      next++
+      if (seen.has(key)) continue
+      seen.add(key)
+      const chapter = moveChapters(move).find((c) => !selected || selected.has(c)) ?? line.chapter
+      deck.push({ key, position, move, line, ply, chapter, branch, prerequisite })
+    }
+  }
+  return deck.sort((a, b) => a.ply - b.ply)
+}
+
+export function atDepth(deck: Exercise[], maxMove: number | null): Exercise[] {
+  return maxMove == null ? deck : deck.filter((item) => item.move.moveNo <= maxMove)
+}
+
+/** Start a new variation at its root. If the position just played is on the
+ * incoming route, continue from there, even across a transposition. */
+export function replayStart(next: Exercise, solved: Exercise | null): number | null {
+  if (next.ply === 0 || next.position === solved?.position) return null
+  if (solved) {
+    for (let i = next.ply - 1; i > 0; i--) {
+      if (positionBefore(next.line, i) === solved.move.pos) return i
+    }
+  }
+  return 0
+}

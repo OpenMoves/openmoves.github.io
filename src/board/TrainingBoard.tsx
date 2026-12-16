@@ -1,0 +1,165 @@
+import { Chessground } from '@lichess-org/chessground'
+import type { Api } from '@lichess-org/chessground/api'
+import type { Dests, Key, SquareClasses } from '@lichess-org/chessground/types'
+import '@lichess-org/chessground/assets/chessground.base.css'
+import { Chess, type Move } from 'chess.js'
+import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Color } from '../pgn/types'
+import { PIECE_SPRITE } from './pieceSprite'
+import './training-board.css'
+
+const roles: Record<string, string> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
+const team = (c: Color): 'white' | 'black' => (c === 'w' ? 'white' : 'black')
+
+// Use the project's existing, trusted Cburnett sprite for Chessground's CSS pieces.
+const pieceStyles = Array.from(
+  PIECE_SPRITE.matchAll(/<symbol id="op-([wb])([kqrbnp])"[^>]*>(.*?)<\/symbol>/g),
+  ([, color, role, body]) => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 36 36">${body}</svg>`
+    return `.training-board piece.${team(color as Color)}.${roles[role]}{background-image:url("data:image/svg+xml,${encodeURIComponent(svg)}")}`
+  },
+).join('\n')
+
+/** Keep chess.js in charge of legality, notation, en passant and promotion choices. */
+export function boardMoves(fen: string) {
+  const chess = new Chess(fen)
+  const dests: Dests = new Map()
+  const moves = new Map<string, Move[]>()
+  const add = (move: Move, to: Key) => {
+    const key = move.from + to
+    const previous = moves.get(key)
+    if (previous) previous.push(move)
+    else {
+      moves.set(key, [move])
+      const squares = dests.get(move.from) ?? []
+      squares.push(to)
+      dests.set(move.from, squares)
+    }
+  }
+  for (const move of chess.moves({ verbose: true })) {
+    add(move, move.to)
+    if (move.isKingsideCastle() || move.isQueensideCastle())
+      add(move, ((move.isKingsideCastle() ? 'h' : 'a') + move.from[1]) as Key)
+  }
+  return { dests, moves, check: chess.inCheck(), turnColor: team(chess.turn()) }
+}
+
+interface Props {
+  fen: string
+  color: Color
+  last?: { from: string; to: string }
+  mark?: { sq: string; tone: 'wrong' | 'other' | 'right' | 'hint' }
+  arrow?: { from: string; to: string }
+  speed?: number
+  enabled: boolean
+  onPlay(move: Move): void
+}
+
+export function TrainingBoard({ fen, color, last, mark, arrow, speed = 1, enabled, onPlay }: Props) {
+  const el = useRef<HTMLDivElement>(null)
+  const api = useRef<Api | null>(null)
+  const [promotions, setPromotions] = useState<Move[] | null>(null)
+  const legal = useMemo(() => boardMoves(fen), [fen])
+  const play = useEffectEvent((from: Key, to: Key) => {
+    const options = legal.moves.get(from + to)
+    if (!enabled || !options) return
+    if (options.length > 1) setPromotions(options)
+    else onPlay(options[0])
+  })
+
+  // A new exercise mounts a fresh board so unrelated positions never morph into each other.
+  useLayoutEffect(() => {
+    const board = Chessground(el.current!, {
+      fen,
+      orientation: team(color),
+      ranksPosition: 'left',
+      disableContextMenu: true,
+      animation: { enabled: !window.matchMedia('(prefers-reduced-motion: reduce)').matches },
+      premovable: { enabled: false },
+      movable: {
+        free: false,
+        rookCastle: true,
+        events: {
+          after: (from, to) => {
+            if (api.current === board) play(from, to)
+          },
+        },
+      },
+    })
+    api.current = board
+    return () => {
+      api.current = null
+      board.destroy()
+    }
+  }, [])
+
+  useLayoutEffect(() => {
+    api.current!.set({ animation: { duration: Math.round(220 / speed) } })
+  }, [speed])
+
+  useLayoutEffect(() => {
+    const board = api.current!
+    board.cancelMove()
+    board.set({
+      fen,
+      turnColor: legal.turnColor,
+      check: legal.check,
+      lastMove: last ? [last.from as Key, last.to as Key] : undefined,
+      movable: { color: enabled ? team(color) : undefined, dests: enabled ? legal.dests : new Map() },
+    })
+    if (!enabled) setPromotions(null)
+  }, [fen, legal, color, enabled, last?.from, last?.to])
+
+  useLayoutEffect(() => {
+    const custom: SquareClasses = new Map()
+    if (mark) custom.set(mark.sq as Key, 'feedback-' + mark.tone)
+    api.current!.set({ highlight: { custom } })
+    api.current!.setAutoShapes(arrow ? [{ orig: arrow.from as Key, dest: arrow.to as Key, brush: 'green' }] : [])
+  }, [mark?.sq, mark?.tone, arrow?.from, arrow?.to])
+
+  const cancel = () => {
+    setPromotions(null)
+    api.current?.set({
+      fen,
+      turnColor: legal.turnColor,
+      check: legal.check,
+      lastMove: last ? [last.from as Key, last.to as Key] : undefined,
+      movable: { color: team(color), dests: legal.dests },
+    })
+  }
+
+  return (
+    <div className="training-board" role="group" aria-label="Practice board">
+      <style>{pieceStyles}</style>
+      <div ref={el} className="cg-wrap" />
+      {promotions && (
+        <div
+          className="promote"
+          role="group"
+          aria-label="Promote to"
+          onClick={cancel}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') cancel()
+          }}
+        >
+          {['q', 'n', 'r', 'b'].map((p) => (
+            <button
+              key={p}
+              aria-label={`Promote to ${roles[p]}`}
+              autoFocus={p === 'q'}
+              onClick={(event) => {
+                event.stopPropagation()
+                setPromotions(null)
+                onPlay(promotions.find((move) => move.promotion === p)!)
+              }}
+            >
+              <svg viewBox="0 0 40 40" aria-hidden="true">
+                <use href={`#op-${color}${p}`} />
+              </svg>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

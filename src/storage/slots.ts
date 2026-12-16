@@ -5,14 +5,15 @@
 //   reduce/white/state        review progress (switches, reviewed branch points, place)
 //   practice/white/meta       …
 //   practice/white/text
-//   practice/white/settings   depth, chapters, whether new moves are shown first
+//   practice/white/settings   depth, chapters, move hints, sound, playback speed, auto-advance
 //   practice/white/progress   spaced-repetition cards, one per position and your move there
-//   practice/white/summary    line counts for the start page
+//   practice/white/summary    move counts for the start page
 //
 // and the same under …/black/…. Small preferences stay in localStorage.
 
 import { hashText } from '../doc'
 import type { Color } from '../pgn/types'
+import type { SoundSet } from '../practice/sound'
 import type { PracticeSummary, Progress } from '../practice/srs'
 import type { Order, SideFilter } from '../repertoire'
 import { memoryKV, openIndexedDb, type KV } from './kv'
@@ -67,6 +68,11 @@ export interface PracticeSettings {
   chapters: number[] | null
   /** Show a move you haven't seen before asking for it. */
   showNew: boolean
+  /** Optional for files saved before trainer controls were added. */
+  sound?: boolean
+  soundSet?: SoundSet
+  autoNext?: boolean
+  playbackSpeed?: number
 }
 
 export const DEFAULT_PRACTICE: PracticeSettings = { maxMove: null, chapters: null, showNew: true }

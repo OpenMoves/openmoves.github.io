@@ -15,7 +15,7 @@ export interface Route {
 export function parseRoute(hash: string): Route {
   const [page, side] = hash.replace(/^#\/?/, '').split(/[/?]/)
   return {
-    page: page === 'practice' ? 'practice' : 'reduce',
+    page: page === 'reduce' ? 'reduce' : 'practice',
     color: side === 'white' ? 'w' : side === 'black' ? 'b' : null,
   }
 }

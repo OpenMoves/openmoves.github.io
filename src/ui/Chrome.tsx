@@ -12,11 +12,11 @@ export function AppHeader({ page, children }: { page: Page; children?: ReactNode
         <span>OpenUp</span>
       </a>
       <nav className="tabs" aria-label="Tools">
-        <a href={routeHref({ page: 'reduce', color: null })} aria-current={page === 'reduce' ? 'page' : undefined}>
-          Reduce
-        </a>
         <a href={routeHref({ page: 'practice', color: null })} aria-current={page === 'practice' ? 'page' : undefined}>
           Practice
+        </a>
+        <a href={routeHref({ page: 'reduce', color: null })} aria-current={page === 'reduce' ? 'page' : undefined}>
+          Reduce
         </a>
       </nav>
       {children}
@@ -39,6 +39,13 @@ export function Footer({ children }: { children?: ReactNode }) {
           stockfish.js
         </a>
         , <a href="./engine/COPYING.txt">GPLv3</a>)
+      </span>
+      <span>
+        Practice board by{' '}
+        <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noreferrer">
+          Lichess Chessground
+        </a>{' '}
+        (<a href="https://github.com/lichess-org/chessground#license" target="_blank" rel="noreferrer">GPLv3+</a>)
       </span>
       <span>
         Chess pieces by{' '}

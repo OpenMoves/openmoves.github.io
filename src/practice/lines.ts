@@ -117,8 +117,3 @@ export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
   lines.forEach((l, i) => (l.index = i))
   return lines
 }
-
-/** The deepest move number any line reaches (for the depth slider). */
-export function deepestMove(rep: Repertoire): number {
-  return Math.max(1, rep.original.lastMoveNo)
-}

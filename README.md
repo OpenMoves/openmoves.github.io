@@ -1,18 +1,60 @@
 # OpenUp
 
-Cut your opening repertoire down to what you want to learn, then learn it by playing it.
+Practice your opening repertoire one decision at a time. Trim it to the variations you want to learn.
 
 **Live:** https://smanahian.github.io/OpenUp/
 
-OpenUp has two tools:
-
-- **Reduce** walks you through every position where a repertoire PGN offers more than one
-  move. You switch off the lines you don't want and download a smaller PGN.
-- **Practice** drills a repertoire on the board. The book plays the opponent's moves and you
-  play yours, line by line, as deep as you choose, with spaced repetition.
+OpenUp opens in **Practice**. It mixes positions from your PGN and schedules reviews for
+each move you play. **Reduce** lets you switch off unwanted variations and download
+a smaller PGN or send it straight to Practice.
 
 Each tool keeps a **White** and a **Black** repertoire, remembered separately in your browser.
 There is no login and no server. Files never leave your device.
+
+## Practice
+
+1. Add a PGN for White or Black, try a sample, or use the reduced repertoire for that side.
+2. Pick chapters and a training depth. You can also start on a specific decision from
+   **Browse moves**. Turn off **Show me a new move** to try new positions from memory.
+3. For a new move, play your side from the starting position. The trainer plays the
+   opponent's replies. Once you reach the new move, play it to finish the exercise.
+   The trainer then picks another question from across your repertoire.
+4. For reviews, the trainer plays the moves leading to your turn. If your last move
+   leads into the review, play continues from there. Use **Skip replay** to jump to
+   your turn or **Replay** to watch the moves you've already played.
+5. Adjust **Playback speed** from 0.5× to 2× for both replies and replays.
+   Under **Board sound**, choose **Standard** or **Soft**. **Preview** plays
+   a move followed by a capture. Each side remembers its own settings.
+   Turn off automatic advancement to pause after each result and read the PGN comments.
+6. Change **Training depth** at any time. It limits the move number for your side.
+   **All moves** brings the deeper positions back with their progress intact.
+
+### How the trainer chooses a position
+
+- Each distinct position and response has one review schedule, even when several
+  variations reach it. If your PGN contains several responses in the same position,
+  another book response gets a reminder without a penalty.
+- Due moves come first. New moves start near the opening and alternate between
+  variations at the same depth when possible. A new continuation follows a move
+  you've already seen.
+- Rehearsing earlier moves leaves their review dates unchanged. A hint or mistake
+  while getting to a new move schedules a review of the specific move you missed.
+  The session tally counts only the selected question.
+- A hint or mistake resets the move for review after two other questions. A new move
+  shown by the trainer comes back after three. If needed, the trainer mixes in weak
+  moves you know or shortens the gap for a small repertoire.
+- Successful recall when due extends the interval to 4 hours, 1 day, 3 days, 1 week,
+  2 weeks, 30 days, 90 days and finally 180 days. Practicing early leaves the due date
+  unchanged. **Keep practicing** prioritizes weaker moves.
+
+| Control | Action |
+| --- | --- |
+| Drag or click | Move a piece. You can also drop the king on its rook to castle. |
+| Right-click or right-drag | Draw a circle or arrow. |
+| `H` | Highlight the piece, then show the move. |
+| `R` | Replay the moves leading to this position or stop replay. |
+| `Enter` or `→` | Advance after a correct move. |
+| Speaker | Mute or enable board sounds. |
 
 ## Reduce
 
@@ -66,44 +108,6 @@ under another kept line is not duplicated.
 | `N` | next branch point you haven't reviewed |
 | `U` or `Ctrl/⌘+Z` | undo |
 
-## Practice
-
-1. **Add a PGN** to the White or the Black slot, or use **Use my reduced repertoire** to take
-   the reduced version of the same side from Reduce. Any PGN works, reduced or not.
-2. **Choose what to practice**: up to which move (6, 10, 15… or whole lines), which chapters,
-   and whether a move you haven't seen yet is shown before you are asked for it.
-3. **Play.** A session goes one line at a time from the starting position. The book plays
-   the opponent's moves; you make yours by dragging or clicking. A new move is shown with an
-   arrow the first time. A wrong move is shown, taken back, and you try again; a second wrong
-   move (or **Hint**, `H`) shows the answer. At the end of a line you see which moves need
-   work, and `Enter` starts the next one.
-
-How lines are chosen:
-
-- **Every way through the file is a line**, ending on your own move: an opponent move you
-  have no answer to is nothing to practice. A move order that transposes into a position
-  practiced in an earlier line stops there and says which line it joins.
-- **Files with several moves of yours in one position** (unreduced files) are fine. Each
-  of your moves is in its own line. If you play one of your other moves, OpenUp tells you
-  it is in your repertoire too, without counting it as a mistake, and asks for the move
-  of the line you are on.
-- **Spaced repetition** works per move. Each of your moves (position plus move) climbs a
-  ladder of waiting times when you recall it on time: 4 hours, 1 day, 3 days, 1 week,
-  2 weeks, 1 month, 3 months, 6 months. A wrong move or a hint sends it back to the bottom,
-  and it comes back in the same session. Due lines come first, then new lines in book order.
-  A line you just learned is tested again after one other line. When nothing is left,
-  **Keep practicing** goes through your weakest lines. Progress is kept by position, so it
-  carries over when you change the depth, between move orders, and to a new version of the
-  same file.
-- Any line can also be practiced directly from the list of all lines.
-
-| Key | Action |
-| --- | --- |
-| drag or click | make a move (drop the king on its rook to castle) |
-| `H` | hint: first the piece, then the move |
-| `R` | start the line again |
-| `Enter` | next line |
-
 ## Saved data
 
 Everything is stored in your browser (IndexedDB), per side and per tool, until you remove
@@ -118,7 +122,7 @@ slot of its side automatically.
 
 ## Development
 
-Requires Node 20.19+ (or 22.12+).
+Use Node 24 or newer for Chessground.
 
 ```sh
 npm install
@@ -139,15 +143,20 @@ src/
   storage/kv.ts         small key-value store on IndexedDB (in memory if unavailable)
   storage/slots.ts      the White/Black slots of both tools, migration from older versions
   storage/backup.ts     backup and restore of everything saved
-  practice/lines.ts     practice lines (depth, chapters, transpositions)
-  practice/srs.ts       spaced repetition and choosing the next line
-  practice/*.tsx        practice screens (overview, trainer, list of lines)
+  practice/lines.ts     routes through selected chapters, including transpositions
+  practice/deck.ts      unique move exercises and depth filtering
+  practice/playback.ts  turns for new moves, review playback and timing
+  practice/srs.ts       spaced repetition and choosing the next position
+  practice/sound.ts     playback and caching of board sounds
+  practice/*.tsx        overview, move browser, training controls and trainer
+  board/TrainingBoard.tsx  Chessground integration and promotion picker
   engine/uci.ts         UCI conversation with Stockfish in a Web Worker
   engine/analysis.ts    what to analyse and when, results cache, React hook
   engine/score.ts       score formatting and move grading
   pages/                start pages, opening and filling slots
   ui/                   board, review screen, dialogs and other components
 scripts/copy-engine.mjs  copies the engine from node_modules to public/engine/
+scripts/render-board-sounds.mjs  generates the local move and capture clips
 tests/
 ```
 
@@ -174,6 +183,14 @@ from a folder, and no server rewrites are needed.
 
 ## Credits
 
+- The trainer uses [Chessground](https://github.com/lichess-org/chessground) by the
+  Lichess team with the project's existing piece set.
+  Before publishing, review [Chessground's GPL distribution terms](https://github.com/lichess-org/chessground#license).
+  The library requires GPL distribution of the combined work and source access for site users.
+- **Standard** and **Soft** are original, synthesized wooden impacts. The timing and
+  tonal balance were informed by the acoustic measurements published by
+  [chess-sounds-gen](https://github.com/chessvault-app/chess-sounds-gen).
+  Run `node scripts/render-board-sounds.mjs` to regenerate the WAV files without any samples.
 - Move validation by [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause).
 - Analysis by [Stockfish](https://github.com/official-stockfish/Stockfish) via
   [stockfish.js](https://github.com/nmrugg/stockfish.js), licensed

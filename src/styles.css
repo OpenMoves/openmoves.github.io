@@ -1330,75 +1330,6 @@ kbd {
   stroke-dasharray: 3 22;
 }
 
-/* ---- playing on the board ------------------------------------------------------------ */
-
-.board.movable {
-  cursor: pointer;
-  touch-action: none;
-}
-.board.dragging {
-  cursor: grabbing;
-}
-.board .piece.sliding {
-  animation: piece-slide 0.18s ease-out;
-}
-@keyframes piece-slide {
-  from {
-    transform: translate(var(--dx), var(--dy));
-  }
-}
-.board .piece.lifted {
-  pointer-events: none;
-  filter: drop-shadow(0 6px 6px rgb(0 0 0 / 0.35));
-}
-.board .selected {
-  fill: rgb(20 85 30 / 0.5);
-}
-.board .drag-over {
-  fill: rgb(20 85 30 / 0.3);
-}
-.board .target {
-  fill: rgb(20 85 30 / 0.5);
-  pointer-events: none;
-}
-.board .target.capture {
-  fill: none;
-  stroke: rgb(20 85 30 / 0.55);
-  stroke-width: 9;
-}
-.board .mark-hint {
-  fill: rgb(47 111 214 / 0.45);
-}
-.board .mark-wrong {
-  fill: rgb(200 50 40 / 0.6);
-}
-.board .mark-other {
-  fill: rgb(47 111 214 / 0.4);
-}
-.board .mark-right {
-  fill: rgb(21 120 27 / 0.45);
-}
-.arrow-hint {
-  color: var(--arrow-keep);
-  opacity: 0.85;
-}
-.promotion-shade {
-  fill: rgb(0 0 0 / 0.4);
-}
-.promotion-choice {
-  cursor: pointer;
-}
-.promotion-choice circle {
-  fill: #f4f1ea;
-  stroke: #8a8577;
-  stroke-width: 2;
-}
-.promotion-choice:hover circle {
-  fill: #fff;
-  stroke: var(--arrow-keep);
-  stroke-width: 4;
-}
-
 /* ---- practice ------------------------------------------------------------------------ */
 
 .setup-head {
@@ -1581,17 +1512,81 @@ kbd {
   color: var(--accent);
 }
 
-.round {
+/* ---- adaptive practice -------------------------------------------------------------- */
+
+.trainer {
+  min-height: 100svh;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
 }
-.round-head {
+.trainer .top-actions {
+  margin-left: auto;
+}
+.trainer .topbar {
+  z-index: 15;
+}
+.trainer .footer {
+  margin-top: auto;
+}
+.drill-grid {
+  width: 100%;
+  margin: 0 auto;
+  padding: clamp(1rem, 3vh, 2rem) 1.5rem 1rem;
+  display: grid;
+  justify-content: center;
+  align-items: start;
+  gap: 1rem clamp(1rem, 2.5vw, 2.25rem);
+  grid-template-columns: minmax(0, clamp(410px, calc(100svh - 175px), 736px)) minmax(320px, 380px);
+  grid-template-rows: max-content max-content max-content 1fr;
+}
+.drill-board {
+  grid-row: 1 / 5;
+  min-width: 0;
+}
+.drill-path {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+  line-height: 1.7;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.drill-path span {
+  overflow: auto;
+  max-height: 4.8rem;
+  overflow-wrap: anywhere;
+}
+.drill-path button {
+  flex: none;
+}
+.drill-grid .card {
+  padding: 1.2rem 1.3rem;
+}
+.drill-task, .drill-settings, .drill-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.drill-task {
+  min-height: 14.75rem;
+  align-items: flex-start;
+}
+.drill-context {
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-  font-size: 0.9rem;
+  gap: 0.65rem;
+  color: var(--muted);
+  font-size: 0.87rem;
+  white-space: nowrap;
+}
+.drill-context span:nth-child(3) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .badge.reason-new {
   background: var(--mine-soft);
@@ -1601,75 +1596,146 @@ kbd {
   background: var(--theirs-soft);
   color: var(--theirs);
 }
-.status {
-  min-height: 3.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
+.drill-task h1, .drill-task h2 {
+  font-weight: 700;
+  font-size: clamp(1.35rem, 2.2vw, 1.65rem);
+  letter-spacing: -0.02em;
 }
-.status p {
+.drill-task p, .drill-stats p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
-.status-prompt {
-  font-size: 1.1rem;
+.drill-task .context {
+  max-height: 8rem;
+  overflow: auto;
 }
-.status-prompt .badge {
-  margin-right: 0.35rem;
-  vertical-align: 0.15em;
-}
-.status-result {
-  font-weight: 600;
-}
-.status-result.right {
-  color: var(--accent);
-}
-.status-result.wrong {
-  color: var(--danger);
-}
-.status-result.other {
-  color: var(--mine);
-}
-.round-done h2 {
-  font-size: 1.3rem;
-  margin-bottom: 0.4rem;
-}
-.round-done p {
-  margin: 0 0 0.6rem;
-}
-.round-comments .context {
-  margin: 0;
-}
-.round-comments {
+.drill-task .row-actions, .drill-task > .btn {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 0.4rem;
+  margin-top: auto;
+  min-height: 2.5rem;
 }
-.round-actions {
-  padding-top: 0.25rem;
+.drill-task .btn.primary {
+  width: 100%;
 }
-.session {
+.drill-task .replay-progress {
+  width: 100%;
+  margin: auto 0 1rem;
+}
+.depth-label, .training-option {
   display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-  font-size: 0.92rem;
-}
-.practice-moves .pm.mine {
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   font-weight: 650;
 }
-.practice-moves .pm.slipped {
-  color: var(--danger);
-  text-decoration: underline wavy;
-  text-underline-offset: 3px;
+.depth-label strong {
+  font-size: 0.9rem;
+  color: var(--accent);
 }
-.practice-moves .pm.ask {
-  border: 1px dashed var(--faint);
+.training-option {
+  flex-wrap: wrap;
+}
+.training-option select {
+  padding: 0.3rem 0.5rem;
+  font: inherit;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.training-option .sound-preview {
+  margin-left: auto;
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+.sound-preview span {
+  font-size: 0.7rem;
+}
+.depth input[type='range'] {
+  display: block;
+  margin: 0.6rem 0 0.3rem;
+  cursor: pointer;
+}
+.depth-presets .chip {
+  font-variant-numeric: tabular-nums;
+  min-width: 2.5rem;
+}
+.drill-settings .check {
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.92rem;
+}
+.drill-settings .check input {
+  margin: 0;
+}
+.drill-stats h2 {
+  font-size: 1rem;
+  font-weight: 650;
+}
+.session-tally {
+  display: flex;
+  font-variant-numeric: tabular-nums;
+}
+.session-tally span {
+  flex: 1;
+  font-size: 0.85rem;
   color: var(--muted);
 }
-.caught-up h2 {
-  font-size: 1.3rem;
+.session-tally strong {
+  display: block;
+  color: var(--text);
+  font-size: 1.4rem;
+  line-height: 1.25;
 }
-.caught-up p {
-  margin: 0;
+.session-tally span:first-child strong {
+  color: var(--accent);
+}
+@media (max-width: 810px) {
+  .trainer .topbar {
+    position: static;
+  }
+  .trainer .file-chip {
+    display: none;
+  }
+  .drill-grid {
+    grid-template-columns: minmax(0, 560px);
+    grid-template-rows: auto;
+    padding: 0.75rem;
+    gap: 0.8rem;
+  }
+  .drill-board {
+    grid-row: auto;
+  }
+  .drill-grid .card {
+    padding: 1rem;
+  }
+  .drill-task {
+    gap: 0.55rem;
+    min-height: 0;
+  }
+  .drill-path {
+    margin-top: 0.35rem;
+  }
+  .drill-path span {
+    max-height: 3.15rem;
+  }
+}
+@media (max-width: 520px) {
+  .trainer .topbar {
+    gap: 0.35rem;
+  }
+  .trainer .sound-toggle span, .trainer .brand span {
+    display: none;
+  }
+  .trainer .top-actions .btn {
+    padding: 0.4rem 0.65rem;
+  }
 }
 
 /* ---- download dialog -------------------------------------------------------------- */

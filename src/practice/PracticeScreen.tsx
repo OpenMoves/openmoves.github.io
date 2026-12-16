@@ -1,6 +1,6 @@
 // A practice file: its settings and progress, and the sessions played from it.
 
-import { useDeferredValue, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { resetProgress, saveProgress, saveSettings, store, type PracticeSettings } from '../storage/slots'
@@ -9,9 +9,12 @@ import { confirm } from '../ui/dialogs'
 import { plural, sideName, timeAgo } from '../ui/format'
 import { LearnBar } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
-import { LineList } from './LineList'
-import { buildLines, deepestMove, type PracticeLine } from './lines'
-import { answer, countLines, extraLine, nextLine, summarize, type Outcome, type Pick, type Progress } from './srs'
+import { buildDeck, atDepth, type Exercise } from './deck'
+import { TrainingControls } from './TrainingControls'
+import { MoveList } from './MoveList'
+import { unlockAudio } from './sound'
+import { buildLines } from './lines'
+import { answer, countMoves, pickNext, summarize, type Outcome, type Progress } from './srs'
 import { Trainer } from './Trainer'
 
 interface Props {
@@ -24,32 +27,41 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
   const { rep } = doc
   const [settings, setSettings] = useState<PracticeSettings>(doc.settings)
   const [progress, setProgress] = useState<Progress>(doc.progress)
-  const [running, setRunning] = useState<Pick | null>(null)
-  // Lines follow the settings a moment later, so dragging the depth slider stays smooth.
-  const wanted = useDeferredValue(settings)
-  const lines = useMemo(
-    () => buildLines(rep, { color, maxMove: wanted.maxMove, chapters: wanted.chapters }),
-    [rep, color, wanted.maxMove, wanted.chapters],
-  )
+  const [running, setRunning] = useState<Exercise | null>(null)
+  const [saveFailed, setSaveFailed] = useState(false)
+  // Changing depth only filters the existing deck. No parsing or rebuilding paths mid-session.
+  const all = useMemo(() => {
+    const lines = buildLines(rep, { color, maxMove: null, chapters: settings.chapters })
+    return buildDeck(lines, settings.chapters)
+  }, [rep, color, settings.chapters])
+  const deck = useMemo(() => atDepth(all, settings.maxMove), [all, settings.maxMove])
+  const deepest = useMemo(() => all.reduce((n, item) => Math.max(n, item.move.moveNo), 1), [all])
+
+  const start = (item: Exercise) => {
+    if (settings.sound !== false) unlockAudio(settings.soundSet)
+    setRunning(item)
+  }
 
   useEffect(() => {
-    void saveSettings(store(), color, settings)
+    void saveSettings(store(), color, settings).catch(() => setSaveFailed(true))
   }, [color, settings])
 
   // Progress (and the counts on the start page) are saved shortly after each answer, and
   // whatever is still waiting when the page is hidden or left.
-  const pending = useRef<{ progress: Progress; lines: PracticeLine[] } | null>(null)
+  const pending = useRef<{ progress: Progress; deck: Exercise[] } | null>(null)
   const flush = useEffectEvent(() => {
     const p = pending.current
     if (!p) return
     pending.current = null
-    void saveProgress(store(), color, p.progress, summarize(p.lines, p.progress, Date.now()))
+    void saveProgress(store(), color, p.progress, summarize(p.deck, p.progress, Date.now())).catch(() =>
+      setSaveFailed(true),
+    )
   })
   useEffect(() => {
-    pending.current = { progress, lines }
+    pending.current = { progress, deck }
     const t = setTimeout(() => flush(), 400)
     return () => clearTimeout(t)
-  }, [progress, lines])
+  }, [progress, deck])
   useEffect(() => {
     const onHide = () => document.visibilityState === 'hidden' && flush()
     document.addEventListener('visibilitychange', onHide)
@@ -80,7 +92,10 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
       <Trainer
         color={color}
         doc={doc}
-        lines={lines}
+        deck={deck}
+        deepest={deepest}
+        saveFailed={saveFailed}
+        onSettings={setSettings}
         progress={progress}
         settings={settings}
         first={running}
@@ -95,10 +110,11 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
       doc={doc}
       settings={settings}
       onSettings={setSettings}
-      lines={lines}
-      stale={wanted !== settings}
+      deck={deck}
+      deepest={deepest}
+      saveFailed={saveFailed}
       progress={progress}
-      onStart={setRunning}
+      onStart={start}
       onBack={onBack}
       onReset={reset}
     />
@@ -110,41 +126,47 @@ interface SetupProps {
   doc: PracticeDoc
   settings: PracticeSettings
   onSettings(s: PracticeSettings): void
-  lines: PracticeLine[]
-  /** The lines are still being worked out for new settings. */
-  stale: boolean
+  deck: Exercise[]
+  deepest: number
+  saveFailed: boolean
   progress: Progress
-  onStart(p: Pick): void
+  onStart(p: Exercise): void
   onBack(): void
   onReset(): void
 }
 
-function Setup({ color, doc, settings, onSettings, lines, stale, progress, onStart, onBack, onReset }: SetupProps) {
+function Setup({
+  color,
+  doc,
+  settings,
+  onSettings,
+  deck,
+  deepest,
+  saveFailed,
+  progress,
+  onStart,
+  onBack,
+  onReset,
+}: SetupProps) {
   const { rep } = doc
-  const deepest = deepestMove(rep)
-  const depth = Math.min(settings.maxMove ?? deepest, deepest)
   const chapters = rep.games.length
-  const counts = useMemo(() => {
-    const now = Date.now()
-    return countLines(summarize(lines, progress, now).lines, now)
-  }, [lines, progress])
-  const first = useMemo(() => nextLine(lines, progress, Date.now(), null), [lines, progress])
+  const now = Date.now()
+  const counts = countMoves(summarize(deck, progress, now), now)
+  const first = pickNext(deck, progress, now)
   const touched = Object.keys(progress).length > 0
 
   const start = () => {
-    const p = first ?? extraLine(lines, progress, [])
+    const p = pickNext(deck, progress, Date.now(), [], true)
     if (p) onStart(p)
   }
-  const label =
-    first?.reason === 'due'
-      ? `Review ${plural(counts.due, 'due line')}`
-      : first?.reason === 'new'
-        ? counts.learned + counts.due
-          ? 'Learn the next line'
-          : 'Start learning'
-        : 'Practice anyway'
+  const label = !first
+    ? 'Practice anyway'
+    : counts.due
+      ? 'Review moves'
+      : counts.learned
+        ? 'Continue learning'
+        : 'Start learning'
 
-  const setDepth = (v: number) => onSettings({ ...settings, maxMove: v >= deepest ? null : v })
   const toggleChapter = (i: number) => {
     const current = settings.chapters ?? rep.games.map((_, j) => j)
     const nextSet = current.includes(i) ? current.filter((c) => c !== i) : [...current, i].sort((a, b) => a - b)
@@ -168,6 +190,7 @@ function Setup({ color, doc, settings, onSettings, lines, stale, progress, onSta
           </button>
         </section>
         <Warnings warnings={doc.warnings} />
+        {saveFailed && <p className="warn">Could not save your practice data in this browser.</p>}
 
         <div className="setup-grid">
           <section className="card setup-card">
@@ -176,18 +199,25 @@ function Setup({ color, doc, settings, onSettings, lines, stale, progress, onSta
               <Count n={counts.due} label="due" tone="due" />
               <Count n={counts.fresh} label="new" />
               <Count n={counts.learned} label="learned" tone="learned" />
-              <span className="muted">of {plural(counts.total, 'line')}</span>
+              <span className="muted">of {plural(counts.total, 'move')}</span>
             </div>
             <LearnBar counts={counts} />
-            {!first && counts.total > 0 && (
+            {first && (
               <p className="muted small">
-                Nothing is due{Number.isFinite(counts.nextDue) ? `; the next review is ${timeAgo(counts.nextDue)}` : ''}.
+                Play your side of the opening to reach each new move. On reviews, the trainer replays the opening
+                for you. Missed moves come back after a few other positions.
               </p>
             )}
-            <button className="btn primary big" onClick={start} disabled={!lines.length || stale}>
+            {!first && counts.total > 0 && (
+              <p className="muted small">
+                Nothing is due{Number.isFinite(counts.nextDue) ? `; the next review is ${timeAgo(counts.nextDue)}` : ''}
+                .
+              </p>
+            )}
+            <button className="btn primary big" onClick={start} disabled={!deck.length}>
               {label} →
             </button>
-            {counts.total === 0 && !stale && (
+            {counts.total === 0 && (
               <p className="warn">
                 {settings.chapters?.length === 0
                   ? 'Pick at least one chapter.'
@@ -198,37 +228,15 @@ function Setup({ color, doc, settings, onSettings, lines, stale, progress, onSta
 
           <section className="card setup-card">
             <h2>What to practice</h2>
-            <label className="depth">
-              <span>
-                Up to move <strong>{settings.maxMove == null ? `${deepest} (whole lines)` : depth}</strong>
-              </span>
-              <input
-                type="range"
-                min={1}
-                max={deepest}
-                value={depth}
-                onChange={(e) => setDepth(Number(e.target.value))}
-                aria-valuetext={settings.maxMove == null ? 'whole lines' : `move ${depth}`}
-              />
-              <span className="depth-presets">
-                {[6, 10, 15]
-                  .filter((n) => n < deepest)
-                  .map((n) => (
-                    <button key={n} className={`chip${settings.maxMove === n ? ' on' : ''}`} onClick={() => setDepth(n)}>
-                      {n}
-                    </button>
-                  ))}
-                <button className={`chip${settings.maxMove == null ? ' on' : ''}`} onClick={() => setDepth(deepest)}>
-                  Whole lines
-                </button>
-              </span>
-            </label>
+            <TrainingControls deepest={deepest} settings={settings} onSettings={onSettings} />
 
             {chapters > 1 && (
               <details className="chapters">
                 <summary>
                   Chapters:{' '}
-                  <strong>{settings.chapters ? `${settings.chapters.length} of ${chapters}` : `all ${chapters}`}</strong>
+                  <strong>
+                    {settings.chapters ? `${settings.chapters.length} of ${chapters}` : `all ${chapters}`}
+                  </strong>
                 </summary>
                 <div className="chapter-list">
                   <div className="chapter-bulk">
@@ -261,18 +269,13 @@ function Setup({ color, doc, settings, onSettings, lines, stale, progress, onSta
               />
               <span>
                 Show me a new move before asking for it
-                <span className="muted small"> (off: guess first; a wrong guess shows the move)</span>
+                <span className="muted small"> (turn off to try from memory)</span>
               </span>
             </label>
           </section>
         </div>
 
-        <LineList
-          lines={lines}
-          progress={progress}
-          titles={chapters > 1 ? rep.titles : null}
-          onPick={(line, status) => onStart({ line, reason: status === 'learned' ? 'extra' : status })}
-        />
+        <MoveList deck={deck} progress={progress} titles={chapters > 1 ? rep.titles : null} onPick={onStart} />
 
         {touched && (
           <p className="muted small reset-row">

@@ -5,12 +5,9 @@
 // wrong, or need a hint for, goes back to the bottom and is asked again soon (Leitner boxes).
 // Cards are keyed by position, so progress carries over between move orders, between
 // depth settings, and to a new version of the same file.
-//
-// A line is new while some of your moves in it are unseen, due when one of its moves is
-// due, and learned otherwise.
 
 import type { PNode, RNode } from '../repertoire'
-import type { PracticeLine } from './lines'
+import type { Exercise } from './deck'
 
 export interface MoveCard {
   /** Rung on the ladder: 0 = just learned or just missed (asked again soon), 1… = recalled. */
@@ -59,121 +56,88 @@ export function answer(card: MoveCard | undefined, outcome: Outcome, now: number
   return { stage, due: now + INTERVALS[stage - 1], right: card.right + 1, wrong: card.wrong, last: now }
 }
 
-export type LineStatus = 'due' | 'new' | 'learned'
+export type MoveStatus = 'new' | 'due' | 'learned'
 
-export interface LineInfo {
-  status: LineStatus
-  /** Earliest due time among your moves you have seen (0 if none seen yet). */
-  due: number
-  /** Your moves in the line you haven't seen yet. */
-  unseen: number
-  /** Lowest rung among the moves you have seen (MAX_STAGE + 1 if none). */
-  weakest: number
-  /** Most recent time a move of the line came up (0 if never). */
-  last: number
+export function moveStatus(card: MoveCard | undefined, now: number): MoveStatus {
+  return !card ? 'new' : card.due <= now ? 'due' : 'learned'
 }
 
-export function lineInfo(line: PracticeLine, progress: Progress, now: number): LineInfo {
-  let due = 0
-  let unseen = 0
-  let weakest = MAX_STAGE + 1
-  let last = 0
-  for (const k of line.cards) {
-    const c = progress[k]
-    if (!c) {
-      unseen++
-      continue
-    }
-    if (!due || c.due < due) due = c.due
-    if (c.stage < weakest) weakest = c.stage
-    if (c.last > last) last = c.last
-  }
-  const status: LineStatus = unseen ? 'new' : due && due <= now ? 'due' : 'learned'
-  return { status, due, unseen, weakest, last }
-}
-
-export type PickReason = 'due' | 'new' | 'extra'
-
-export interface Pick {
-  line: PracticeLine
-  reason: PickReason
+export interface Attempt {
+  item: Exercise
+  outcome: Outcome
 }
 
 /**
- * The next line to practice: the most overdue line, else the first new line in book order.
- * The line just played is only repeated when there is nothing else, so a line learned a
- * moment ago is tested again after one other line.
+ * Pick a single decision. `recent` is newest first. Leave two intervening questions
+ * after a miss and three after a demonstration. Shorten that gap for small decks.
+ * A clean recall is already spaced by the card's due date.
  */
-export function nextLine(lines: PracticeLine[], progress: Progress, now: number, previous: PracticeLine | null): Pick | null {
-  let due: PracticeLine | null = null
-  let dueAt = Infinity
-  let fresh: PracticeLine | null = null
-  let fallback: Pick | null = null
-  for (const line of lines) {
-    const info = lineInfo(line, progress, now)
-    if (info.status === 'learned') continue
-    if (line === previous) {
-      fallback = { line, reason: info.status }
+export function pickNext(
+  deck: Exercise[],
+  progress: Progress,
+  now: number,
+  recent: Attempt[] = [],
+  extra = false,
+): Exercise | null {
+  let review: Exercise | null = null
+  let fresh: Exercise | null = null
+  let waiting: Exercise | null = null
+  let waitingGap = -1
+  let weakest: Exercise | null = null
+  const previous = recent[0]?.item
+  const avoid = new Set(recent.slice(0, Math.min(3, deck.length - 1)).map((a) => a.item.key))
+
+  for (const item of deck) {
+    const card = progress[item.key]
+    if (card && card.due > now) {
+      if (avoid.has(item.key)) continue
+      const best = weakest && progress[weakest.key]
+      if (!best || card.stage < best.stage || (card.stage === best.stage && card.last < best.last)) weakest = item
       continue
     }
-    if (info.status === 'due') {
-      if (info.due < dueAt) {
-        due = line
-        dueAt = info.due
-      }
-    } else if (!fresh) fresh = line
-  }
-  if (due) return { line: due, reason: 'due' }
-  if (fresh) return { line: fresh, reason: 'new' }
-  return fallback
-}
 
-/** When nothing is due or new: the weakest line, least recently practiced, not one of the last few. */
-export function extraLine(lines: PracticeLine[], progress: Progress, recent: PracticeLine[]): Pick | null {
-  let best: PracticeLine | null = null
-  let bestInfo: LineInfo | null = null
-  const skip = new Set(recent.slice(0, Math.min(3, lines.length - 1)))
-  for (const line of lines) {
-    if (skip.has(line)) continue
-    const info = lineInfo(line, progress, 0)
-    if (!bestInfo || info.weakest < bestInfo.weakest || (info.weakest === bestInfo.weakest && info.last < bestInfo.last)) {
-      best = line
-      bestInfo = info
+    const gap = recent.findIndex((a) => a.item.key === item.key)
+    if (gap >= 0 && gap < (recent[gap].outcome === 'wrong' ? 2 : 3)) {
+      if (gap > waitingGap) {
+        waiting = item
+        waitingGap = gap
+      }
+      continue
+    }
+
+    if (card) {
+      // Re-test recent misses as soon as the gap is up. Otherwise respect the due date.
+      const best = review && progress[review.key]
+      const samePriority = best && (card.stage === 0) === (best.stage === 0)
+      if (!best || (samePriority ? card.due < best.due : card.stage === 0)) review = item
+    } else if (!item.prerequisite || progress[item.prerequisite]) {
+      // The deck is shallowest first. At the same depth, vary the reply we face.
+      if (!fresh || (fresh.ply === item.ply && fresh.branch === previous?.branch && item.branch !== previous.branch)) {
+        fresh = item
+      }
     }
   }
-  return best ? { line: best, reason: 'extra' } : null
+
+  if (review || fresh) return review ?? fresh
+  // Near the end of a session, mix in weak known moves so the last difficult
+  // question still tests recall. Early correct answers don't advance their dates.
+  if (waiting) return weakest ?? waiting
+  return extra ? weakest : null
 }
 
-/** What the start page shows about a practice file, without parsing it again. */
-export interface PracticeSummary {
-  savedAt: number
-  /** One entry per line: earliest due time among the moves seen (0: none), and 1 if some moves are unseen. */
-  lines: [number, 0 | 1][]
+/** Older backups contain line counts. The next practice save replaces them with move due dates. */
+export type PracticeSummary =
+  { savedAt: number; moves: (number | null)[] } | { savedAt: number; lines: [number, 0 | 1][] }
+
+export function summarize(deck: Exercise[], progress: Progress, now: number) {
+  return { savedAt: now, moves: deck.map(({ key }) => progress[key]?.due ?? null) }
 }
 
-export function summarize(lines: PracticeLine[], progress: Progress, now: number): PracticeSummary {
-  return {
-    savedAt: now,
-    lines: lines.map((l) => {
-      const info = lineInfo(l, progress, now)
-      return [info.due, info.unseen ? 1 : 0]
-    }),
-  }
-}
-
-export interface LineCounts {
-  total: number
-  due: number
-  fresh: number
-  learned: number
-  /** Earliest time a learned line becomes due (Infinity if none). */
-  nextDue: number
-}
-
-export function countLines(entries: [number, 0 | 1][], now: number): LineCounts {
-  const out: LineCounts = { total: entries.length, due: 0, fresh: 0, learned: 0, nextDue: Infinity }
-  for (const [due, unseen] of entries) {
-    if (unseen) out.fresh++
+export function countMoves(summary: PracticeSummary, now: number) {
+  const dates = 'moves' in summary ? summary.moves : summary.lines.map(([due, unseen]) => (unseen ? null : due))
+  const out = { total: dates.length, due: 0, fresh: 0, learned: 0, nextDue: Infinity }
+  for (const due of dates) {
+    if (due == null) out.fresh++
     else if (due <= now) out.due++
     else {
       out.learned++

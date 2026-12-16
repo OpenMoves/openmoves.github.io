@@ -26,8 +26,8 @@ function PracticeHome() {
         <section className="hero">
           <h1>Practice your openings</h1>
           <p>
-            Play your repertoire move by move against the book. OpenUp plays the opponent's replies, shows you new
-            moves first, and brings back what you are about to forget, line by line, as deep as you choose.
+            Play the next move in positions from your repertoire. OpenUp mixes variations and brings back the moves
+            you find difficult.
           </p>
         </section>
         <StorageNote />
@@ -64,16 +64,16 @@ function PracticeHome() {
         </div>
         <section className="how">
           <div>
-            <strong>Play, don't read.</strong>
-            <span>You make your moves on the board; the opponent's moves come from your file, line by line.</span>
+            <strong>One new move at a time.</strong>
+            <span>Play your side of the opening to reach each new move. On reviews, watch the lead-up.</span>
           </div>
           <div>
             <strong>As deep as you like.</strong>
-            <span>Practice up to move 6, 10 or the end of every line, and only the chapters you pick.</span>
+            <span>Pick your chapters and adjust the move limit at any time, even during practice.</span>
           </div>
           <div>
             <strong>Spaced repetition.</strong>
-            <span>Each move comes back just before you would forget it. Mistakes come back soon.</span>
+            <span>Tricky moves return after a few other positions. Moves you remember wait longer.</span>
           </div>
         </section>
         <p className="saved-note muted">

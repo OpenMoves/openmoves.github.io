@@ -94,6 +94,14 @@ describe('slots', () => {
     expect((await readSlotInfo(kv, 'practice', 'b'))?.practice).toBeNull()
   })
 
+  it('remembers playback speed and board sounds independently for each side', async () => {
+    const kv = memoryKV()
+    const settings = await readSettings(kv, 'w')
+    await saveSettings(kv, 'w', { ...settings, playbackSpeed: 1.5, soundSet: 'soft', sound: false })
+    expect(await readSettings(kv, 'w')).toMatchObject({ playbackSpeed: 1.5, soundSet: 'soft', sound: false })
+    expect(await readSettings(kv, 'b')).toEqual(settings)
+  })
+
   it('only reports a review summary that belongs to the stored file', async () => {
     const kv = memoryKV()
     await saveFile(kv, 'reduce', 'w', 'a.pgn', PGN)

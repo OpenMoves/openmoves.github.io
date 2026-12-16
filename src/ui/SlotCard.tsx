@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { readPgnFile } from '../load'
 import type { Color } from '../pgn/types'
-import { countLines } from '../practice/srs'
+import { countMoves } from '../practice/srs'
 import { SAMPLES } from '../sample'
 import type { SlotInfo, Tool } from '../storage/slots'
 import type { UploadStatus } from '../pages/actions'
@@ -183,11 +183,11 @@ function ReviewLine({ info }: { info: SlotInfo }) {
 function PracticeLine({ info }: { info: SlotInfo }) {
   const s = info.practice
   if (!s) return <p className="slot-stats muted">Not practiced yet.</p>
-  const c = countLines(s.lines, Date.now())
+  const c = countMoves(s, Date.now())
   return (
     <>
       <p className="slot-stats">
-        {plural(c.total, 'line')} · {c.learned.toLocaleString()} learned ·{' '}
+        {plural(c.total, 'moves' in s ? 'move' : 'line')} · {c.learned.toLocaleString()} learned ·{' '}
         <span className={c.due ? 'due-text' : undefined}>{c.due.toLocaleString()} due</span> · {c.fresh.toLocaleString()} new
         <span className="muted"> · practiced {timeAgo(s.savedAt)}</span>
       </p>
@@ -196,11 +196,11 @@ function PracticeLine({ info }: { info: SlotInfo }) {
   )
 }
 
-/** Learned (and due) share of the lines. */
+/** Progress for the current practice selection. */
 export function LearnBar({ counts }: { counts: { total: number; learned: number; due: number } }) {
   const t = counts.total || 1
   return (
-    <div className="progress stacked" role="img" aria-label={`${counts.learned} of ${counts.total} lines learned, ${counts.due} due`}>
+    <div className="progress stacked" role="img" aria-label={`${counts.learned} of ${counts.total} learned, ${counts.due} due`}>
       <div style={{ width: `${(counts.learned / t) * 100}%` }} />
       <div className="due" style={{ width: `${(counts.due / t) * 100}%` }} />
     </div>
