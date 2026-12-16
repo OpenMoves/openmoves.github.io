@@ -49,17 +49,19 @@ export function stopSounds(): void {
   active.clear()
 }
 
-function play(ctx: AudioContext, buffer: AudioBuffer, delay = 0, rate = 1) {
+function play(ctx: AudioContext, buffer: AudioBuffer, volume: number, delay = 0, rate = 1) {
   const source = ctx.createBufferSource()
+  const gain = ctx.createGain()
+  gain.gain.value = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume / 100)) : 1
   source.buffer = buffer
   source.playbackRate.value = rate
-  source.connect(ctx.destination)
+  source.connect(gain).connect(ctx.destination)
   active.add(source)
   source.onended = () => active.delete(source)
   source.start(ctx.currentTime + delay)
 }
 
-export async function playMove(san: string, set: SoundSet = 'classic', wrong = false) {
+export async function playMove(san: string, set: SoundSet = 'classic', wrong = false, volume = 100) {
   const ctx = context
   if (!ctx) return
   const id = generation
@@ -68,10 +70,10 @@ export async function playMove(san: string, set: SoundSet = 'classic', wrong = f
   const buffer = await sample(ctx, clip)
   if (!buffer || id !== generation || ctx.state !== 'running') return
   // Keep the two close impacts exclusive to captures.
-  play(ctx, buffer, 0, wrong ? 0.78 : 1)
+  play(ctx, buffer, volume, 0, wrong ? 0.78 : 1)
 }
 
-export async function previewSounds(set: SoundSet) {
+export async function previewSounds(set: SoundSet, volume = 100) {
   stopSounds()
   unlockAudio(set)
   const ctx = context
@@ -79,6 +81,6 @@ export async function previewSounds(set: SoundSet) {
   const id = generation
   const [tap, take] = await Promise.all([sample(ctx, clips(set).move), sample(ctx, clips(set).capture)])
   if (id !== generation || ctx.state !== 'running') return
-  if (tap) play(ctx, tap)
-  if (take) play(ctx, take, 0.45)
+  if (tap) play(ctx, tap, volume)
+  if (take) play(ctx, take, volume, 0.45)
 }

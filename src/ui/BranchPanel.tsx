@@ -90,16 +90,11 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
   return (
     <div className="card branch">
       <div className={`turn ${mine ? 'mine' : 'theirs'}`}>
-        <span className="turn-pill">{mine ? 'Your move' : "Opponent's move"}</span>
-        <span className="turn-side">
-          {sideName(node.turn)} to play {came ? `after ${moveText(came)}` : 'from the starting position'}
+        <span className="turn-pill" title={`${sideName(node.turn)} to move`}>
+          {mine ? 'Your move' : 'Opponent’s move'}
         </span>
+        {came && <span className="turn-side">After {moveText(came)}</span>}
       </div>
-      <p className="turn-help">
-        {mine
-          ? 'Choose the move you want in your repertoire. One move per position is the easiest to learn; “Only this” keeps just that one.'
-          : 'Keep the replies you want to be ready for and switch off the ones you would rather not study.'}
-      </p>
       {context.map((text, i) => (
         <Context key={`${node.id}:${i}`} text={text} />
       ))}
@@ -140,7 +135,7 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
                   className="sim-pill"
                   title={`You play this in ${plural(similarFor(c).length, 'similar position')}`}
                 >
-                  ≈ Matches similar
+                  ≈ Same move
                 </span>
               )}
             </button>
@@ -162,7 +157,7 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
             <div className="cand-body">
               <div className="cand-stats">
                 {plural(stats.lines, 'line')}
-                {stats.branches > 0 && <> · {plural(stats.branches, 'branch point')}</>}
+                {stats.branches > 0 && <> · {plural(stats.branches, 'branch', 'branches')}</>}
                 {stats.lastMoveNo > 0 && <> · to move {stats.lastMoveNo}</>}
               </div>
               {cont.moves.length > 0 && (
@@ -195,20 +190,19 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
         <p className="engine-note">
           <span className="engine-dot" aria-hidden="true" />
           <span>
-            Stockfish prefers <strong>{nextMoveText(node, choice.san)}</strong> ({formatScore(choice.score)}), which isn't
-            in your file{mine ? '.' : '. You may want to prepare for it.'}
+            Stockfish · <strong>{nextMoveText(node, choice.san)}</strong> ({formatScore(choice.score)}) · Outside repertoire
           </span>
         </p>
       )}
 
       {kept === 0 && (
         <p className="warn">
-          Every move here is off, so {came ? `the line will end at ${moveText(came)}` : 'nothing will be left'}.
+          {came ? `This line ends after ${moveText(came)}.` : 'No moves kept from this position.'}
         </p>
       )}
 
       <div className="bulk">
-        <button className="btn small" onClick={() => onAll(true)} disabled={kept === node.moves.length}>
+        <button className="btn small" onClick={() => onAll(true)} disabled={kept === node.moves.length} title="Keep all (A)">
           Keep all
         </button>
         <button
@@ -216,7 +210,7 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
           onClick={() => onOnly(node.moves[0])}
           disabled={kept === 1 && node.moves[0].enabled}
         >
-          Keep main line only
+          Main line only
         </button>
         <button className="btn small ghost" onClick={() => onAll(false)} disabled={kept === 0}>
           Remove all
@@ -228,11 +222,11 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
 
 function ChapterList({ rep, node }: { rep: Repertoire; node: RNode }) {
   const names = moveChapters(node).map((i) => rep.titles[i])
-  if (names.length === rep.games.length) return <div className="cand-chapters">In every chapter</div>
-  if (names.length <= 2) return <div className="cand-chapters">In: {names.join(' · ')}</div>
+  if (names.length === rep.games.length) return <div className="cand-chapters">All chapters</div>
+  if (names.length <= 2) return <div className="cand-chapters">{names.join(' · ')}</div>
   return (
     <div className="cand-chapters" title={names.join('\n')}>
-      In {names.length} chapters: {names.slice(0, 2).join(' · ')} …
+      {names.length} chapters · {names.slice(0, 2).join(' · ')} …
     </div>
   )
 }
@@ -271,7 +265,7 @@ function EvalChip({ ev, quality, live }: { ev: MoveEval | undefined; quality: Qu
   return (
     <span
       className={`eval${quality ? ` q-${quality}` : ''}${live ? ' live' : ''}`}
-      title={`${verdict}Stockfish, depth ${ev.depth}, from White's point of view.`}
+      title={`${verdict}Stockfish at depth ${ev.depth}, from White’s perspective.`}
     >
       {formatScore(ev.score)}
     </span>
@@ -280,14 +274,14 @@ function EvalChip({ ev, quality, live }: { ev: MoveEval | undefined; quality: Qu
 
 function EngineBar({ depthNow, done }: { depthNow: number; done: boolean }) {
   const engine = useAnalysis()
-  let status: ReactNode = 'Off. Switch on to see a score for each move.'
+  let status: ReactNode = 'Off'
   if (engine.enabled) {
     status = null
-    if (engine.status === 'loading') status = 'Loading the engine…'
+    if (engine.status === 'loading') status = 'Loading…'
     else if (engine.status === 'failed')
       status = (
         <>
-          Couldn't start the engine.{' '}
+          Couldn’t start Stockfish.{' '}
           <button className="link" onClick={() => engine.retry()}>
             Try again
           </button>
@@ -295,11 +289,11 @@ function EngineBar({ depthNow, done }: { depthNow: number; done: boolean }) {
       )
     else if (engine.status === 'ready')
       status = done ? (
-        <>Depth {engine.depth} · scores from White's side</>
+        <>White’s perspective</>
       ) : (
         <>
           <span className="pulse" aria-hidden="true" />
-          Analysing · depth {depthNow}/{engine.depth}
+          Analyzing {depthNow}/{engine.depth}
         </>
       )
   }
@@ -359,7 +353,7 @@ function SimilarBox({
   const kept = node.moves.filter((c) => c.enabled)
   return (
     <div className="similar">
-      <div className="similar-head">In positions like this you play</div>
+      <div className="similar-head">Similar positions</div>
       <ul className={showAll ? 'expanded' : undefined}>
         {shown.map((d) => {
           const uci = uciOf(d.move)
@@ -381,12 +375,12 @@ function SimilarBox({
                 · {shortLineText(routeTo(rep, d.pos), 7)}
               </span>
               {!here ? (
-                <span className="similar-tag">Not offered here</span>
+                <span className="similar-tag">Outside this line</span>
               ) : same ? (
-                <span className="similar-tag ok">✓ Same here</span>
+                <span className="similar-tag ok">✓ Kept</span>
               ) : (
                 <button className="btn tiny" onClick={() => onUse(here)}>
-                  {off ? 'Use it here' : 'Keep only this here'}
+                  Only this
                 </button>
               )}
             </li>
@@ -395,9 +389,7 @@ function SimilarBox({
       </ul>
       {similar.length > SIMILAR_SHOWN && (
         <button className="link similar-more" onClick={() => setShowAll((v) => !v)} aria-expanded={showAll}>
-          {showAll
-            ? 'Show fewer'
-            : `Show all ${similar.length} similar positions (${similar.length - SIMILAR_SHOWN} more)`}
+          {showAll ? 'Show fewer' : `Show all ${similar.length}`}
         </button>
       )}
     </div>

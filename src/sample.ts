@@ -10,8 +10,6 @@ const WHITE_E4 = `[Event "Sample: 1.e4 repertoire for White"]
 [Result "*"]
 [Orientation "white"]
 
-{A small 1.e4 repertoire with too many choices. Pick one move for White wherever
-there are several, and keep only the Black replies you want to prepare for.}
 1. e4 e5 {The Open Game.} (1... c5 {The Sicilian Defence.} 2. Nf3 (2. Nc3
 {The Closed Sicilian.} 2... Nc6 3. g3 g6 4. Bg2 Bg7 5. d3 d6) 2... d6 (2... Nc6
 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 e5 6. Ndb5 d6) (2... e6 3. d4 cxd4 4. Nxd4 a6 5.
@@ -74,8 +72,8 @@ export interface Sample {
 }
 
 export const SAMPLES: Sample[] = [
-  { id: 'white-e4', label: '1.e4 for White', fileName: 'sample-1e4-white.pgn', pgn: WHITE_E4 },
-  { id: 'black-caro', label: 'Caro-Kann for Black (4 chapters)', fileName: 'sample-caro-kann-black.pgn', pgn: BLACK_CARO },
+  { id: 'white-e4', label: '1.e4', fileName: 'sample-1e4-white.pgn', pgn: WHITE_E4 },
+  { id: 'black-caro', label: 'Caro-Kann', fileName: 'sample-caro-kann-black.pgn', pgn: BLACK_CARO },
 ]
 
 export const SAMPLE_PGN = WHITE_E4 + '\n' + BLACK_CARO

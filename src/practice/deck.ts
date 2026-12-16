@@ -12,6 +12,8 @@ export interface Exercise {
   chapter: number
   /** First fork of this route, used to alternate variations. */
   branch: number
+  /** First playable reply at each opponent fork, shared across this deck. */
+  opponentForks: ReadonlyMap<PNode, RNode>
   /** Learn the preceding move of our own before introducing this one. */
   prerequisite: string | null
 }
@@ -20,6 +22,8 @@ export function buildDeck(lines: PracticeLine[], chapters: number[] | null): Exe
   const selected = chapters ? new Set(chapters) : null
   const seen = new Set<string>()
   const deck: Exercise[] = []
+  const firstReplies = new Map<PNode, RNode>()
+  const opponentForks = new Map<PNode, RNode>()
   for (const line of lines) {
     let branch = -1
     let next = 0
@@ -28,13 +32,24 @@ export function buildDeck(lines: PracticeLine[], chapters: number[] | null): Exe
       const move = line.moves[ply]
       if (branch < 0 && position.moves.length > 1) branch = move.id
       if (ply !== line.mine[next]) continue
+      // Count only replies that lead to a prompt in the selected lines. The
+      // full position can include excluded chapters or unanswered sidelines.
+      if (ply > 0) {
+        const before = positionBefore(line, ply - 1)
+        if (before.moves.length > 1) {
+          const reply = line.moves[ply - 1]
+          const first = firstReplies.get(before)
+          if (!first) firstReplies.set(before, reply)
+          else if (first !== reply) opponentForks.set(before, first)
+        }
+      }
       const key = line.cards[next]
       const prerequisite = line.cards[next - 1] ?? null
       next++
       if (seen.has(key)) continue
       seen.add(key)
       const chapter = moveChapters(move).find((c) => !selected || selected.has(c)) ?? line.chapter
-      deck.push({ key, position, move, line, ply, chapter, branch, prerequisite })
+      deck.push({ key, position, move, line, ply, chapter, branch, opponentForks, prerequisite })
     }
   }
   return deck.sort((a, b) => a.ply - b.ply)

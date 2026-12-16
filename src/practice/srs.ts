@@ -19,9 +19,25 @@ export interface MoveCard {
   wrong: number
   /** Last time it came up (ms since 1970). */
   last: number
+  /** A move recalled from a similar position. Cleared on the next attempt. */
+  confusedWith?: string
 }
 
 export type Progress = Record<string, MoveCard>
+
+export interface ScheduleSettings {
+  /** Intervening questions before retrying a miss or a guided move. */
+  retryGap?: number
+  shownGap?: number
+  /** Affects only new intervals scheduled after a successful recall. */
+  reviewPace?: 'frequent' | 'standard' | 'relaxed'
+}
+
+export const MAX_RETRY_GAP = 10
+
+function validGap(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isInteger(value) && value >= 0 && value <= MAX_RETRY_GAP ? value : fallback
+}
 
 const HOUR = 3_600_000
 
@@ -41,19 +57,28 @@ export function cardKey(from: PNode, move: RNode): string {
  */
 export type Outcome = 'learned' | 'right' | 'wrong'
 
-export function answer(card: MoveCard | undefined, outcome: Outcome, now: number): MoveCard {
+export function answer(
+  card: MoveCard | undefined,
+  outcome: Outcome,
+  now: number,
+  confusedWith?: string,
+  settings: ScheduleSettings = {},
+): MoveCard {
   if (outcome === 'wrong') {
-    return { stage: 0, due: now, right: card?.right ?? 0, wrong: (card?.wrong ?? 0) + 1, last: now }
+    const missed = { stage: 0, due: now, right: card?.right ?? 0, wrong: (card?.wrong ?? 0) + 1, last: now }
+    return confusedWith ? { ...missed, confusedWith } : missed
   }
-  if (!card) {
-    // Shown first: ask again soon. Known without being shown: straight to the first rung.
-    return outcome === 'learned'
-      ? { stage: 0, due: now, right: 0, wrong: 0, last: now }
-      : { stage: 1, due: now + INTERVALS[0], right: 1, wrong: 0, last: now }
+  if (!card && outcome === 'learned') return { stage: 0, due: now, right: 0, wrong: 0, last: now }
+  if (card && card.due > now) return { ...card, right: card.right + 1, last: now } // early: no promotion
+  const stage = Math.min((card?.stage ?? 0) + 1, MAX_STAGE)
+  const scale = settings.reviewPace === 'frequent' ? 0.5 : settings.reviewPace === 'relaxed' ? 2 : 1
+  return {
+    stage,
+    due: now + INTERVALS[stage - 1] * scale,
+    right: (card?.right ?? 0) + 1,
+    wrong: card?.wrong ?? 0,
+    last: now,
   }
-  if (card.due > now) return { ...card, right: card.right + 1, last: now } // early: no promotion
-  const stage = Math.min(card.stage + 1, MAX_STAGE)
-  return { stage, due: now + INTERVALS[stage - 1], right: card.right + 1, wrong: card.wrong, last: now }
 }
 
 export type MoveStatus = 'new' | 'due' | 'learned'
@@ -67,9 +92,27 @@ export interface Attempt {
   outcome: Outcome
 }
 
+function questionGaps(settings: ScheduleSettings) {
+  return { wrong: validGap(settings.retryGap, 2), learned: validGap(settings.shownGap, 3), right: 3 }
+}
+
+/** Extra questions inserted by a paired review must respect retries too.
+ * A known, correctly recalled move can still be used for an early comparison. */
+export function questionsBeforeRetry(
+  item: Exercise,
+  recent: readonly Attempt[],
+  deckSize: number,
+  settings: ScheduleSettings,
+): number {
+  const gap = recent.findIndex((a) => a.item.key === item.key)
+  if (gap < 0 || recent[gap].outcome === 'right') return 0
+  const required = questionGaps(settings)[recent[gap].outcome]
+  return Math.max(0, Math.min(required, deckSize - 1) - gap)
+}
+
 /**
- * Pick a single decision. `recent` is newest first. Leave two intervening questions
- * after a miss and three after a demonstration. Shorten that gap for small decks.
+ * Pick a single decision. `recent` is newest first. By default leave two questions
+ * after a miss and three after a demonstration. Shorten the gap for small decks.
  * A clean recall is already spaced by the card's due date.
  */
 export function pickNext(
@@ -78,6 +121,7 @@ export function pickNext(
   now: number,
   recent: Attempt[] = [],
   extra = false,
+  settings: ScheduleSettings = {},
 ): Exercise | null {
   let review: Exercise | null = null
   let fresh: Exercise | null = null
@@ -85,7 +129,10 @@ export function pickNext(
   let waitingGap = -1
   let weakest: Exercise | null = null
   const previous = recent[0]?.item
-  const avoid = new Set(recent.slice(0, Math.min(3, deck.length - 1)).map((a) => a.item.key))
+  const gaps = questionGaps(settings)
+  // Avoid cycling through the same few known moves when spacing a longer retry.
+  const avoidCount = Math.min(Math.max(gaps.wrong, gaps.learned, gaps.right), deck.length - 1)
+  const avoid = new Set(recent.slice(0, avoidCount).map((a) => a.item.key))
 
   for (const item of deck) {
     const card = progress[item.key]
@@ -97,7 +144,7 @@ export function pickNext(
     }
 
     const gap = recent.findIndex((a) => a.item.key === item.key)
-    if (gap >= 0 && gap < (recent[gap].outcome === 'wrong' ? 2 : 3)) {
+    if (gap >= 0 && gap < gaps[recent[gap].outcome]) {
       if (gap > waitingGap) {
         waiting = item
         waitingGap = gap

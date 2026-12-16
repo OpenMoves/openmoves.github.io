@@ -28,32 +28,34 @@ export function Footer({ children }: { children?: ReactNode }) {
   return (
     <footer className="footer">
       {children}
-      <span>Runs entirely in your browser. Your files stay on this device.</span>
-      <span>
-        Analysis by{' '}
-        <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noreferrer">
-          Stockfish
-        </a>{' '}
-        (
-        <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noreferrer">
-          stockfish.js
-        </a>
-        , <a href="./engine/COPYING.txt">GPLv3</a>)
-      </span>
-      <span>
-        Practice board by{' '}
-        <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noreferrer">
-          Lichess Chessground
-        </a>{' '}
-        (<a href="https://github.com/lichess-org/chessground#license" target="_blank" rel="noreferrer">GPLv3+</a>)
-      </span>
-      <span>
-        Chess pieces by{' '}
-        <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces/Standard" target="_blank" rel="noreferrer">
-          Cburnett
-        </a>
-        , <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>
-      </span>
+      <details>
+        <summary>Credits</summary>
+        <div>
+          Analysis by{' '}
+          <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noreferrer">
+            Stockfish
+          </a>{' '}
+          (
+          <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noreferrer">
+            stockfish.js
+          </a>
+          , <a href="./engine/COPYING.txt">GPLv3</a>)
+        </div>
+        <div>
+          Practice board by{' '}
+          <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noreferrer">
+            Lichess Chessground
+          </a>{' '}
+          (<a href="https://github.com/lichess-org/chessground#license" target="_blank" rel="noreferrer">GPLv3+</a>)
+        </div>
+        <div>
+          Chess pieces by{' '}
+          <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces/Standard" target="_blank" rel="noreferrer">
+            Cburnett
+          </a>
+          , <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>
+        </div>
+      </details>
     </footer>
   )
 }

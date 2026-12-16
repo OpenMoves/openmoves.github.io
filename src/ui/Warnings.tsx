@@ -9,14 +9,14 @@ export function Warnings({ warnings }: { warnings: ParseWarning[] }) {
   return (
     <div className="warnings">
       <button className="link" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        ⚠ {plural(warnings.length, 'problem')} found while reading this file{open ? '' : ' — show'}
+        ⚠ {open ? 'Hide' : 'Show'} {plural(warnings.length, 'PGN warning')}
       </button>
       {open && (
         <ul>
           {warnings.slice(0, 100).map((w, i) => (
             <li key={i}>
               {w.game != null && <span className="muted">Game {w.game} · </span>}
-              {w.line != null && <span className="muted">line {w.line}: </span>}
+              {w.line != null && <span className="muted">line {w.line} · </span>}
               {w.message}
             </li>
           ))}

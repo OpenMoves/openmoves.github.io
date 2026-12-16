@@ -1,12 +1,12 @@
 // A practice file: its settings and progress, and the sessions played from it.
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { resetProgress, saveProgress, saveSettings, store, type PracticeSettings } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
 import { confirm } from '../ui/dialogs'
-import { plural, sideName, timeAgo } from '../ui/format'
+import { plural, repertoireName, sideName, timeAgo } from '../ui/format'
 import { LearnBar } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
 import { buildDeck, atDepth, type Exercise } from './deck'
@@ -27,7 +27,7 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
   const { rep } = doc
   const [settings, setSettings] = useState<PracticeSettings>(doc.settings)
   const [progress, setProgress] = useState<Progress>(doc.progress)
-  const [running, setRunning] = useState<Exercise | null>(null)
+  const [running, setRunning] = useState<{ item: Exercise; extra: boolean } | null>(null)
   const [saveFailed, setSaveFailed] = useState(false)
   // Changing depth only filters the existing deck. No parsing or rebuilding paths mid-session.
   const all = useMemo(() => {
@@ -37,14 +37,19 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
   const deck = useMemo(() => atDepth(all, settings.maxMove), [all, settings.maxMove])
   const deepest = useMemo(() => all.reduce((n, item) => Math.max(n, item.move.moveNo), 1), [all])
 
-  const start = (item: Exercise) => {
+  const start = (item: Exercise, extra = false) => {
     if (settings.sound !== false) unlockAudio(settings.soundSet)
-    setRunning(item)
+    setRunning({ item, extra })
   }
 
+  // The move list and expanded settings can be several screens below the board.
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [running])
+
   useEffect(() => {
-    void saveSettings(store(), color, settings).catch(() => setSaveFailed(true))
-  }, [color, settings])
+    void saveSettings(store(), doc.slot, settings).catch(() => setSaveFailed(true))
+  }, [doc.slot, settings])
 
   // Progress (and the counts on the start page) are saved shortly after each answer, and
   // whatever is still waiting when the page is hidden or left.
@@ -53,7 +58,7 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
     const p = pending.current
     if (!p) return
     pending.current = null
-    void saveProgress(store(), color, p.progress, summarize(p.deck, p.progress, Date.now())).catch(() =>
+    void saveProgress(store(), doc.slot, p.progress, summarize(p.deck, p.progress, Date.now())).catch(() =>
       setSaveFailed(true),
     )
   })
@@ -71,19 +76,23 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
     }
   }, [])
 
-  const record = (card: string, outcome: Outcome) =>
-    setProgress((p) => ({ ...p, [card]: answer(p[card], outcome, Date.now()) }))
+  const record = (card: string, outcome: Outcome, confusedWith?: string) =>
+    setProgress((p) => ({ ...p, [card]: answer(p[card], outcome, Date.now(), confusedWith, settings) }))
 
   const reset = async () => {
     const ok = await confirm({
-      title: 'Reset your practice progress?',
-      body: <p>Every move in your {sideName(color)} practice file will be new again.</p>,
+      title: 'Reset practice progress?',
+      body: (
+        <p>
+          This clears the review history for <strong>{doc.fileName}</strong>.
+        </p>
+      ),
       ok: 'Reset',
       danger: true,
     })
     if (!ok) return
     pending.current = null
-    await resetProgress(store(), color)
+    await resetProgress(store(), doc.slot)
     setProgress({})
   }
 
@@ -98,7 +107,8 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
         onSettings={setSettings}
         progress={progress}
         settings={settings}
-        first={running}
+        first={running.item}
+        startExtra={running.extra}
         onAnswer={record}
         onExit={() => setRunning(null)}
       />
@@ -130,7 +140,7 @@ interface SetupProps {
   deepest: number
   saveFailed: boolean
   progress: Progress
-  onStart(p: Exercise): void
+  onStart(p: Exercise, extra?: boolean): void
   onBack(): void
   onReset(): void
 }
@@ -156,22 +166,16 @@ function Setup({
   const touched = Object.keys(progress).length > 0
 
   const start = () => {
-    const p = pickNext(deck, progress, Date.now(), [], true)
-    if (p) onStart(p)
+    const p = first ?? pickNext(deck, progress, Date.now(), [], true)
+    if (p) onStart(p, !first)
   }
-  const label = !first
-    ? 'Practice anyway'
-    : counts.due
-      ? 'Review moves'
-      : counts.learned
-        ? 'Continue learning'
-        : 'Start learning'
-
-  const toggleChapter = (i: number) => {
-    const current = settings.chapters ?? rep.games.map((_, j) => j)
-    const nextSet = current.includes(i) ? current.filter((c) => c !== i) : [...current, i].sort((a, b) => a - b)
-    onSettings({ ...settings, chapters: nextSet.length === chapters ? null : nextSet })
-  }
+  const label = counts.due
+    ? `Review ${plural(counts.due, 'move')}`
+    : !counts.learned
+      ? 'Start practice'
+      : first
+        ? 'Continue'
+        : 'Extra practice'
 
   return (
     <div className="start practice-setup">
@@ -182,36 +186,30 @@ function Setup({
             <use href={`#op-${color}k`} />
           </svg>
           <div className="setup-title">
-            <h1>Practice {sideName(color)}</h1>
-            <span className="muted">{doc.fileName}</span>
+            <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
+            <span className="muted">
+              {sideName(color)} · {plural(counts.total, 'move')}
+            </span>
           </div>
           <button className="btn ghost" onClick={onBack}>
-            ← All practice files
+            ← All repertoires
           </button>
         </section>
         <Warnings warnings={doc.warnings} />
-        {saveFailed && <p className="warn">Could not save your practice data in this browser.</p>}
+        {saveFailed && <p className="warn">Couldn’t save your progress. Check your browser’s storage settings.</p>}
 
         <div className="setup-grid">
           <section className="card setup-card">
-            <h2>Your progress</h2>
+            <h2>Progress</h2>
             <div className="counts" aria-live="polite">
               <Count n={counts.due} label="due" tone="due" />
               <Count n={counts.fresh} label="new" />
               <Count n={counts.learned} label="learned" tone="learned" />
-              <span className="muted">of {plural(counts.total, 'move')}</span>
             </div>
             <LearnBar counts={counts} />
-            {first && (
-              <p className="muted small">
-                Play your side of the opening to reach each new move. On reviews, the trainer replays the opening
-                for you. Missed moves come back after a few other positions.
-              </p>
-            )}
             {!first && counts.total > 0 && (
               <p className="muted small">
-                Nothing is due{Number.isFinite(counts.nextDue) ? `; the next review is ${timeAgo(counts.nextDue)}` : ''}
-                .
+                {Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'}
               </p>
             )}
             <button className="btn primary big" onClick={start} disabled={!deck.length}>
@@ -221,57 +219,14 @@ function Setup({
               <p className="warn">
                 {settings.chapters?.length === 0
                   ? 'Pick at least one chapter.'
-                  : `There are no ${sideName(color)} moves to practice in this file at this depth.`}
+                  : `No moves for ${sideName(color)} at this depth.`}
               </p>
             )}
           </section>
 
           <section className="card setup-card">
-            <h2>What to practice</h2>
-            <TrainingControls deepest={deepest} settings={settings} onSettings={onSettings} />
-
-            {chapters > 1 && (
-              <details className="chapters">
-                <summary>
-                  Chapters:{' '}
-                  <strong>
-                    {settings.chapters ? `${settings.chapters.length} of ${chapters}` : `all ${chapters}`}
-                  </strong>
-                </summary>
-                <div className="chapter-list">
-                  <div className="chapter-bulk">
-                    <button className="link" onClick={() => onSettings({ ...settings, chapters: null })}>
-                      All
-                    </button>
-                    <button className="link" onClick={() => onSettings({ ...settings, chapters: [] })}>
-                      None
-                    </button>
-                  </div>
-                  {rep.titles.map((t, i) => (
-                    <label key={i}>
-                      <input
-                        type="checkbox"
-                        checked={!settings.chapters || settings.chapters.includes(i)}
-                        onChange={() => toggleChapter(i)}
-                      />
-                      <span>{t}</span>
-                    </label>
-                  ))}
-                </div>
-              </details>
-            )}
-
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={settings.showNew}
-                onChange={(e) => onSettings({ ...settings, showNew: e.target.checked })}
-              />
-              <span>
-                Show me a new move before asking for it
-                <span className="muted small"> (turn off to try from memory)</span>
-              </span>
-            </label>
+            <h2>Settings</h2>
+            <TrainingControls deepest={deepest} titles={rep.titles} settings={settings} onSettings={onSettings} />
           </section>
         </div>
 
@@ -280,7 +235,7 @@ function Setup({
         {touched && (
           <p className="muted small reset-row">
             <button className="link danger-text" onClick={onReset}>
-              Reset progress for this file
+              Reset progress
             </button>
           </p>
         )}

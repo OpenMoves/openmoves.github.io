@@ -48,6 +48,10 @@
   background: #22953a91;
 }
 
+/* Toggling labels must not rebuild the board during an active move. */
+.training-board[data-coordinates='false'] .cg-wrap coords {
+  display: none;
+}
 .training-board .cg-wrap coords {
   font: 700 2.15cqw/1 var(--font);
   opacity: 1;

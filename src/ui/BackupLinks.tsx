@@ -22,8 +22,8 @@ export function BackupLinks() {
     const b = await makeBackup(store(), prefsStorage())
     if (!Object.keys(b.data).length) {
       await ask({
-        title: 'Nothing to back up yet',
-        body: <p>Add a repertoire in Reduce or Practice first.</p>,
+        title: 'No repertoires to back up',
+        body: null,
         choices: [{ id: 'ok', label: 'OK', kind: 'primary' }],
       })
       return
@@ -42,16 +42,16 @@ export function BackupLinks() {
           <>
             <p>
               Saved {new Date(b.exportedAt).toLocaleString()}
-              {items.length ? ', with:' : ', with no files.'}
+              {items.length ? '' : ' · No repertoires'}
             </p>
             {items.length > 0 && (
               <ul className="ask-list">
-                {items.map((t) => (
-                  <li key={t}>{t}</li>
+                {items.map((t, i) => (
+                  <li key={i}>{t}</li>
                 ))}
               </ul>
             )}
-            <p>It replaces everything saved in this browser, including progress.</p>
+            <p>This backup will replace all repertoires, settings and progress in this browser.</p>
           </>
         ),
         ok: 'Restore',
@@ -67,12 +67,12 @@ export function BackupLinks() {
 
   return (
     <span className="backup-links">
-      <button className="link" onClick={() => void backup()} title="Download your files and progress as one file">
-        Back up your data
+      <button className="link" onClick={() => void backup()} title="Download all repertoires, settings and progress">
+        Create backup
       </button>
       {' · '}
-      <button className="link" onClick={() => input.current?.click()} title="Load a backup made here or on another site address">
-        Restore a backup
+      <button className="link" onClick={() => input.current?.click()} title="Restore an OpenUp backup file">
+        Restore backup
       </button>
       {error && <span className="error"> {error}</span>}
       <input

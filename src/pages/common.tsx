@@ -27,7 +27,7 @@ export function LoadingScreen({
       <AppHeader page={page} />
       <main className="start-main">
         <section className="card loading-card" aria-live="polite">
-          <h2>{error ? 'This file could not be opened' : `${title}…`}</h2>
+          <h2>{error ? 'Couldn’t open this repertoire' : `${title}…`}</h2>
           {error ? (
             <>
               <p className="error">{error}</p>
@@ -52,8 +52,7 @@ export function StorageNote() {
   if (store().persistent) return null
   return (
     <p className="warn">
-      This browser isn't letting the site save files (a private window?), so they will be forgotten when you close this
-      tab.
+      Browser storage is unavailable. Back up your files and progress before closing this tab.
     </p>
   )
 }

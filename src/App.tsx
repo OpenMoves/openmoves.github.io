@@ -16,12 +16,17 @@ export function App() {
 
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [route.page, route.color])
+  }, [route.page, route.color, route.id])
 
   return (
     <>
       <PieceSprite />
-      {ready && (route.page === 'practice' ? <PracticePage color={route.color} /> : <ReducePage color={route.color} />)}
+      {ready &&
+        (route.page === 'practice' ? (
+          <PracticePage color={route.color} id={route.id} />
+        ) : (
+          <ReducePage color={route.color} id={route.id} />
+        ))}
       <DialogHost />
     </>
   )

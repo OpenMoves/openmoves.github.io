@@ -265,13 +265,13 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
     const variant = header('Variant')
     const fenTag = header('FEN')
     if (variant && !/^(standard|chess|normal|from ?position)$/i.test(variant.trim())) {
-      warn(`The variant "${variant}" is not supported, so this game was skipped`, line)
+      warn(`Skipped game with unsupported variant "${variant}"`, line)
       skipGame = true
     } else if (fenTag) {
       const fen = normalizeFen(fenTag)
       if (validateFen(fen).ok) startFen = fen
       else {
-        warn(`Invalid FEN "${fenTag}", so this game was skipped`, line)
+        warn(`Skipped game with invalid FEN "${fenTag}"`, line)
         skipGame = true
       }
     }
@@ -334,7 +334,7 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
     const r = play(lv.cur.fen, san)
     if (!r) {
       const what = LOOKS_LIKE_MOVE.test(san) ? 'Illegal move' : 'Unreadable text'
-      warn(`${what} "${raw}" after ${describe(lv.cur)} — the rest of that line was skipped`, line)
+      warn(`${what} "${raw}" after ${describe(lv.cur)}. Skipped the rest of this line.`, line)
       lv.skip = true
       return
     }

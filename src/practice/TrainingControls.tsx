@@ -1,33 +1,100 @@
-import { useEffect, useId } from 'react'
-import type { PracticeSettings } from '../storage/slots'
-import { PLAYBACK_SPEEDS, playbackSpeed } from './playback'
+import { useEffect, useId, useState } from 'react'
+import {
+  DEFAULT_PRACTICE,
+  readSavedPracticeDefaults,
+  savePracticeDefaults,
+  store,
+  type PracticeSettings,
+} from '../storage/slots'
+import { ADVANCE_DELAYS, PAUSES, PLAYBACK_SPEEDS, playbackSpeed } from './playback'
 import { previewSounds, stopSounds, unlockAudio } from './sound'
+import { MAX_RETRY_GAP } from './srs'
 
 interface Props {
   deepest: number
+  titles: string[]
   settings: PracticeSettings
   onSettings(s: PracticeSettings): void
 }
 
-/** Shared by the overview and the board. A null cap always means the full book. */
-export function TrainingControls({ deepest, settings, onSettings }: Props) {
+type Option<T> = readonly [T, string]
+
+function Choice<T extends string | number>({
+  label,
+  value,
+  options,
+  change,
+}: {
+  label: string
+  value: T
+  options: readonly Option<T>[]
+  change(v: T): void
+}) {
+  const id = useId()
+  return (
+    <div className="training-option">
+      <label htmlFor={id}>{label}</label>
+      <select
+        id={id}
+        value={value}
+        onChange={(e) => {
+          const option = options[e.currentTarget.selectedIndex]
+          if (option) change(option[0])
+        }}
+      >
+        {options.map(([id, text]) => (
+          <option key={id} value={id}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
+
+function Toggle({ label, checked, change }: { label: string; checked: boolean; change(v: boolean): void }) {
+  return (
+    <label className="check">
+      <input type="checkbox" checked={checked} onChange={(e) => change(e.target.checked)} />
+      {label}
+    </label>
+  )
+}
+
+const gaps = Array.from(
+  { length: MAX_RETRY_GAP + 1 },
+  (_, n) => [n, n === 0 ? 'No gap' : n === 1 ? '1 question' : n + ' questions'] as const,
+)
+const delays: Option<number>[] = [[0, 'Automatic'], ...ADVANCE_DELAYS.map((ms) => [ms, ms / 1000 + ' s'] as const)]
+const pauses = PAUSES.map((ms, i) => [ms, ['Short', 'Normal', 'Long', 'Extra long'][i]] as const)
+
+/** Shared by setup and the live session. Only the chapter selection is file-specific. */
+export function TrainingControls({ deepest, titles, settings: s, onSettings }: Props) {
   const soundId = useId()
-  const soundSet = settings.soundSet ?? 'classic'
+  const soundSet = s.soundSet ?? 'classic'
+  const volume = s.volume ?? 100
+  const sound = s.sound !== false
   useEffect(() => stopSounds, [])
-  const depth = Math.min(settings.maxMove ?? deepest, deepest)
+  const depth = Math.min(s.maxMove ?? deepest, deepest)
   const presets = [...[3, 6, 10, 15].filter((n) => n < deepest), deepest]
-  const set = (v: number) => onSettings({ ...settings, maxMove: v >= deepest ? null : v })
+  const update = (patch: Partial<PracticeSettings>) => onSettings({ ...s, ...patch })
+  const set = (v: number) => update({ maxMove: v >= deepest ? null : v })
+  const toggleChapter = (i: number) => {
+    const current = s.chapters ?? titles.map((_, j) => j)
+    const chapters = current.includes(i) ? current.filter((c) => c !== i) : [...current, i].sort((a, b) => a - b)
+    update({ chapters: chapters.length === titles.length ? null : chapters })
+  }
   return (
     <>
       <div className="depth">
         <label>
           <span className="depth-label">
-            Training depth
-            <strong>{depth === deepest ? 'All moves' : `Up to move ${depth}`}</strong>
+            Max depth
+            <strong>Move {depth}</strong>
           </span>
           <input
             aria-label="Maximum move number"
-            aria-valuetext={depth === deepest ? 'All moves' : `Up to move ${depth}`}
+            aria-valuetext={depth === deepest ? 'All moves' : 'Up to move ' + depth}
             type="range"
             min={1}
             max={deepest}
@@ -40,7 +107,7 @@ export function TrainingControls({ deepest, settings, onSettings }: Props) {
           {presets.map((n) => (
             <button
               key={n}
-              className={`chip${depth === n ? ' on' : ''}`}
+              className={'chip' + (depth === n ? ' on' : '')}
               aria-pressed={depth === n}
               onClick={() => set(n)}
             >
@@ -49,43 +116,279 @@ export function TrainingControls({ deepest, settings, onSettings }: Props) {
           ))}
         </div>
       </div>
-      <label className="training-option" title="Speed of opponent replies and move replays">
-        Playback speed
-        <select
-          value={playbackSpeed(settings.playbackSpeed)}
-          onChange={(e) => onSettings({ ...settings, playbackSpeed: Number(e.target.value) })}
-        >
-          {PLAYBACK_SPEEDS.map((speed) => (
-            <option key={speed} value={speed}>
-              {speed}×
-            </option>
-          ))}
-        </select>
-      </label>
-      <div className="training-option">
-        <label htmlFor={soundId}>Board sound</label>
-        <button
-          type="button"
-          className="link sound-preview"
-          title="Hear a move and a capture"
-          onClick={() => void previewSounds(soundSet)}
-        >
-          <span aria-hidden="true">▶</span> Preview
-        </button>
-        <select
-          id={soundId}
-          value={soundSet}
-          onChange={(e) => {
-            const soundSet = e.target.value === 'soft' ? 'soft' : 'classic'
-            stopSounds()
-            if (settings.sound !== false) unlockAudio(soundSet)
-            onSettings({ ...settings, soundSet })
-          }}
-        >
-          <option value="classic">Standard</option>
-          <option value="soft">Soft</option>
-        </select>
+      {titles.length > 1 && (
+        <details className="chapters">
+          <summary>
+            Chapters ·{' '}
+            <strong>{s.chapters ? s.chapters.length + ' of ' + titles.length : 'all ' + titles.length}</strong>
+          </summary>
+          <div className="chapter-list">
+            <div className="chapter-bulk">
+              <button className="link" onClick={() => update({ chapters: null })}>
+                All
+              </button>
+              <button className="link" onClick={() => update({ chapters: [] })}>
+                None
+              </button>
+            </div>
+            {titles.map((t, i) => (
+              <label key={i}>
+                <input
+                  type="checkbox"
+                  checked={!s.chapters || s.chapters.includes(i)}
+                  onChange={() => toggleChapter(i)}
+                />
+                <span>{t}</span>
+              </label>
+            ))}
+          </div>
+        </details>
+      )}
+      <Choice
+        label="Playback speed"
+        value={playbackSpeed(s.playbackSpeed)}
+        options={PLAYBACK_SPEEDS.map((v) => [v, v + '×'] as const)}
+        change={(playbackSpeed) => update({ playbackSpeed })}
+      />
+      <div className="training-groups">
+        <details>
+          <summary>New moves &amp; hints</summary>
+          <Choice
+            label="Before a new move"
+            value={s.newMoveStart ?? 'play'}
+            options={[
+              ['play', 'Play from start'],
+              ['watch', 'Replay from start'],
+              ['skip', 'Just the position'],
+            ]}
+            change={(newMoveStart) => update({ newMoveStart })}
+          />
+          <Toggle label="Show new moves" checked={s.showNew} change={(showNew) => update({ showNew })} />
+          <Choice
+            label="Show answer"
+            value={s.revealMove ?? 'default'}
+            options={[
+              ['default', 'Automatic'],
+              ['first', 'After 1 mistake'],
+              ['second', 'After 2 mistakes'],
+              ['manual', 'Only on request'],
+            ]}
+            change={(revealMove) => update({ revealMove })}
+          />
+        </details>
+        <details>
+          <summary>Review settings</summary>
+          <Choice
+            label="Before a review"
+            value={s.replayScope ?? 'two'}
+            options={[
+              ['last', 'Replay last branch'],
+              ['two', 'Replay last 2 branches'],
+              ['full', 'Replay from start'],
+              ['play', 'Play from start'],
+              ['skip', 'Just the position'],
+            ]}
+            change={(replayScope) => update({ replayScope })}
+          />
+          <Toggle
+            label="Pause when the reply changes"
+            checked={s.pauseOnChange !== false}
+            change={(pauseOnChange) => update({ pauseOnChange })}
+          />
+          {s.pauseOnChange !== false && (
+            <Choice
+              label="Pause length"
+              value={s.pauseMs ?? 340}
+              options={pauses}
+              change={(pauseMs) => update({ pauseMs })}
+            />
+          )}
+          <Toggle
+            label="Practice positions I mix up"
+            checked={s.comparePositions !== false}
+            change={(comparePositions) => update({ comparePositions })}
+          />
+          {s.comparePositions !== false && (
+            <>
+              <Toggle
+                label="Include move-order comparisons"
+                checked={s.compareMoveOrders === true}
+                change={(compareMoveOrders) => update({ compareMoveOrders })}
+              />
+              <Choice
+                label="Compare up to"
+                value={s.compareSquares ?? 4}
+                options={[
+                  [2, '2 changed squares'],
+                  [4, '4 changed squares'],
+                  [6, '6 changed squares'],
+                ]}
+                change={(compareSquares) => update({ compareSquares })}
+              />
+            </>
+          )}
+        </details>
+        <details>
+          <summary>Review schedule</summary>
+          <Choice
+            label="After a miss"
+            value={s.retryGap ?? 2}
+            options={gaps}
+            change={(retryGap) => update({ retryGap })}
+          />
+          <Choice
+            label="After a shown move"
+            value={s.shownGap ?? 3}
+            options={gaps}
+            change={(shownGap) => update({ shownGap })}
+          />
+          <Choice
+            label="Review frequency"
+            value={s.reviewPace ?? 'standard'}
+            options={[
+              ['frequent', 'Twice as often'],
+              ['standard', 'Standard'],
+              ['relaxed', 'Half as often'],
+            ]}
+            change={(reviewPace) => update({ reviewPace })}
+          />
+        </details>
+        <details>
+          <summary>Board &amp; sound</summary>
+          <Toggle
+            label="Coordinates"
+            checked={s.coordinates !== false}
+            change={(coordinates) => update({ coordinates })}
+          />
+          <Toggle
+            label="Show legal moves"
+            checked={s.showLegalMoves !== false}
+            change={(showLegalMoves) => update({ showLegalMoves })}
+          />
+          <Toggle
+            label="Highlight last move"
+            checked={s.highlightLastMove !== false}
+            change={(highlightLastMove) => update({ highlightLastMove })}
+          />
+          <Toggle
+            label="Sound"
+            checked={sound}
+            change={(enabled) => {
+              if (enabled) unlockAudio(soundSet)
+              else stopSounds()
+              update({ sound: enabled })
+            }}
+          />
+          {sound && (
+            <>
+              <div className="training-option">
+                <label htmlFor={soundId}>Board sound</label>
+                <button
+                  type="button"
+                  className="link sound-preview"
+                  title="Hear a move and a capture"
+                  onClick={() => void previewSounds(soundSet, volume)}
+                >
+                  <span aria-hidden="true">▶</span> Preview
+                </button>
+                <select
+                  id={soundId}
+                  value={soundSet}
+                  onChange={(e) => {
+                    const soundSet = e.target.value === 'soft' ? 'soft' : 'classic'
+                    stopSounds()
+                    unlockAudio(soundSet)
+                    update({ soundSet })
+                  }}
+                >
+                  <option value="classic">Standard</option>
+                  <option value="soft">Soft</option>
+                </select>
+              </div>
+              <label className="training-option volume-control">
+                Volume
+                <input
+                  type="range"
+                  aria-label="Volume"
+                  aria-valuetext={volume + '%'}
+                  min={5}
+                  max={100}
+                  step={5}
+                  value={volume}
+                  onChange={(e) => update({ volume: Number(e.target.value) })}
+                />
+                <span>{volume}%</span>
+              </label>
+            </>
+          )}
+        </details>
+        <details>
+          <summary>Timing</summary>
+          <Toggle
+            label="Advance automatically"
+            checked={s.autoNext !== false}
+            change={(autoNext) => update({ autoNext })}
+          />
+          {s.autoNext !== false && (
+            <Choice
+              label="Next position"
+              value={s.advanceDelay ?? 0}
+              options={delays}
+              change={(advanceDelay) => update({ advanceDelay })}
+            />
+          )}
+        </details>
+        <Defaults settings={s} onSettings={onSettings} />
       </div>
     </>
+  )
+}
+
+function Defaults({ settings, onSettings }: Pick<Props, 'settings' | 'onSettings'>) {
+  const [message, setMessage] = useState('')
+  const [busy, setBusy] = useState(false)
+  const apply = async (action: 'save' | 'load' | 'restore') => {
+    setBusy(true)
+    try {
+      if (action === 'save') {
+        await savePracticeDefaults(store(), settings)
+        setMessage(store().persistent ? 'Saved for new repertoires.' : 'Saved until you close this page.')
+      } else {
+        const prefs = action === 'restore' ? DEFAULT_PRACTICE : await readSavedPracticeDefaults(store())
+        if (!prefs) {
+          setMessage('No saved defaults yet.')
+          return
+        }
+        stopSounds()
+        if (prefs.sound !== false) unlockAudio(prefs.soundSet)
+        onSettings({ ...prefs, chapters: settings.chapters })
+        setMessage(action === 'restore' ? 'Original settings restored.' : 'Defaults applied.')
+      }
+    } catch {
+      setMessage('Couldn’t access saved settings.')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <details onToggle={() => setMessage('')}>
+      <summary>Defaults</summary>
+      <div className="preference-actions">
+        <button className="link" disabled={busy} onClick={() => void apply('save')}>
+          Save for new repertoires
+        </button>
+        <button className="link" disabled={busy} onClick={() => void apply('load')}>
+          Apply my defaults
+        </button>
+        <button className="link" disabled={busy} onClick={() => void apply('restore')}>
+          Restore original settings
+        </button>
+        {message && (
+          <span className="muted" role="status">
+            {message}
+          </span>
+        )}
+      </div>
+    </details>
   )
 }

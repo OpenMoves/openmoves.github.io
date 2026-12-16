@@ -51,11 +51,26 @@ interface Props {
   mark?: { sq: string; tone: 'wrong' | 'other' | 'right' | 'hint' }
   arrow?: { from: string; to: string }
   speed?: number
+  coordinates?: boolean
+  showLegalMoves?: boolean
+  highlightLastMove?: boolean
   enabled: boolean
   onPlay(move: Move): void
 }
 
-export function TrainingBoard({ fen, color, last, mark, arrow, speed = 1, enabled, onPlay }: Props) {
+export function TrainingBoard({
+  fen,
+  color,
+  last,
+  mark,
+  arrow,
+  speed = 1,
+  coordinates = true,
+  showLegalMoves = true,
+  highlightLastMove = true,
+  enabled,
+  onPlay,
+}: Props) {
   const el = useRef<HTMLDivElement>(null)
   const api = useRef<Api | null>(null)
   const [promotions, setPromotions] = useState<Move[] | null>(null)
@@ -98,6 +113,13 @@ export function TrainingBoard({ fen, color, last, mark, arrow, speed = 1, enable
   }, [speed])
 
   useLayoutEffect(() => {
+    api.current!.set({
+      movable: { showDests: showLegalMoves },
+      highlight: { lastMove: highlightLastMove },
+    })
+  }, [showLegalMoves, highlightLastMove])
+
+  useLayoutEffect(() => {
     const board = api.current!
     board.cancelMove()
     board.set({
@@ -129,7 +151,7 @@ export function TrainingBoard({ fen, color, last, mark, arrow, speed = 1, enable
   }
 
   return (
-    <div className="training-board" role="group" aria-label="Practice board">
+    <div className="training-board" data-coordinates={coordinates} role="group" aria-label="Practice board">
       <style>{pieceStyles}</style>
       <div ref={el} className="cg-wrap" />
       {promotions && (

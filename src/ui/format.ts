@@ -1,8 +1,19 @@
 import { isMoveQualityNag, nagGlyph } from '../pgn/nags'
 import type { Color } from '../pgn/types'
 import type { RNode } from '../repertoire'
+import { SAMPLES } from '../sample'
 
 export const sideName = (c: Color): string => (c === 'w' ? 'White' : 'Black')
+
+/** Keep the file name for downloads, but show the opening name in the app. */
+export function repertoireName(fileName: string): string {
+  const stem = fileName.replace(/\.(pgn|txt)$/i, '') || fileName
+  if (stem === fileName) return fileName
+  const base = stem.replace(/(?: \(\d+\)|-reduced)+$/, '')
+  const sample = SAMPLES.find((s) => s.fileName === `${base}.pgn`)
+  const name = sample?.label ?? (base === 'pasted-repertoire' ? 'Pasted PGN' : base)
+  return name + stem.slice(base.length).replace('-reduced', ' (reduced)')
+}
 
 /** "6.Be3", "6…e5", or just "e5" when the number is not needed. */
 export function moveText(n: RNode, withNumber = true): string {

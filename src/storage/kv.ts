@@ -1,9 +1,8 @@
 // A small key-value store on top of one IndexedDB object store.
 //
-// IndexedDB rather than localStorage: repertoires can be several megabytes and there are
-// four of them (White and Black, for trimming and for practice), well past localStorage's
-// ~5 MB. When the browser refuses IndexedDB (some private modes), everything is kept in
-// memory instead and the page says that it will be forgotten.
+// A library of large repertoires can easily exceed localStorage’s ~5 MB. When the browser
+// refuses IndexedDB (some private modes), the page keeps everything in memory and warns
+// that the data will be forgotten.
 
 export interface KV {
   get<T>(key: string): Promise<T | undefined>

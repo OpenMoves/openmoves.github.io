@@ -5,9 +5,11 @@ import { detectOrientation } from './pgn/headers'
 import { parsePgnAsync } from './pgn/parse'
 import type { Color, MoveNode, ParseResult, ParseWarning } from './pgn/types'
 import type { Repertoire } from './repertoire'
+import type { Slot } from './storage/keys'
 
 /** A file opened for trimming. */
 export interface LoadedDoc {
+  slot: Slot
   fileName: string
   hash: string
   rep: Repertoire
@@ -58,8 +60,8 @@ export async function parseCached(
 
 /** Why a parsed file can't be used, or null when it can. */
 export function unusable(parsed: ParseResult): string | null {
-  if (!parsed.games.length) return 'No games found. Is this a PGN file?'
-  if (!parsed.games.some((g) => g.root.children.length)) return 'This PGN has no moves in it.'
+  if (!parsed.games.length) return 'No games found. Check the PGN format.'
+  if (!parsed.games.some((g) => g.root.children.length)) return 'This PGN contains no moves.'
   return null
 }
 

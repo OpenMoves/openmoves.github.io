@@ -1,4 +1,5 @@
-// What the site remembers, for each tool and side (keys in the IndexedDB store):
+// Each added repertoire has keys like practice/white/<id>/meta in IndexedDB.
+// The first version stored a single repertoire per side without the id segment:
 //
 //   reduce/white/meta         file name, hash, size, when it was saved
 //   reduce/white/text         the PGN text
@@ -13,29 +14,28 @@
 
 import { hashText } from '../doc'
 import type { Color } from '../pgn/types'
+import type { ReplayScope } from '../practice/playback'
 import type { SoundSet } from '../practice/sound'
-import type { PracticeSummary, Progress } from '../practice/srs'
+import type { PracticeSummary, Progress, ScheduleSettings } from '../practice/srs'
 import type { Order, SideFilter } from '../repertoire'
+import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Part, type Slot, type Tool } from './keys'
 import { memoryKV, openIndexedDb, type KV } from './kv'
 
-export type Tool = 'reduce' | 'practice'
+export { slotKey, sideSlug, type Slot, type Tool } from './keys'
+
+// A bare color still addresses the original file for that side.
+type SlotRef = Slot | Color
 
 export const SIDES: readonly Color[] = ['w', 'b']
-
-type Part = 'meta' | 'text' | 'state' | 'settings' | 'progress' | 'summary'
 
 const PARTS: Record<Tool, Part[]> = {
   reduce: ['meta', 'text', 'state'],
   practice: ['meta', 'text', 'settings', 'progress', 'summary'],
 }
 
-export const sideSlug = (c: Color): 'white' | 'black' => (c === 'w' ? 'white' : 'black')
-
-export function slotKey(tool: Tool, color: Color, part: Part): string {
-  return `${tool}/${sideSlug(color)}/${part}`
-}
-
 export interface SlotMeta {
+  /** Identifier of the Reduce repertoire that created this practice copy. */
+  reducedFrom?: string
   fileName: string
   hash: string
   /** Length of the text in characters. */
@@ -61,7 +61,7 @@ export interface ReduceState {
   summary: { reviewed: number; branches: number; lines: number; originalLines: number }
 }
 
-export interface PracticeSettings {
+export interface PracticeSettings extends ScheduleSettings {
   /** Practise moves up to this move number; null for whole lines. */
   maxMove: number | null
   /** Only these chapters (game indices); null for all. */
@@ -73,6 +73,19 @@ export interface PracticeSettings {
   soundSet?: SoundSet
   autoNext?: boolean
   playbackSpeed?: number
+  replayScope?: ReplayScope
+  pauseOnChange?: boolean
+  comparePositions?: boolean
+  compareMoveOrders?: boolean
+  newMoveStart?: 'play' | 'watch' | 'skip'
+  revealMove?: 'default' | 'first' | 'second' | 'manual'
+  advanceDelay?: number
+  pauseMs?: number
+  compareSquares?: number
+  coordinates?: boolean
+  showLegalMoves?: boolean
+  highlightLastMove?: boolean
+  volume?: number
 }
 
 export const DEFAULT_PRACTICE: PracticeSettings = { maxMove: null, chapters: null, showNew: true }
@@ -130,30 +143,40 @@ function askToPersist(): void {
 
 // ---- files ----------------------------------------------------------------------------
 
-export async function readMeta(kv: KV, tool: Tool, color: Color): Promise<SlotMeta | null> {
-  return (await kv.get<SlotMeta>(slotKey(tool, color, 'meta'))) ?? null
+export async function readMeta(kv: KV, tool: Tool, slot: SlotRef): Promise<SlotMeta | null> {
+  return (await kv.get<SlotMeta>(slotKey(tool, slot, 'meta'))) ?? null
 }
 
-export async function readText(kv: KV, tool: Tool, color: Color): Promise<string | null> {
-  return (await kv.get<string>(slotKey(tool, color, 'text'))) ?? null
+export async function readText(kv: KV, tool: Tool, slot: SlotRef): Promise<string | null> {
+  return (await kv.get<string>(slotKey(tool, slot, 'text'))) ?? null
 }
 
 /**
  * Puts a file in a slot. A different file starts the trimming review over; practice keeps
  * its cards, which are keyed by position, so moves in both files keep their progress.
  */
-export async function saveFile(kv: KV, tool: Tool, color: Color, fileName: string, text: string): Promise<SlotMeta> {
+export async function saveFile(
+  kv: KV,
+  tool: Tool,
+  slot: SlotRef,
+  fileName: string,
+  text: string,
+  reducedFrom?: string,
+): Promise<SlotMeta> {
   const meta: SlotMeta = { fileName, hash: hashText(text), size: text.length, savedAt: Date.now() }
-  const same = (await readMeta(kv, tool, color))?.hash === meta.hash
+  if (reducedFrom) meta.reducedFrom = reducedFrom
+  const previous = await readMeta(kv, tool, slot)
+  const same = previous?.hash === meta.hash
   const entries: Record<string, unknown> = {
-    [slotKey(tool, color, 'text')]: text,
-    [slotKey(tool, color, 'meta')]: meta,
+    [slotKey(tool, slot, 'text')]: text,
+    [slotKey(tool, slot, 'meta')]: meta,
   }
-  if (!same && tool === 'reduce') entries[slotKey(tool, color, 'state')] = undefined
+  if (!same && tool === 'reduce') entries[slotKey(tool, slot, 'state')] = undefined
   if (!same && tool === 'practice') {
     // Chapter numbers belong to the old file.
-    entries[slotKey(tool, color, 'settings')] = { ...(await readSettings(kv, color)), chapters: null }
-    entries[slotKey(tool, color, 'summary')] = undefined
+    const settings = previous ? await readSettings(kv, slot) : await readPracticeDefaults(kv)
+    entries[slotKey(tool, slot, 'settings')] = { ...settings, chapters: null }
+    entries[slotKey(tool, slot, 'summary')] = undefined
   }
   await kv.put(entries)
   askToPersist()
@@ -161,50 +184,68 @@ export async function saveFile(kv: KV, tool: Tool, color: Color, fileName: strin
 }
 
 /** Forgets the file and everything saved about it. */
-export async function clearSlot(kv: KV, tool: Tool, color: Color): Promise<void> {
-  await kv.put(Object.fromEntries(PARTS[tool].map((p) => [slotKey(tool, color, p), undefined])))
+export async function clearSlot(kv: KV, tool: Tool, slot: SlotRef): Promise<void> {
+  await kv.put(Object.fromEntries(PARTS[tool].map((p) => [slotKey(tool, slot, p), undefined])))
 }
 
 // ---- trimming -------------------------------------------------------------------------
 
-export async function readReduceState(kv: KV, color: Color): Promise<ReduceState | null> {
-  return (await kv.get<ReduceState>(slotKey('reduce', color, 'state'))) ?? null
+export async function readReduceState(kv: KV, slot: SlotRef): Promise<ReduceState | null> {
+  return (await kv.get<ReduceState>(slotKey('reduce', slot, 'state'))) ?? null
 }
 
-export async function saveReduceState(kv: KV, color: Color, state: ReduceState): Promise<void> {
-  await kv.put({ [slotKey('reduce', color, 'state')]: state })
+export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState): Promise<void> {
+  await kv.put({ [slotKey('reduce', slot, 'state')]: state })
 }
 
 // ---- practice -------------------------------------------------------------------------
 
-export async function readSettings(kv: KV, color: Color): Promise<PracticeSettings> {
-  const s = await kv.get<Partial<PracticeSettings>>(slotKey('practice', color, 'settings'))
+/** Copy preferences on import. Chapter indices only make sense in their source file. */
+export async function readSavedPracticeDefaults(kv: KV): Promise<PracticeSettings | null> {
+  const saved = await kv.get<Partial<PracticeSettings>>(PRACTICE_DEFAULTS_KEY)
+  return saved ? { ...DEFAULT_PRACTICE, ...saved, chapters: null } : null
+}
+
+export async function readPracticeDefaults(kv: KV): Promise<PracticeSettings> {
+  return (await readSavedPracticeDefaults(kv)) ?? { ...DEFAULT_PRACTICE }
+}
+
+export async function savePracticeDefaults(kv: KV, settings: PracticeSettings): Promise<void> {
+  await kv.put({ [PRACTICE_DEFAULTS_KEY]: { ...settings, chapters: null } })
+}
+
+export async function readSettings(kv: KV, slot: SlotRef): Promise<PracticeSettings> {
+  const s = await kv.get<Partial<PracticeSettings>>(slotKey('practice', slot, 'settings'))
   return { ...DEFAULT_PRACTICE, ...s }
 }
 
-export async function saveSettings(kv: KV, color: Color, settings: PracticeSettings): Promise<void> {
-  await kv.put({ [slotKey('practice', color, 'settings')]: settings })
+export async function saveSettings(kv: KV, slot: SlotRef, settings: PracticeSettings): Promise<void> {
+  await kv.put({ [slotKey('practice', slot, 'settings')]: settings })
 }
 
-export async function readProgress(kv: KV, color: Color): Promise<Progress> {
-  return (await kv.get<Progress>(slotKey('practice', color, 'progress'))) ?? {}
+export async function readProgress(kv: KV, slot: SlotRef): Promise<Progress> {
+  return (await kv.get<Progress>(slotKey('practice', slot, 'progress'))) ?? {}
 }
 
-export async function saveProgress(kv: KV, color: Color, progress: Progress, summary: PracticeSummary): Promise<void> {
-  await kv.put({ [slotKey('practice', color, 'progress')]: progress, [slotKey('practice', color, 'summary')]: summary })
+export async function saveProgress(kv: KV, slot: SlotRef, progress: Progress, summary: PracticeSummary): Promise<void> {
+  await kv.put({ [slotKey('practice', slot, 'progress')]: progress, [slotKey('practice', slot, 'summary')]: summary })
 }
 
-export async function saveSummary(kv: KV, color: Color, summary: PracticeSummary): Promise<void> {
-  await kv.put({ [slotKey('practice', color, 'summary')]: summary })
+export async function saveSummary(kv: KV, slot: SlotRef, summary: PracticeSummary): Promise<void> {
+  await kv.put({ [slotKey('practice', slot, 'summary')]: summary })
 }
 
-export async function resetProgress(kv: KV, color: Color): Promise<void> {
-  await kv.put({ [slotKey('practice', color, 'progress')]: undefined, [slotKey('practice', color, 'summary')]: undefined })
+export async function resetProgress(kv: KV, slot: SlotRef): Promise<void> {
+  await kv.put({
+    [slotKey('practice', slot, 'progress')]: undefined,
+    [slotKey('practice', slot, 'summary')]: undefined,
+  })
 }
 
 // ---- start pages ----------------------------------------------------------------------
 
 export interface SlotInfo {
+  slot: Slot
   meta: SlotMeta
   /** Trimming: how far the review got (null before the first save). */
   review: ReduceState['summary'] | null
@@ -212,15 +253,32 @@ export interface SlotInfo {
   practice: PracticeSummary | null
 }
 
-export async function readSlotInfo(kv: KV, tool: Tool, color: Color): Promise<SlotInfo | null> {
-  const meta = await readMeta(kv, tool, color)
+export async function readSlotInfo(kv: KV, tool: Tool, slot: SlotRef): Promise<SlotInfo | null> {
+  const meta = await readMeta(kv, tool, slot)
   if (!meta) return null
+  const ref = typeof slot === 'string' ? { color: slot } : slot
   if (tool === 'reduce') {
-    const state = await readReduceState(kv, color)
-    return { meta, review: state?.hash === meta.hash ? state.summary : null, practice: null }
+    const state = await readReduceState(kv, slot)
+    return { slot: ref, meta, review: state?.hash === meta.hash ? state.summary : null, practice: null }
   }
-  const summary = (await kv.get<PracticeSummary>(slotKey('practice', color, 'summary'))) ?? null
-  return { meta, review: null, practice: summary }
+  const summary = (await kv.get<PracticeSummary>(slotKey('practice', slot, 'summary'))) ?? null
+  return { slot: ref, meta, review: null, practice: summary }
+}
+
+/** Enumerate metadata keys, never loading the full PGNs or practice histories. */
+export async function listSlots(kv: KV, tool: Tool): Promise<SlotInfo[]> {
+  const keys = (await kv.keys()).map(parseSlotKey)
+  const rows = await Promise.all(
+    keys.flatMap((entry) =>
+      entry?.tool === tool && entry.part === 'meta' ? [readSlotInfo(kv, tool, entry.slot)] : [],
+    ),
+  )
+  return rows.filter((row): row is SlotInfo => row !== null).sort((a, b) => b.meta.savedAt - a.meta.savedAt)
+}
+
+export async function renameSlot(kv: KV, tool: Tool, slot: Slot, fileName: string): Promise<void> {
+  const meta = await readMeta(kv, tool, slot)
+  if (meta && fileName.trim()) await kv.put({ [slotKey(tool, slot, 'meta')]: { ...meta, fileName: fileName.trim() } })
 }
 
 // ---- data from older versions ---------------------------------------------------------

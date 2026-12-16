@@ -27,24 +27,17 @@ export function DonePanel({ rep, color, version, unreviewed, onDownload, onPract
 
   return (
     <div className="card done">
-      <h2>You reached the end</h2>
-      <p>
-        Your repertoire now has <strong>{plural(t.lines, 'line')}</strong> of {rep.original.lines.toLocaleString()} (
-        {pct}%), with {plural(t.moves, 'move')} instead of {rep.original.moves.toLocaleString()}.
-      </p>
+      <h2>{plural(t.lines, 'line')} kept ({pct}%)</h2>
       {unreviewed > 0 && (
         <p className="warn">
-          You skipped {plural(unreviewed, 'branch point')}.{' '}
           <button className="link" onClick={onNextUnreviewed}>
-            Review the first one
+            Review {plural(unreviewed, 'skipped position')}
           </button>
         </p>
       )}
       {multiple.length > 0 && (
         <div className="multi">
-          <p>
-            You still keep more than one {sideName(color)} move at {plural(multiple.length, 'position')}:
-          </p>
+          <p>Alternatives for {sideName(color)} ({multiple.length})</p>
           <ul>
             {multiple.slice(0, 12).map((b) => (
               <li key={b.id}>
@@ -66,9 +59,7 @@ export function DonePanel({ rep, color, version, unreviewed, onDownload, onPract
       )}
       {clashes && clashes.length > 0 && (
         <div className="multi">
-          <p>
-            You play different moves in {plural(clashes.length, 'pair')} of positions that look almost the same:
-          </p>
+          <p>Similar positions, different moves ({clashes.length})</p>
           <ul className="clashes">
             {clashes.slice(0, 8).map((c) => (
               <li key={`${c.a.pos.id}-${c.b.pos.id}`}>
@@ -85,13 +76,13 @@ export function DonePanel({ rep, color, version, unreviewed, onDownload, onPract
       )}
       <div className="row-actions">
         <button className="btn primary" onClick={onDownload}>
-          Download reduced PGN
+          Export PGN
         </button>
-        <button className="btn" onClick={onPractice} title={`Practice these lines as your ${sideName(color)} repertoire`}>
+        <button className="btn" onClick={onPractice} title={`Practice as ${sideName(color)}`}>
           Practice these lines →
         </button>
         <button className="btn ghost" onClick={onRestart}>
-          Back to the first branch point
+          First position
         </button>
       </div>
     </div>
@@ -105,7 +96,7 @@ function ClashSide({ rep, d, onJump }: { rep: Repertoire; d: Decision; onJump(p:
     <div>
       <strong>{moveText(d.move)}</strong> after{' '}
       {d.pos.moves.length > 1 ? (
-        <button className="link" onClick={() => onJump(d.pos)} title="Go to this branch point">
+        <button className="link" onClick={() => onJump(d.pos)} title="Review this position">
           {where}
         </button>
       ) : (

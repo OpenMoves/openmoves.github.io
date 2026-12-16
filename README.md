@@ -8,26 +8,70 @@ OpenUp opens in **Practice**. It mixes positions from your PGN and schedules rev
 each move you play. **Reduce** lets you switch off unwanted variations and download
 a smaller PGN or send it straight to Practice.
 
-Each tool keeps a **White** and a **Black** repertoire, remembered separately in your browser.
-There is no login and no server. Files never leave your device.
+Both tools let you save multiple repertoires for White and Black. Each repertoire has
+its own settings, progress and link in this browser. OpenUp needs no account.
+
+## Add a repertoire
+
+In Practice, **Browse openings** lists selected public Lichess studies for White and
+Black. Search by opening name, moves (e.g. `1.e4 c5`) or author. Click the author's name
+to view the source on Lichess. **Import** adds a new repertoire for the side shown.
+Select chapters and depth before you start practicing.
+
+The list is searched locally. **Search all Lichess studies** opens a wider search on
+Lichess in a new tab. Copy a study link back to OpenUp to import it.
+
+Choose your side in Practice or Reduce. If you already have a file there, click
+**+ Add repertoire**. Drop a PGN, paste text, try a sample or choose **Lichess study**.
+Use **Rename** to give the new entry a name you’ll recognize.
+
+For Lichess, paste a public study link or its eight-character ID. A chapter link imports
+the whole study by default. Select **Only this chapter** to import just the linked chapter.
+OpenUp downloads a copy through the [Lichess study export API](https://lichess.org/api#tag/Studies/operation/studyAllChaptersPgn).
+Edits on Lichess won’t change that copy automatically. Use **Replace** to import an update.
+For a private study, upload the exported PGN if you have access to it. OpenUp never sends
+your PGN files or practice history to Lichess.
 
 ## Practice
 
-1. Add a PGN for White or Black, try a sample, or use the reduced repertoire for that side.
+1. Open any repertoire, including a PGN with several moves for your side in one position.
+   To use a saved reduction, select the repertoire and choose **Use reduced copy**.
 2. Pick chapters and a training depth. You can also start on a specific decision from
-   **Browse moves**. Turn off **Show me a new move** to try new positions from memory.
-3. For a new move, play your side from the starting position. The trainer plays the
+   **Browse moves**. Turn off **Show new moves** to try new positions from memory.
+3. By default, play your side from the start to reach each new move. The trainer plays the
    opponent's replies. Once you reach the new move, play it to finish the exercise.
    The trainer then picks another question from across your repertoire.
-4. For reviews, the trainer plays the moves leading to your turn. If your last move
-   leads into the review, play continues from there. Use **Skip replay** to jump to
-   your turn or **Replay** to watch the moves you've already played.
-5. Adjust **Playback speed** from 0.5× to 2× for both replies and replays.
-   Under **Board sound**, choose **Standard** or **Soft**. **Preview** plays
-   a move followed by a capture. Each side remembers its own settings.
-   Turn off automatic advancement to pause after each result and read the PGN comments.
-6. Change **Training depth** at any time. It limits the move number for your side.
-   **All moves** brings the deeper positions back with their progress intact.
+4. For reviews, playback normally starts before the last two positions where the opponent
+   had a choice. If the last answer leads into this review, play continues from there.
+   **Replay** always shows the whole line. **Skip replay** jumps to your turn.
+
+### Practice settings
+
+Change settings before or during a session. Each repertoire remembers its own choices.
+
+- **Max depth** and **Chapters** limit the positions you practice. Hidden moves keep
+  their progress. **Playback speed** adjusts both replies and replays from 0.5× to 2×.
+- **New moves & hints** lets you play the lead-in, watch it or jump to the position.
+  Choose when to reveal an answer after a mistake. **Automatic** shows it after one
+  mistake on a new move and two on a review or warm-up.
+- **Review settings** offers the same three ways to reach a position, plus replays
+  from the last one or two opponent branches. Changes to the starting point take
+  effect on the next question. Choose how long to pause when the opponent changes
+  replies, or turn the pause off.
+- **Practice positions I mix up** pairs a missed move with a familiar position where
+  your answer would have worked. By default, both answers must be legal on both
+  boards. **Include move-order comparisons** also allows pairs where one answer
+  has already been played in the other line. Choose a limit of 2, 4 or 6 differing
+  squares. After both answers, compare the boards and press **Next** when you're ready.
+- **Review schedule** sets separate gaps of 0–10 questions for misses and shown moves.
+  You can halve or double future review intervals. Existing due dates stay the same.
+- **Board & sound** controls coordinates, legal destinations, last-move highlights,
+  volume and the **Standard** or **Soft** sounds. **Preview** plays a move and a capture.
+- **Timing** sets the delay before the next question. Turn off **Advance automatically**
+  to read PGN comments at your own pace.
+- **Defaults** saves your choices for new repertoires. You can also apply those choices
+  or restore the original settings for the open repertoire. Both keep the current
+  chapter selection and progress.
 
 ### How the trainer chooses a position
 
@@ -40,12 +84,12 @@ There is no login and no server. Files never leave your device.
 - Rehearsing earlier moves leaves their review dates unchanged. A hint or mistake
   while getting to a new move schedules a review of the specific move you missed.
   The session tally counts only the selected question.
-- A hint or mistake resets the move for review after two other questions. A new move
+- By default, a hint or mistake resets the move for review after two other questions. A new move
   shown by the trainer comes back after three. If needed, the trainer mixes in weak
   moves you know or shortens the gap for a small repertoire.
-- Successful recall when due extends the interval to 4 hours, 1 day, 3 days, 1 week,
+- At standard frequency, successful recall extends the interval to 4 hours, 1 day, 3 days, 1 week,
   2 weeks, 30 days, 90 days and finally 180 days. Practicing early leaves the due date
-  unchanged. **Keep practicing** prioritizes weaker moves.
+  unchanged. **Extra practice** prioritizes weaker moves.
 
 | Control | Action |
 | --- | --- |
@@ -58,11 +102,9 @@ There is no login and no server. Files never leave your device.
 
 ## Reduce
 
-1. **Add a PGN** to the White or the Black slot: drop a file, paste text, or try a sample.
-   Both kinds of file work: one game with variations (ChessBase, books) and a study with
-   many chapters (Lichess). If a file looks like the other side's repertoire (a Lichess
-   `Orientation` tag, or the choices are mostly the other side's), OpenUp asks which slot it
-   belongs in.
+1. **Add a repertoire** for White or Black. OpenUp accepts a game with variations or a study
+   with many chapters. If the orientation or the move choices suggest the other side, OpenUp
+   asks which side you want to play.
 2. **Walk through the branch points.** The board is shown from your side. Each branch point
    is marked **Your move** (you choose your repertoire move) or **Opponent's move** (you
    choose which replies to prepare for). The default order is **by depth**: every move-1
@@ -74,8 +116,8 @@ There is no login and no server. Files never leave your device.
      that look like this one, so you don't pick different moves in near-identical positions.
      A position counts if at most 4 squares differ, it is in another line (positions earlier
      or later on any route into this one are left out), and you have settled on one move
-     there. Hover a reminder to see that position. Matching candidates get a "≈ Matches
-     similar" badge, and one click keeps the same move here. The end-of-review summary lists
+     there. Hover a reminder to see that position. The **≈ Same move** badge marks
+     matching moves. Choose **Only this** to keep just that move. The end-of-review summary lists
      any near-identical positions where your moves still differ.
 3. **See Stockfish's score for every candidate.** Scores are from White's side (`+0.30`
    means White is better; `#3` is mate in 3). Once the analysis finishes, each move is
@@ -86,7 +128,8 @@ There is no login and no server. Files never leave your device.
    (the default) or 22, and an on/off switch, are in the Stockfish bar.
 4. **Keep the result.** Download the reduced PGN (chapters kept as separate games or merged
    into one, with or without comments and annotation symbols), or send it straight to
-   Practice with **Practice it** / **Practice these lines**.
+   Practice with **Practice these lines**. When you send the same
+   repertoire again, you can update its latest practice copy or start a new one.
 
 Switching a move off removes everything after it. Branch points inside a removed line
 disappear from the walkthrough, and they come back if you switch the move on again.
@@ -110,15 +153,12 @@ under another kept line is not duplicated.
 
 ## Saved data
 
-Everything is stored in your browser (IndexedDB), per side and per tool, until you remove
-it with **Remove** on its slot. Replacing a file in Reduce starts its review over; in
-Practice, moves that are in both files keep their progress.
+OpenUp saves each repertoire in this browser’s IndexedDB. **Remove** deletes only that
+entry and its progress. Replacing a file with different content in Reduce starts its review
+over. In Practice, moves that are in both files keep their progress.
 
-Browser storage belongs to one web address and one browser. **Back up your data** (in the
-footer) downloads everything as one JSON file, and **Restore a backup** loads it back:
-use it to move to another browser, or when the site moves to a new address. The single
-review that versions before the White/Black slots kept in localStorage is moved into the
-slot of its side automatically.
+Browser storage belongs to one web address and one browser. **Create backup** in the footer downloads all repertoires, progress and preferences as one JSON file. **Restore backup** replaces the current library with the saved one. Earlier backups and links
+to the original White and Black files still work.
 
 ## Development
 
@@ -139,9 +179,11 @@ src/
   repertoire.ts         merged review tree, positions, branch points, stats, chapter survival
   export.ts             builds the downloadable PGN (separate chapters or merged)
   doc.ts                parse cache, file checks, whose repertoire a file looks like
-  router.ts             pages in the URL hash (#/reduce/white, #/practice/black)
+  lichess.ts            study links and PGN downloads
+  router.ts             pages in the URL hash (#/practice/white/<id>, #/reduce/black/<id>)
+  storage/keys.ts       repertoire IDs, storage keys and legacy key handling
   storage/kv.ts         small key-value store on IndexedDB (in memory if unavailable)
-  storage/slots.ts      the White/Black slots of both tools, migration from older versions
+  storage/slots.ts      repertoire library, progress, settings, migration from older versions
   storage/backup.ts     backup and restore of everything saved
   practice/lines.ts     routes through selected chapters, including transpositions
   practice/deck.ts      unique move exercises and depth filtering
@@ -153,7 +195,7 @@ src/
   engine/uci.ts         UCI conversation with Stockfish in a Web Worker
   engine/analysis.ts    what to analyse and when, results cache, React hook
   engine/score.ts       score formatting and move grading
-  pages/                start pages, opening and filling slots
+  pages/                start pages, opening and managing repertoires
   ui/                   board, review screen, dialogs and other components
 scripts/copy-engine.mjs  copies the engine from node_modules to public/engine/
 scripts/render-board-sounds.mjs  generates the local move and capture clips
@@ -175,8 +217,8 @@ from a folder, and no server rewrites are needed.
 - **Moving to your own domain** (for example `openup.example.com`): add a DNS `CNAME`
   record for `openup` pointing to `<user>.github.io`, then enter the domain under
   **Settings → Pages → Custom domain** and turn on **Enforce HTTPS** once it is offered.
-  No code changes are needed. Saved data stays with the old address, so use **Back up your
-  data** there and **Restore a backup** on the new one.
+  No code changes are needed. Saved data stays with the old address, so use **Create backup**
+  there and **Restore backup** on the new one.
 - **Netlify / Vercel / Cloudflare Pages:** import the repository. The build command is
   `npm run build` and the output directory is `dist`.
 - **Anywhere else:** upload the contents of `dist/`.

@@ -1,35 +1,49 @@
-import { useRef, useState, type DragEvent, type ReactNode } from 'react'
-import { readPgnFile } from '../load'
+import { useState, type DragEvent } from 'react'
+import { removeSlot, useSlotInfos, useSlotUpload } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { countMoves } from '../practice/srs'
-import { SAMPLES } from '../sample'
-import type { SlotInfo, Tool } from '../storage/slots'
-import type { UploadStatus } from '../pages/actions'
-import { formatSize, plural, sideName, timeAgo } from './format'
+import { navigate } from '../router'
+import { renameSlot, SIDES, store, type SlotInfo, type Tool } from '../storage/slots'
+import { ImportPanel } from './ImportPanel'
+import { formatSize, plural, repertoireName, sideName, timeAgo } from './format'
+
+export function RepertoireLibrary({ tool }: { tool: Tool }) {
+  const { infos, refresh } = useSlotInfos(tool)
+  const reduced = useSlotInfos(tool === 'practice' ? 'reduce' : null).infos
+  return (
+    <div className="slots">
+      {SIDES.map((color) => (
+        <SlotCard
+          key={color}
+          tool={tool}
+          color={color}
+          files={infos?.filter((i) => i.slot.color === color)}
+          reduced={reduced?.filter((i) => i.slot.color === color) ?? []}
+          refresh={refresh}
+        />
+      ))}
+    </div>
+  )
+}
 
 interface Props {
   tool: Tool
   color: Color
-  /** undefined while loading, null when the slot is empty. */
-  info: SlotInfo | null | undefined
-  status: UploadStatus
-  onUpload(text: string, fileName: string): void
-  onOpen(): void
-  onRemove(): void
-  /** Shown in an empty slot, under the upload options. */
-  extra?: ReactNode
+  files?: SlotInfo[]
+  reduced: SlotInfo[]
+  refresh(): Promise<void>
 }
 
-const SAMPLE_FOR: Record<Color, string> = { w: 'white-e4', b: 'black-caro' }
-
-export function SlotCard({ tool, color, info, status, onUpload, onOpen, onRemove, extra }: Props) {
+function SlotCard({ tool, color, files, reduced, refresh }: Props) {
+  const { busy, error, upload, cancel, clearError } = useSlotUpload(tool)
   const [dragging, setDragging] = useState(false)
-  const [pasting, setPasting] = useState(false)
-  const [pasted, setPasted] = useState('')
-  const input = useRef<HTMLInputElement>(null)
-  const sample = SAMPLES.find((s) => s.id === SAMPLE_FOR[color])
-
-  const readFile = async (file: File) => onUpload(await readPgnFile(file), file.name)
+  const [adding, setAdding] = useState(false)
+  const [replace, setReplace] = useState<SlotInfo>()
+  const close = () => {
+    cancel()
+    setAdding(false)
+    setReplace(undefined)
+  }
   const drop = {
     onDragOver: (e: DragEvent) => {
       e.preventDefault()
@@ -42,138 +56,202 @@ export function SlotCard({ tool, color, info, status, onUpload, onOpen, onRemove
       e.preventDefault()
       setDragging(false)
       const file = e.dataTransfer.files[0]
-      if (file) void readFile(file)
+      if (file && !busy) {
+        if (!replace) setAdding(true)
+        void upload(color, { kind: 'file', file }, replace)
+      }
     },
   }
-  const choose = () => input.current?.click()
-  const reading = status.busy ? `Reading…${status.progress ? ` ${Math.round(status.progress * 100)}%` : ''}` : null
-
+  const panel = (
+    <ImportPanel
+      color={color}
+      reduced={replace ? [] : reduced}
+      busy={busy}
+      error={error}
+      browse={tool === 'practice' && !replace}
+      upload={(source) => void upload(color, source, replace)}
+      cancel={close}
+      clearError={clearError}
+    />
+  )
   return (
-    <section className={`card slot${info ? ' filled' : ''}${dragging ? ' dragging' : ''}`} aria-busy={status.busy} {...drop}>
+    <section
+      className={`card slot${dragging ? ' dragging' : ''}`}
+      aria-label={`${sideName(color)} repertoires`}
+      aria-busy={!!busy}
+      {...drop}
+    >
       <header className="slot-head">
         <svg className="slot-king" viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
           <use href={`#op-${color}k`} />
         </svg>
-        <h2>{sideName(color)} repertoire</h2>
+        <h2>{sideName(color)}</h2>
+        {!!files?.length && !replace && !busy && (
+          <button className="btn small" aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>
+            {adding ? 'Cancel' : '+ Add repertoire'}
+          </button>
+        )}
       </header>
-
-      {info === undefined ? (
-        <p className="muted slot-loading">Loading…</p>
-      ) : info ? (
-        <>
-          <div className="file-line">
-            <span className="file-icon" aria-hidden="true">
-              ♞
-            </span>
-            <div>
-              <strong>{info.meta.fileName}</strong>
-              <div className="muted small">
-                {formatSize(info.meta.size)} · added {timeAgo(info.meta.savedAt)}
+      {files === undefined && <p className="muted slot-loading">Loading…</p>}
+      {(files?.length === 0 || adding) && panel}
+      {files?.map((info) => (
+        <article key={info.slot.id ?? 'legacy'} className="saved-repertoire" aria-label={info.meta.fileName}>
+          {replace && replace.slot.id === info.slot.id ? (
+            <>
+              <div className="replace-head">
+                <strong>Replace {repertoireName(info.meta.fileName)}</strong>
+                {!busy && (
+                  <button className="link" onClick={close}>
+                    Cancel
+                  </button>
+                )}
               </div>
-            </div>
+              {panel}
+            </>
+          ) : (
+            <SavedFile
+              info={info}
+              tool={tool}
+              disabled={!!busy || !!replace}
+              onReplace={() => {
+                close()
+                setReplace(info)
+              }}
+              refresh={refresh}
+            />
+          )}
+        </article>
+      ))}
+    </section>
+  )
+}
+
+function SavedFile({
+  info,
+  tool,
+  onReplace,
+  disabled,
+  refresh,
+}: {
+  info: SlotInfo
+  tool: Tool
+  onReplace(): void
+  disabled: boolean
+  refresh(): Promise<void>
+}) {
+  const [name, setName] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const save = async () => {
+    if (!name?.trim()) return
+    try {
+      await renameSlot(store(), tool, info.slot, name)
+      await refresh()
+      setName(null)
+      setError('')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return (
+    <>
+      {name === null ? (
+        <div className="file-line">
+          <span className="file-icon" aria-hidden="true">
+            ♞
+          </span>
+          <div>
+            <strong title={`${info.meta.fileName} · ${formatSize(info.meta.size)} · Added ${timeAgo(info.meta.savedAt)}`}>
+              {repertoireName(info.meta.fileName)}
+            </strong>
           </div>
-          {tool === 'reduce' ? <ReviewLine info={info} /> : <PracticeLine info={info} />}
-          <div className="row-actions">
-            <button className="btn primary" onClick={onOpen} disabled={status.busy}>
-              {reading ?? (tool === 'reduce' ? (info.review ? 'Continue →' : 'Start reviewing →') : 'Practice →')}
-            </button>
-            <button className="btn ghost" onClick={choose} disabled={status.busy} title="Load a different PGN here">
-              Replace…
-            </button>
-            <button className="btn ghost danger-text" onClick={onRemove} disabled={status.busy}>
-              Remove
-            </button>
-          </div>
-        </>
+        </div>
       ) : (
-        <>
-          <div
-            className={`dropzone${dragging ? ' dragging' : ''}`}
-            onClick={choose}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault()
-                choose()
+        <form
+          className="rename-form"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void save()
+          }}
+        >
+          <input
+            type="text"
+            autoFocus
+            aria-label="Repertoire name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <button className="btn small primary" disabled={disabled || !name.trim()}>
+            Save
+          </button>
+          <button
+            type="button"
+            className="link small"
+            onClick={() => {
+              setName(null)
+              setError('')
+            }}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {tool === 'reduce' ? <ReviewLine info={info} /> : <PracticeLine info={info} />}
+      {name === null && (
+        <div className="row-actions">
+          <button
+            className="btn small primary"
+            disabled={disabled}
+            onClick={() => navigate({ page: tool, ...info.slot })}
+          >
+            {tool === 'practice' ? 'Practice →' : info.review ? 'Continue →' : 'Review →'}
+          </button>
+          <button className="link small" disabled={disabled} onClick={() => setName(info.meta.fileName)}>
+            Rename
+          </button>
+          <button className="link small" disabled={disabled} onClick={onReplace}>
+            Replace…
+          </button>
+          <button
+            className="link small danger-text"
+            disabled={disabled}
+            onClick={async () => {
+              try {
+                if (await removeSlot(tool, info.slot)) await refresh()
+              } catch (e) {
+                setError((e as Error).message)
               }
             }}
           >
-            <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-              <path
-                d="M12 16V4m0 0-4.5 4.5M12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            <strong>{reading ?? 'Drop a .pgn file here, or click to choose one'}</strong>
-            <span className="muted small">One game with variations, or a study with many chapters</span>
-          </div>
-          <div className="alt-sources">
-            <button className="link" onClick={() => setPasting((v) => !v)} disabled={status.busy}>
-              {pasting ? 'Hide the text box' : 'Paste PGN text'}
-            </button>
-            {sample && (
-              <>
-                <span className="muted">or try a sample:</span>
-                <button className="chip" onClick={() => onUpload(sample.pgn, sample.fileName)} disabled={status.busy}>
-                  {sample.label}
-                </button>
-              </>
-            )}
-          </div>
-          {pasting && (
-            <div className="paste">
-              <textarea
-                value={pasted}
-                onChange={(e) => setPasted(e.target.value)}
-                placeholder={'[Event "My repertoire"]\n\n1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *'}
-                rows={6}
-                spellCheck={false}
-                aria-label="PGN text"
-              />
-              <button
-                className="btn"
-                disabled={!pasted.trim() || status.busy}
-                onClick={() => onUpload(pasted, 'pasted-repertoire.pgn')}
-              >
-                Use this PGN
-              </button>
-            </div>
-          )}
-          {extra}
-        </>
+            Remove
+          </button>
+        </div>
       )}
-      {status.error && <p className="error">{status.error}</p>}
-      <input
-        ref={input}
-        type="file"
-        accept=".pgn,.txt,application/x-chess-pgn,application/vnd.chess-pgn,text/plain"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          if (file) void readFile(file)
-          e.target.value = ''
-        }}
-      />
-    </section>
+    </>
   )
 }
 
 function ReviewLine({ info }: { info: SlotInfo }) {
   const r = info.review
-  if (!r) return <p className="slot-stats muted">Not reviewed yet.</p>
+  if (!r) return null
   const pct = r.branches ? (r.reviewed / r.branches) * 100 : 100
   return (
     <>
       <p className="slot-stats">
-        {r.reviewed.toLocaleString()} of {plural(r.branches, 'branch point')} reviewed · {r.lines.toLocaleString()} of{' '}
+        {r.reviewed.toLocaleString()} of {plural(r.branches, 'position')} reviewed · {r.lines.toLocaleString()} of{' '}
         {plural(r.originalLines, 'line')} kept
       </p>
-      <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={r.branches} aria-valuenow={r.reviewed}>
+      <div
+        className="progress"
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={r.branches}
+        aria-valuenow={r.reviewed}
+      >
         <div style={{ width: `${pct}%` }} />
       </div>
     </>
@@ -182,16 +260,27 @@ function ReviewLine({ info }: { info: SlotInfo }) {
 
 function PracticeLine({ info }: { info: SlotInfo }) {
   const s = info.practice
-  if (!s) return <p className="slot-stats muted">Not practiced yet.</p>
+  if (!s) return null
   const c = countMoves(s, Date.now())
   return (
     <>
       <p className="slot-stats">
-        {plural(c.total, 'moves' in s ? 'move' : 'line')} · {c.learned.toLocaleString()} learned ·{' '}
-        <span className={c.due ? 'due-text' : undefined}>{c.due.toLocaleString()} due</span> · {c.fresh.toLocaleString()} new
-        <span className="muted"> · practiced {timeAgo(s.savedAt)}</span>
+        <PracticeCounts counts={c} unit={'moves' in s ? 'move' : 'line'} />
       </p>
       <LearnBar counts={c} />
+    </>
+  )
+}
+
+export function PracticeCounts({ counts, unit = 'move' }: { counts: ReturnType<typeof countMoves>; unit?: 'move' | 'line' }) {
+  const { total, learned, due, fresh } = counts
+  if (fresh === total && total > 0) return plural(total, `new ${unit}`)
+  return (
+    <>
+      {plural(total, unit)}
+      {due > 0 && <> · <span className="due-text">{due.toLocaleString()} due</span></>}
+      {fresh > 0 && <> · {fresh.toLocaleString()} new</>}
+      {learned > 0 && <> · {learned.toLocaleString()} learned</>}
     </>
   )
 }
@@ -200,7 +289,11 @@ function PracticeLine({ info }: { info: SlotInfo }) {
 export function LearnBar({ counts }: { counts: { total: number; learned: number; due: number } }) {
   const t = counts.total || 1
   return (
-    <div className="progress stacked" role="img" aria-label={`${counts.learned} of ${counts.total} learned, ${counts.due} due`}>
+    <div
+      className="progress stacked"
+      role="img"
+      aria-label={`${counts.learned} of ${counts.total} learned, ${counts.due} due`}
+    >
       <div style={{ width: `${(counts.learned / t) * 100}%` }} />
       <div className="due" style={{ width: `${(counts.due / t) * 100}%` }} />
     </div>

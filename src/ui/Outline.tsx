@@ -27,7 +27,7 @@ const OVERSCAN = 8
 
 /**
  * Line order: a tree, each branch point indented under the one above it.
- * Depth order: grouped by move ("Move 3 · White to play"), each with its full line.
+ * Depth order: grouped by move ("Move 3 · White"), each with its full line.
  */
 function buildRows(rep: Repertoire, branches: PNode[], order: Order): Row[] {
   const rows: Row[] = []
@@ -37,7 +37,7 @@ function buildRows(rep: Repertoire, branches: PNode[], order: Order): Row[] {
       if (node.ply !== ply) {
         ply = node.ply
         const moveNo = Number(node.fen.split(' ')[5]) || 1
-        rows.push({ kind: 'head', key: `h${ply}`, label: `Move ${moveNo} · ${sideName(node.turn)} to play` })
+        rows.push({ kind: 'head', key: `h${ply}`, label: `Move ${moveNo} · ${sideName(node.turn)}` })
       }
       rows.push({ kind: 'item', key: node.id, node, indent: 0, above: null })
     }
@@ -99,7 +99,7 @@ export function Outline({ rep, branches, current, color, order, onJump }: Props)
     <section className="card outline">
       <button className="outline-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
         <span>
-          All branch points <span className="muted">({branches.length.toLocaleString()})</span>
+          Positions <span className="muted">({branches.length.toLocaleString()})</span>
         </span>
         <span aria-hidden="true">{open ? '▾' : '▸'}</span>
       </button>

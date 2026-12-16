@@ -62,7 +62,7 @@ export function DownloadDialog({ rep, fileName, title, onPractice, onClose }: Pr
     >
       <div className="dialog-inner">
         <header className="dialog-head">
-          <h2 id="dl-title">Download the reduced PGN</h2>
+          <h2 id="dl-title">Export PGN</h2>
           <button className="btn ghost icon" onClick={() => ref.current?.close()} aria-label="Close">
             ✕
           </button>
@@ -75,19 +75,16 @@ export function DownloadDialog({ rep, fileName, title, onPractice, onClose }: Pr
         <div className="dl-options">
           {rep.games.length > 1 && (
             <fieldset>
-              <legend>Layout</legend>
+              <legend>Chapters</legend>
               <label>
                 <input type="radio" name="mode" checked={mode === 'chapters'} onChange={() => setMode('chapters')} />
                 <span>
-                  Keep the chapters as separate games{' '}
-                  <span className="muted">
-                    ({keptChapters} of {rep.games.length} still have lines)
-                  </span>
+                  Keep separate <span className="muted">({keptChapters}/{rep.games.length})</span>
                 </span>
               </label>
               <label>
                 <input type="radio" name="mode" checked={mode === 'merged'} onChange={() => setMode('merged')} />
-                <span>Merge everything into one game with variations</span>
+                <span>Merge into one game</span>
               </label>
             </fieldset>
           )}
@@ -99,7 +96,7 @@ export function DownloadDialog({ rep, fileName, title, onPractice, onClose }: Pr
             </label>
             <label>
               <input type="checkbox" checked={nags} onChange={(e) => setNags(e.target.checked)} />
-              <span>Annotation symbols (!, ?, ±…)</span>
+              <span>Annotations (!, ?, ±)</span>
             </label>
           </fieldset>
         </div>
@@ -110,13 +107,13 @@ export function DownloadDialog({ rep, fileName, title, onPractice, onClose }: Pr
 
         <footer className="dialog-foot">
           <button className="btn ghost" onClick={copy}>
-            {copied ? 'Copied ✓' : 'Copy to clipboard'}
+            {copied ? 'Copied ✓' : 'Copy PGN'}
           </button>
-          <button className="btn" onClick={() => onPractice(result.text)} title="Practice this version of the repertoire">
-            Practice it
+          <button className="btn" onClick={() => onPractice(result.text)} title="Open this PGN in Practice">
+            Practice these lines
           </button>
-          <button className="btn primary" onClick={download}>
-            Download {outName}
+          <button className="btn primary" onClick={download} title={outName}>
+            Download
           </button>
         </footer>
       </div>

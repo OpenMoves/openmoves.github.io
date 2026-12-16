@@ -1,5 +1,5 @@
-// Non-interactive diagram for Reduce. Practice uses the Chessground board.
-import { memo } from 'react'
+// Non-interactive diagrams for Reduce and for comparing practice positions.
+import { memo, useId } from 'react'
 import type { Color } from '../pgn/types'
 
 export type ArrowTone = 'keep' | 'drop' | 'engine'
@@ -15,8 +15,10 @@ export interface BoardArrow {
 interface Props {
   fen: string
   orientation: Color
+  coordinates?: boolean
   lastMove?: { from: string; to: string } | null
   arrows?: BoardArrow[]
+  highlights?: string[]
   /** The side to move is in check. */
   check?: boolean
   label?: string
@@ -72,7 +74,8 @@ function Arrow({ a, orientation }: { a: BoardArrow; orientation: Color }) {
   )
 }
 
-function BoardImpl({ fen, orientation, lastMove, arrows = [], check, label }: Props) {
+function BoardImpl({ fen, orientation, lastMove, arrows = [], highlights, check, label, coordinates = true }: Props) {
+  const checkId = useId()
   const placed = pieces(fen)
   const turn: Color = fen.split(' ')[1] === 'b' ? 'b' : 'w'
   const kingSq = check ? placed.find((p) => p.piece === `${turn}k`)?.sq : undefined
@@ -120,20 +123,24 @@ function BoardImpl({ fen, orientation, lastMove, arrows = [], check, label }: Pr
   return (
     <svg className="board" viewBox={`0 0 ${8 * S} ${8 * S}`} role="img" aria-label={label ?? 'Chess board'}>
       <defs>
-        <radialGradient id="op-check">
+        <radialGradient id={checkId}>
           <stop offset="0%" stopColor="#ff0000" stopOpacity="1" />
           <stop offset="25%" stopColor="#e70000" stopOpacity="1" />
           <stop offset="90%" stopColor="#a90000" stopOpacity="0" />
         </radialGradient>
       </defs>
       {squares}
+      {highlights?.map((sq) => {
+        const [x, y] = squareXY(sq, orientation)
+        return <rect key={sq} className="square-difference" x={x + 5} y={y + 5} width={90} height={90} rx={5} />
+      })}
       {lastMove?.from && [square(lastMove.from, 'last-move'), square(lastMove.to, 'last-move')]}
       {kingSq &&
         (() => {
           const [x, y] = squareXY(kingSq, orientation)
-          return <circle cx={x + S / 2} cy={y + S / 2} r={S / 2} fill="url(#op-check)" />
+          return <circle cx={x + S / 2} cy={y + S / 2} r={S / 2} fill={`url(#${checkId})`} />
         })()}
-      {coords}
+      {coordinates && coords}
       {drawn}
       <g className={hasFocus ? 'arrows has-focus' : 'arrows'}>
         {ordered.map((a) => (
