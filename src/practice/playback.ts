@@ -10,12 +10,17 @@ export function playbackSpeed(saved?: number): number {
 }
 
 export type ReplayScope = 'full' | 'last' | 'two' | 'play' | 'skip'
+/** A choice in Browse moves applies only to the selected question. */
+export type StartOverride = 'play' | 'skip'
 
 export const PAUSES = [170, 340, 700, 1100]
 export const ADVANCE_DELAYS = [500, 1000, 2000, 3000, 5000]
 
-export function nextDelay(saved: number | undefined, correct: boolean) {
-  return saved != null && ADVANCE_DELAYS.includes(saved) ? saved : correct ? 800 : 1350
+/** Automatic timing waits for Next on text notes. A chosen duration always wins. */
+export function nextDelay(saved: number | undefined, correct: boolean, explanation = ''): number | null {
+  if (saved != null && ADVANCE_DELAYS.includes(saved)) return saved
+  if (/\p{L}/u.test(explanation)) return null
+  return correct ? 800 : 1350
 }
 
 export function revealAfterMiss(mode: PracticeSettings['revealMove'], isNew: boolean, attempts: number) {
@@ -86,8 +91,9 @@ export function planTurns(
   firstTime: boolean,
   replayFrom: number | null,
   settings: Pick<PracticeSettings, 'newMoveStart' | 'replayScope'> = {},
+  startOverride?: StartOverride,
 ): Turn[] {
-  const mode = firstTime ? (settings.newMoveStart ?? 'play') : settings.replayScope
+  const mode = startOverride ?? (firstTime ? (settings.newMoveStart ?? 'play') : settings.replayScope)
   if (mode !== 'play') {
     const from = mode === 'skip' || item.ply === 0 ? null : firstTime ? 0 : replayFrom
     return [{ ...item, playback: from == null ? null : { kind: 'replay', ply: from } }]

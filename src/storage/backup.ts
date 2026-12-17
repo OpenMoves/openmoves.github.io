@@ -5,6 +5,7 @@
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY } from './keys'
 import type { KV } from './kv'
 
+// Keep the original file identifier so both versions can read each other's backups.
 const APP = 'OpenUp'
 const KIND = 'backup'
 const VERSION = 2
@@ -45,13 +46,13 @@ export function parseBackup(text: string): Backup {
   try {
     b = JSON.parse(text) as Partial<Backup>
   } catch {
-    throw new Error('This is not an OpenUp backup file.')
+    throw new Error('This is not an OpenMoves backup file.')
   }
   if (!b || b.app !== APP || b.kind !== KIND || typeof b.data !== 'object' || b.data === null) {
-    throw new Error('This is not an OpenUp backup file.')
+    throw new Error('This is not an OpenMoves backup file.')
   }
   if (typeof b.version !== 'number' || b.version > VERSION) {
-    throw new Error('This backup was made by a newer version of OpenUp. Reload the page and try again.')
+    throw new Error('This backup was made by a newer version of OpenMoves. Reload the page and try again.')
   }
   return { ...b, prefs: b.prefs ?? {} } as Backup
 }
@@ -77,6 +78,7 @@ export function describeBackup(b: Backup): string[] {
 
 /** Replaces everything saved in this browser with the backup. */
 export async function restoreBackup(kv: KV, prefs: Prefs, b: Backup): Promise<void> {
+  if (!kv.persistent) throw new Error('Restore requires browser storage.')
   const entries: Record<string, unknown> = {}
   for (const k of await kv.keys()) if (isBackupKey(k)) entries[k] = undefined
   for (const [k, v] of Object.entries(b.data)) if (isBackupKey(k)) entries[k] = v

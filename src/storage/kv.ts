@@ -7,12 +7,13 @@
 export interface KV {
   get<T>(key: string): Promise<T | undefined>
   /** Writes several keys in one transaction (all or nothing); `undefined` deletes a key. */
-  put(entries: Record<string, unknown>): Promise<void>
+  put(entries: Record<string, unknown>, options?: IDBTransactionOptions): Promise<void>
   keys(): Promise<string[]>
   /** False when the data only lives until the tab is closed. */
   readonly persistent: boolean
 }
 
+// Existing libraries live in this database across the rename to OpenMoves.
 const DB_NAME = 'openup'
 const STORE = 'kv'
 
@@ -45,14 +46,18 @@ export async function openIndexedDb(): Promise<KV> {
   if (typeof indexedDB === 'undefined') throw new Error('IndexedDB is not available')
   let db = await openDb()
 
-  const run = async <R>(mode: IDBTransactionMode, body: (store: IDBObjectStore) => R): Promise<R> => {
+  const run = async <R>(
+    mode: IDBTransactionMode,
+    body: (store: IDBObjectStore) => R,
+    options?: IDBTransactionOptions,
+  ): Promise<R> => {
     let tx: IDBTransaction
     try {
-      tx = db.transaction(STORE, mode)
+      tx = db.transaction(STORE, mode, options)
     } catch {
       // The connection was closed (another tab upgraded it, or Safari dropped an idle one).
       db = await openDb()
-      tx = db.transaction(STORE, mode)
+      tx = db.transaction(STORE, mode, options)
     }
     const result = body(tx.objectStore(STORE))
     await finished(tx)
@@ -65,13 +70,13 @@ export async function openIndexedDb(): Promise<KV> {
       const req = await run('readonly', (s) => s.get(key))
       return req.result as T | undefined
     },
-    async put(entries) {
+    async put(entries, options) {
       await run('readwrite', (s) => {
         for (const [k, v] of Object.entries(entries)) {
           if (v === undefined) s.delete(k)
           else s.put(v, k)
         }
-      })
+      }, options)
     },
     async keys() {
       const req = await run('readonly', (s) => s.getAllKeys())

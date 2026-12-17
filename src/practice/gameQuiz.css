@@ -1,0 +1,77 @@
+.game-mode {
+  display: inline-flex;
+  align-self: flex-start;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-radius: 0.6rem;
+  background: var(--surface-2);
+  padding: 0.2rem;
+}
+.game-mode label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.45rem;
+  cursor: pointer;
+  font-weight: 550;
+  color: var(--muted);
+}
+.game-mode input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.game-mode label:has(:checked) {
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--accent-strong);
+}
+.game-mode label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+/* File names can give away the opening. Keep them out of the quiz header. */
+.game-page:has(.game-results[data-quiz], .game-input .game-mode input[value="Quiz"]:checked) .setup-title > span {
+  display: none;
+}
+@media (min-width: 801px) {
+  .departure-board.game-quiz {
+    grid-template-columns: minmax(0, min(55%, max(22rem, 100dvh - 16rem))) minmax(17rem, 22rem);
+    grid-template-areas: "nav info" "diagram info";
+    justify-content: center;
+  }
+}
+.quiz-correct {
+  color: var(--accent-strong);
+}
+.quiz-wrong {
+  color: var(--danger);
+}
+
+.game-results .game-summary-card {
+  gap: 0.45rem 1rem;
+  padding-block: 0.65rem;
+}
+.game-summary-card .game-mode {
+  align-self: center;
+}
+.game-summary-card > details > summary {
+  color: var(--accent-strong);
+  padding-block: 0.25rem;
+}
+.game-summary-card .game-counts {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 600px) {
+  .game-summary-card > .game-summary {
+    flex-basis: 100%;
+  }
+  .game-summary-card > .game-mode {
+    flex: 1 0 100%;
+    justify-content: center;
+  }
+  .game-summary-card > .game-mode label {
+    flex: 1;
+    justify-content: center;
+  }
+}

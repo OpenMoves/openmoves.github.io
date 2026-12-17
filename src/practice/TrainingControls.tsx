@@ -15,6 +15,7 @@ interface Props {
   titles: string[]
   settings: PracticeSettings
   onSettings(s: PracticeSettings): void
+  onReset?(): void
 }
 
 type Option<T> = readonly [T, string]
@@ -68,8 +69,38 @@ const gaps = Array.from(
 const delays: Option<number>[] = [[0, 'Automatic'], ...ADVANCE_DELAYS.map((ms) => [ms, ms / 1000 + ' s'] as const)]
 const pauses = PAUSES.map((ms, i) => [ms, ['Short', 'Normal', 'Long', 'Extra long'][i]] as const)
 
+export function StartOptions({ settings: s, onSettings }: Pick<Props, 'settings' | 'onSettings'>) {
+  const update = (patch: Partial<PracticeSettings>) => onSettings({ ...s, ...patch })
+  return (
+    <div className="start-options">
+      <Choice
+        label="Before a new move"
+        value={s.newMoveStart ?? 'play'}
+        options={[
+          ['play', 'Warm up from start'],
+          ['watch', 'Watch from start'],
+          ['skip', 'Direct to position'],
+        ]}
+        change={(newMoveStart) => update({ newMoveStart })}
+      />
+      <Choice
+        label="Before a review"
+        value={s.replayScope ?? 'two'}
+        options={[
+          ['last', 'Replay last branch'],
+          ['two', 'Replay last 2 branches'],
+          ['full', 'Watch from start'],
+          ['play', 'Warm up from start'],
+          ['skip', 'Direct to position'],
+        ]}
+        change={(replayScope) => update({ replayScope })}
+      />
+    </div>
+  )
+}
+
 /** Shared by setup and the live session. Only the chapter selection is file-specific. */
-export function TrainingControls({ deepest, titles, settings: s, onSettings }: Props) {
+export function TrainingControls({ deepest, titles, settings: s, onSettings, onReset }: Props) {
   const soundId = useId()
   const soundSet = s.soundSet ?? 'classic'
   const volume = s.volume ?? 100
@@ -116,7 +147,7 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings }: P
           ))}
         </div>
       </div>
-      {titles.length > 1 && (
+      {(titles.length > 1 || s.chapters?.length === 0) && (
         <details className="chapters">
           <summary>
             Chapters ·{' '}
@@ -150,19 +181,10 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings }: P
         options={PLAYBACK_SPEEDS.map((v) => [v, v + '×'] as const)}
         change={(playbackSpeed) => update({ playbackSpeed })}
       />
-      <div className="training-groups">
+      <details className="training-groups">
+        <summary>Advanced settings</summary>
         <details>
-          <summary>New moves &amp; hints</summary>
-          <Choice
-            label="Before a new move"
-            value={s.newMoveStart ?? 'play'}
-            options={[
-              ['play', 'Play from start'],
-              ['watch', 'Replay from start'],
-              ['skip', 'Just the position'],
-            ]}
-            change={(newMoveStart) => update({ newMoveStart })}
-          />
+          <summary>Hints</summary>
           <Toggle label="Show new moves" checked={s.showNew} change={(showNew) => update({ showNew })} />
           <Choice
             label="Show answer"
@@ -178,18 +200,6 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings }: P
         </details>
         <details>
           <summary>Review settings</summary>
-          <Choice
-            label="Before a review"
-            value={s.replayScope ?? 'two'}
-            options={[
-              ['last', 'Replay last branch'],
-              ['two', 'Replay last 2 branches'],
-              ['full', 'Replay from start'],
-              ['play', 'Play from start'],
-              ['skip', 'Just the position'],
-            ]}
-            change={(replayScope) => update({ replayScope })}
-          />
           <Toggle
             label="Pause when the reply changes"
             checked={s.pauseOnChange !== false}
@@ -339,7 +349,12 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings }: P
           )}
         </details>
         <Defaults settings={s} onSettings={onSettings} />
-      </div>
+        {onReset && (
+          <button className="link small danger-text" onClick={onReset}>
+            Reset progress
+          </button>
+        )}
+      </details>
     </>
   )
 }

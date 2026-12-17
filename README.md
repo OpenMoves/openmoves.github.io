@@ -1,43 +1,49 @@
-# OpenUp
+# OpenMoves
 
 Practice your opening repertoire one decision at a time. Trim it to the variations you want to learn.
 
-**Live:** https://smanahian.github.io/OpenUp/
+[OpenMoves](https://openmoves.github.io/) · [Source on GitHub](https://github.com/OpenMoves/openmoves.github.io)
 
-OpenUp opens in **Practice**. It mixes positions from your PGN and schedules reviews for
+OpenMoves opens in **Practice**. It mixes positions from your PGN and schedules reviews for
 each move you play. **Reduce** lets you switch off unwanted variations and download
-a smaller PGN or send it straight to Practice.
+a smaller PGN or send it straight to Practice. **Games** compares your past games
+with your current opening choices.
 
 Both tools let you save multiple repertoires for White and Black. Each repertoire has
-its own settings, progress and link in this browser. OpenUp needs no account.
+its own settings, progress and link in this browser. OpenMoves needs no account.
 
 ## Add a repertoire
 
-In Practice, **Browse openings** lists selected public Lichess studies for White and
-Black. Search by opening name, moves (e.g. `1.e4 c5`) or author. Click the author's name
-to view the source on Lichess. **Import** adds a new repertoire for the side shown.
-Select chapters and depth before you start practicing.
+Choose White or Black in Practice or Reduce. To add another repertoire on that side, click
+**+ Add repertoire**. Scroll the list of public Lichess openings for that side or search by name,
+moves (e.g. `1.e4 c5`) or author. In Practice, **Browse openings** searches both sides.
+Click the author’s name to view the source on Lichess. **Import** adds a new repertoire
+for the side shown in the current tool.
 
-The list is searched locally. **Search all Lichess studies** opens a wider search on
-Lichess in a new tab. Copy a study link back to OpenUp to import it.
+The list is searched locally. **Search Lichess** opens a wider search in a new tab.
+Copy a study link back to OpenMoves to import it.
 
-Choose your side in Practice or Reduce. If you already have a file there, click
-**+ Add repertoire**. Drop a PGN, paste text, try a sample or choose **Lichess study**.
-Use **Rename** to give the new entry a name you’ll recognize.
+You can also **Upload PGN**, use a **Lichess link**, **Paste PGN**, drop a file on the
+side you want or try a sample.
+For pasted PGNs, enter a name or let OpenMoves use the PGN headers or first moves.
+If an invalid move cuts a line short, **Partial PGN import** shows where it stopped.
+You can practice the valid moves or use **Replace** to import a corrected copy.
 
 For Lichess, paste a public study link or its eight-character ID. A chapter link imports
 the whole study by default. Select **Only this chapter** to import just the linked chapter.
-OpenUp downloads a copy through the [Lichess study export API](https://lichess.org/api#tag/Studies/operation/studyAllChaptersPgn).
+OpenMoves downloads a copy through the [Lichess study export API](https://lichess.org/api#tag/Studies/operation/studyAllChaptersPgn).
 Edits on Lichess won’t change that copy automatically. Use **Replace** to import an update.
-For a private study, upload the exported PGN if you have access to it. OpenUp never sends
+For a private study, upload the exported PGN if you have access to it. OpenMoves never sends
 your PGN files or practice history to Lichess.
 
 ## Practice
 
 1. Open any repertoire, including a PGN with several moves for your side in one position.
    To use a saved reduction, select the repertoire and choose **Use reduced copy**.
-2. Pick chapters and a training depth. You can also start on a specific decision from
-   **Browse moves**. Turn off **Show new moves** to try new positions from memory.
+2. Pick chapters and a training depth. **Review** covers up to 10 due moves once each.
+   **Learn** introduces up to 5 new moves. Shown or missed moves get one recall attempt
+   during that round. **Finish** returns to the overview. Choose another round to continue.
+   You can leave early with **End session**.
 3. By default, play your side from the start to reach each new move. The trainer plays the
    opponent's replies. Once you reach the new move, play it to finish the exercise.
    The trainer then picks another question from across your repertoire.
@@ -45,30 +51,190 @@ your PGN files or practice history to Lichess.
    had a choice. If the last answer leads into this review, play continues from there.
    **Replay** always shows the whole line. **Skip replay** jumps to your turn.
 
+For a single question, open **Browse moves** and select a move. Choose **Direct** to jump
+to the position or **Warm-up** to play your earlier moves first. **Use settings** follows
+your saved preferences. These shortcuts leave your preferences unchanged.
+
+**Explore lines** shows both sides of a chapter. Use the arrow keys to step through
+the moves, select a variation, or jump to the next PGN comment. **View** beside a
+move opens its source line. During practice, the trainer shows chapter names and
+source notes after you answer.
+
+## Games
+
+Choose **Games** to review deviations. Pick White or Black and check the
+repertoires you want to use. At each position, a move in **any** selected
+repertoire counts as prepared, including moves reached by transposition.
+**Review deviations** on a Practice card or inside Practice starts with just
+that repertoire selected.
+
+Enter a public username for Lichess, Chess.com or both. Select **Load all games**
+for each account. OpenMoves keeps separate local copies by site and username.
+Check one or both sites to include their games. Expand the dates on each site
+to set its own UTC window. Both endpoints include the whole selected minute.
+Drag either handle or use arrow keys to change the dates.
+
+Changing sides, sources, windows, repertoires or comparison mode runs the
+comparison again using saved games. Neither mode has a 500-game cutoff here.
+**Last 5 encounters** combines encounters across the selected sites. Switch to
+**First departure** for one result per game. Both compare with your prep today.
+OpenMoves cannot tell what you had prepared in the past and does no engine evaluation.
+
+- **Learn** shows your game moves and prepared replies. Select a move to explore its line.
+- **Quiz** hides the moves. Play on the board or type your move. Any enabled
+  repertoire reply counts. A miss shows the prepared replies and lets you
+  retry. A correct answer advances after three seconds. On the last position
+  you can restart or switch to Learn. Quiz is unscored and never changes your
+  review schedule.
+
+Select the skipped count for details. Switch to Learn to change filters during a quiz.
+
+#### Update games
+
+Reopening Games and changing filters use only local data. Select **Load all games**
+or **Update games** for each account. A capped search, a missing color or an older
+save with unverified coverage can require a one-time download of older games.
+The comparison uses the selected window. Full-history windows expand automatically.
+
+- Lichess updates overlap the last scan and deduplicate by game ID. For games
+  still in progress, Games remembers only the IDs and sides. It checks them
+  again on update, even if they started long ago. Unresolved games are flagged
+  and excluded from comparisons.
+- Chess.com updates check the index, new months, the latest saved month and
+  recently closed months that may still be cached. Games use their end times.
+- Cancelled or failed updates keep the previous save. If an older game was
+  published late or corrected, **Manage saved games → Recheck all history**
+  requests all public games again. The provider may still omit unavailable games.
+
+Clearing a username leaves its cache on this device. To delete that account’s
+games, use **Manage saved games**. Repertoire backups exclude saved games and
+usernames. Pasted and uploaded game PGNs stay in the current tab.
+
+#### PGN or custom search
+
+Choose **PGN or custom search** to check a PGN or search one provider directly
+against the selected repertoires. **Open saved games** uses the matching local copy.
+Under **Manage saved games**, **Reload from scratch** can pick up older corrections
+or late finishes such as long correspondence games. A custom date search is saved
+separately for each side and replaces only the previous search for that side.
+
+#### First departure
+
+For a custom date search, choose a site, enter a username and select **Find dates**.
+The browser finds the first and last public games across both colors and all
+variants. Edit **From** or **To**, or drag either handle. The dates are inclusive.
+With a handle focused, use the arrow keys for one day at a time or **Home** and
+**End** to reach its limits. If dates are unavailable, retry or enter them manually.
+
+The custom **Load games** search checks up to 500 finished standard games on your repertoire's
+side, newest first. A different move order may rejoin the repertoire. The
+checker continues from that shared position. Each game contributes at most
+one departure to the ranking. **All checked games** also lists opponent replies,
+line endings and matches.
+
+#### Last 5 encounters
+
+In Games this uses each site's selected date window. A custom public scan uses
+the entire available history on that side. Neither has a 500-game cutoff.
+
+An encounter is a turn you actually played where your repertoire has at least
+one move. Both prepared moves and departures count, including repeat visits in
+one game and positions reached by transposition. The five newest turns at each
+position count, or all of them if there are fewer. A position is shown when
+at least one of those turns departed from your current prep. Five later
+prepared turns clear it. A rare position can still show games from years ago.
+
+Positions are ranked by the number of departures in those encounters. The
+ranking shows the last departure date. Select a position for the dates, moves,
+and individual encounters in reverse chronological order.
+
+#### Public games and PGNs
+
+- [Lichess](https://lichess.org/api#tag/Games/operation/apiGamesUser) uses UTC
+  **start** times. Date lookup requests only the oldest and newest finished
+  games without moves. Custom scans stream games for the selected color.
+- [Chess.com](https://www.chess.com/news/view/published-data-api) uses UTC
+  **end** times. Date lookup checks the first and last months, trying up to six
+  archives if some are empty. The initial full scan reads every indexed month in turn.
+  Recent games may take time to appear.
+
+During a custom full scan, the browser keeps the five latest encounters per
+position, plus identifiers for duplicate checks. Tied game timestamps use
+provider order, newest first. You can select positions and play while games load.
+Counts and ranks change as games arrive. A position that drops out of the latest
+five stays open for you to finish, marked unranked. Cancellation or a failed
+request leaves completed comparisons marked partial. **Skipped games**
+explains exclusions. Public game move text is limited to 256,000 characters.
+Full Lichess exports skip individual records over 1,048,576 characters. Other
+API responses have a 32 MiB limit each, including each Chess.com month.
+
+**PGN** lets you paste or upload one game or a multi-game file. A single game opens directly for the
+repertoire's side. For a history, choose your player name. OpenMoves matches full names
+regardless of case and checks only games you played on that side. Games with neither
+player named require separate confirmation. **Skipped games** lists the original game
+numbers and reasons, including incomplete headers and invalid moves.
+
+OpenMoves checks the played moves against the full repertoire, including chapters and
+depths hidden from practice. It ignores analysis variations. Browser Back and
+Forward keep the board and selection while the repertoire is open. After a
+reload, reopen your saved public games or supply the PGN again.
+
+For recent encounters, PGNs use UTCDate and UTCTime when available, otherwise
+the game date and available time. For tied or incomplete times on one day,
+choose the file order for that day. If dates are missing, specify the order of
+the whole file. Unknown dates stay marked as unknown.
+
+The board shows the position before your move. Blue arrows show the moves you
+played and green arrows show prepared replies. Select a ranked position, use
+**Prev** and **Next**, or use the arrow keys, Home or End. On phones, swipe the
+ranking sideways. Select a prepared move to explore its source line. Opening a
+matching game shows the actual move order and keeps that game selected until
+you switch positions.
+
+Public imports skip duplicate game IDs. PGNs with recognizable Lichess or Chess.com
+game links in the Site or Link header also skip duplicates. Without a reliable
+game ID each PGN entry counts separately.
+
+Play directly on the board or type a move and press Enter. **Practice this
+position** hides the answers and keeps the ranking available. Any prepared
+move counts. After you play, choose a saved reply or play either side on the
+board to follow the line. **Back one move** lets you try another branch.
+**Play again** returns to the original position. OpenMoves waits while a line
+has replies, when you play during loading or when inspecting a specific game.
+Otherwise your auto-advance and comment timing settings apply. **Return to results**
+or browser Back restores the details for your current selection. All moves
+here are unscored and leave review dates unchanged.
+
 ### Practice settings
 
-Change settings before or during a session. Each repertoire remembers its own choices.
+Change settings on the overview or expand **Practice settings** during a session.
+Each repertoire remembers its own choices. **Reset progress** is under **Advanced settings**
+on the overview.
 
 - **Max depth** and **Chapters** limit the positions you practice. Hidden moves keep
   their progress. **Playback speed** adjusts both replies and replays from 0.5× to 2×.
-- **New moves & hints** lets you play the lead-in, watch it or jump to the position.
-  Choose when to reveal an answer after a mistake. **Automatic** shows it after one
-  mistake on a new move and two on a review or warm-up.
-- **Review settings** offers the same three ways to reach a position, plus replays
-  from the last one or two opponent branches. Changes to the starting point take
-  effect on the next question. Choose how long to pause when the opponent changes
-  replies, or turn the pause off.
+- **Before a new move** and **Before a review** let you warm up, watch a replay or
+  go directly to the position. Reviews can also replay the last one or two opponent
+  branches. Changes apply to the next question.
+
+Under **Advanced settings** you can adjust the following.
+
+- **Hints** lets you turn off **Show new moves** to try them from memory. **Automatic**
+  reveals the answer after one mistake on a new move and two on a review or warm-up.
+- **Review settings** lets you adjust or disable the pause when an opponent changes replies.
 - **Practice positions I mix up** pairs a missed move with a familiar position where
   your answer would have worked. By default, both answers must be legal on both
   boards. **Include move-order comparisons** also allows pairs where one answer
   has already been played in the other line. Choose a limit of 2, 4 or 6 differing
-  squares. After both answers, compare the boards and press **Next** when you're ready.
-- **Review schedule** sets separate gaps of 0–10 questions for misses and shown moves.
+  squares. If the other move is outside the round, you can still compare the boards
+  after answering. Press **Next** when you're ready.
+- **Review schedule** sets separate gaps of 0–10 questions for misses and shown moves during learning.
   You can halve or double future review intervals. Existing due dates stay the same.
 - **Board & sound** controls coordinates, legal destinations, last-move highlights,
   volume and the **Standard** or **Soft** sounds. **Preview** plays a move and a capture.
-- **Timing** sets the delay before the next question. Turn off **Advance automatically**
-  to read PGN comments at your own pace.
+- **Timing** sets the delay before the next question. Automatic timing pauses for PGN notes
+  until you press **Next**. A fixed delay applies even with notes. Turn off **Advance
+  automatically** to pause after every answer.
 - **Defaults** saves your choices for new repertoires. You can also apply those choices
   or restore the original settings for the open repertoire. Both keep the current
   chapter selection and progress.
@@ -78,18 +244,18 @@ Change settings before or during a session. Each repertoire remembers its own ch
 - Each distinct position and response has one review schedule, even when several
   variations reach it. If your PGN contains several responses in the same position,
   another book response gets a reminder without a penalty.
-- Due moves come first. New moves start near the opening and alternate between
+- Reviews prioritize missed and demonstrated moves. New moves start near the opening and alternate between
   variations at the same depth when possible. A new continuation follows a move
   you've already seen.
 - Rehearsing earlier moves leaves their review dates unchanged. A hint or mistake
   while getting to a new move schedules a review of the specific move you missed.
-  The session tally counts only the selected question.
-- By default, a hint or mistake resets the move for review after two other questions. A new move
-  shown by the trainer comes back after three. If needed, the trainer mixes in weak
-  moves you know or shortens the gap for a small repertoire.
+  The session tally counts target attempts and shows warm-up misses separately.
+- During learning, a hint or mistake normally brings the move back after two other questions.
+  A demonstrated move comes back after three. With fewer questions left, the gap shortens.
+  Further misses stay due for a future review.
 - At standard frequency, successful recall extends the interval to 4 hours, 1 day, 3 days, 1 week,
   2 weeks, 30 days, 90 days and finally 180 days. Practicing early leaves the due date
-  unchanged. **Extra practice** prioritizes weaker moves.
+  unchanged. **Extra practice** covers up to 10 weaker moves when no reviews or new moves remain.
 
 | Control | Action |
 | --- | --- |
@@ -102,8 +268,8 @@ Change settings before or during a session. Each repertoire remembers its own ch
 
 ## Reduce
 
-1. **Add a repertoire** for White or Black. OpenUp accepts a game with variations or a study
-   with many chapters. If the orientation or the move choices suggest the other side, OpenUp
+1. **Add a repertoire** for White or Black. OpenMoves accepts a game with variations or a study
+   with many chapters. If the orientation or the move choices suggest the other side, OpenMoves
    asks which side you want to play.
 2. **Walk through the branch points.** The board is shown from your side. Each branch point
    is marked **Your move** (you choose your repertoire move) or **Opponent's move** (you
@@ -112,7 +278,7 @@ Change settings before or during a session. Each repertoire remembers its own ch
    candidate move shows how many lines and further branch points it holds, how deep it goes,
    its main continuation, its comments and which chapters it comes from. Hover a move to see
    it on the board.
-   - **Similar positions.** At your own moves, OpenUp reminds you what you play in positions
+   - **Similar positions.** At your own moves, OpenMoves reminds you what you play in positions
      that look like this one, so you don't pick different moves in near-identical positions.
      A position counts if at most 4 squares differ, it is in another line (positions earlier
      or later on any route into this one are left out), and you have settled on one move
@@ -126,10 +292,16 @@ Change settings before or during a session. Each repertoire remembers its own ch
    it as a dotted blue arrow. The branch point on screen is analysed first and the next
    three in the background, so **Next** usually shows scores straight away. Depth 14, 18
    (the default) or 22, and an on/off switch, are in the Stockfish bar.
-4. **Keep the result.** Download the reduced PGN (chapters kept as separate games or merged
-   into one, with or without comments and annotation symbols), or send it straight to
-   Practice with **Practice these lines**. When you send the same
-   repertoire again, you can update its latest practice copy or start a new one.
+4. **Add to my repertoire** saves the enabled lines to Practice. This also works for
+   a single line. From a standalone Reduce file you can update its latest Practice copy
+   or add a separate one. **Download PGN** exports the enabled lines, with options for
+   chapters, comments and annotations.
+
+To change a Practice repertoire, choose **Reduce** on its card or **Reduce this repertoire**
+in Practice. Select **Add to my repertoire** to apply your changes to that same repertoire.
+OpenMoves keeps the original PGN, switches and review history in this browser and in backups.
+Switch a move back on and save to practice it again. Older copies can recover disabled lines
+when their linked Reduce file still matches. Otherwise only the saved moves are available.
 
 Switching a move off removes everything after it. Branch points inside a removed line
 disappear from the walkthrough, and they come back if you switch the move on again.
@@ -153,12 +325,22 @@ under another kept line is not duplicated.
 
 ## Saved data
 
-OpenUp saves each repertoire in this browser’s IndexedDB. **Remove** deletes only that
+OpenMoves saves each repertoire in this browser’s IndexedDB. Open **⋯** to rename, replace
+or remove a repertoire. **Remove** deletes only that
 entry and its progress. Replacing a file with different content in Reduce starts its review
 over. In Practice, moves that are in both files keep their progress.
 
-Browser storage belongs to one web address and one browser. **Create backup** in the footer downloads all repertoires, progress and preferences as one JSON file. **Restore backup** replaces the current library with the saved one. Earlier backups and links
-to the original White and Black files still work.
+**Create backup** above the repertoire list downloads all repertoires, progress and
+preferences as one JSON file. **Restore backup** replaces the current library, so back up
+any work at the destination first.
+
+**Moving from OpenUp?** Browsers keep data separate for each hostname and browser profile.
+While you can still open the old site in the original profile, use **Create backup** there.
+Then use **Restore backup** on [OpenMoves](https://openmoves.github.io/). Existing backup
+files work too. Repertoire IDs and the part of each link starting with `#` stay the same.
+
+If browser storage is unavailable, a **Temporary session** warning appears. Create a backup
+before reloading or closing the tab. Restoring requires working browser storage.
 
 ## Development
 
@@ -172,6 +354,10 @@ npm run build      # type-check, then build the static site into dist/
 npm run preview    # serve dist/ locally
 ```
 
+On the development server, open `/tests/browser.html` to run the isolated storage,
+keyboard, layout, game history and single-line transfer checks. The test page uses
+temporary memory and synthetic responses for both game providers.
+
 ```
 src/
   pgn/parse.ts          tokenizer + parser (move tree with variations, comments, NAGs)
@@ -184,8 +370,13 @@ src/
   storage/keys.ts       repertoire IDs, storage keys and legacy key handling
   storage/kv.ts         small key-value store on IndexedDB (in memory if unavailable)
   storage/slots.ts      repertoire library, progress, settings, migration from older versions
-  storage/backup.ts     backup and restore of everything saved
+  storage/backup.ts     backup and restore of the library and preferences
   practice/lines.ts     routes through selected chapters, including transpositions
+  practice/gameSources.ts  public Lichess streams and Chess.com archives
+  practice/gameHistory.ts  local public-game copies and storage limits
+  practice/publicGames.ts  date and player filtering, duplicate handling and progress
+  practice/gameCheck.ts    comparison of played moves with the repertoire
+  practice/departures.ts   recurring first departures by position and move
   practice/deck.ts      unique move exercises and depth filtering
   practice/playback.ts  turns for new moves, review playback and timing
   practice/srs.ts       spaced repetition and choosing the next position
@@ -207,15 +398,17 @@ tests/
 
 ## Hosting
 
-`npm run build` produces a fully static site in `dist/`. Asset paths are relative and the
-pages live in the URL hash, so the same build works at a domain root, under a sub-path, or
-from a folder, and no server rewrites are needed.
+`npm run build` produces a static site in `dist/`. The Pages site for
+[`OpenMoves/openmoves.github.io`](https://github.com/OpenMoves/openmoves.github.io) runs
+at the domain root, `https://openmoves.github.io/`. Vite's relative base (`./`) and hash
+routes such as `https://openmoves.github.io/#/practice` need no repository prefix or
+server rewrites. The same build also works under a subpath.
 
-- **GitHub Pages:** push to `main`. The included workflow (`.github/workflows/deploy.yml`)
-  tests, builds and publishes the site. One-time setup: **Settings → Pages → Build and
-  deployment → Source: GitHub Actions**. The site appears at `https://<user>.github.io/<repo>/`.
-- **Moving to your own domain** (for example `openup.example.com`): add a DNS `CNAME`
-  record for `openup` pointing to `<user>.github.io`, then enter the domain under
+- **GitHub Pages** — Choose **GitHub Actions** under **Settings → Pages → Build and
+  deployment → Source**. The [workflow](.github/workflows/deploy.yml) tests, builds and
+  publishes the site on pushes to `main`.
+- **Moving to your own domain** — For example, to use `openmoves.example.com`, add a DNS
+  `CNAME` record for `openmoves` pointing to `openmoves.github.io`, then enter the domain under
   **Settings → Pages → Custom domain** and turn on **Enforce HTTPS** once it is offered.
   No code changes are needed. Saved data stays with the old address, so use **Create backup**
   there and **Restore backup** on the new one.
@@ -238,7 +431,7 @@ from a folder, and no server rewrites are needed.
   [stockfish.js](https://github.com/nmrugg/stockfish.js), licensed
   [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html). The site serves the engine files
   unmodified, together with their license (`engine/COPYING.txt`) and links to the source
-  code in the footer. OpenUp only exchanges UCI text messages with the engine running in a
+  code in the footer. OpenMoves only exchanges UCI text messages with the engine running in a
   separate Web Worker. Keep the license file and links if you publish the site.
 - Chess pieces by Colin M.L. Burnett ([Cburnett](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces/Standard)),
   licensed [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), as packaged in

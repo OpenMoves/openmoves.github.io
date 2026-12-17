@@ -1,20 +1,22 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Move } from 'chess.js'
 import { TrainingBoard } from '../board/TrainingBoard'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
-import { moveComments, uciOf } from '../repertoire'
+import { uciOf, type RNode } from '../repertoire'
+import { navigate } from '../router'
 import type { PracticeSettings } from '../storage/slots'
 import { Footer } from '../ui/Chrome'
-import { lineText, moveText, repertoireName, sideName, timeAgo } from '../ui/format'
+import { lineText, moveText, plural, sideName, timeAgo } from '../ui/format'
 import { Logo } from '../ui/Logo'
-import { LearnBar, PracticeCounts } from '../ui/SlotCard'
+import { nextInSession, positionSession, sessionChoices, sessionProgress, type Session } from './session'
 import type { Exercise } from './deck'
 import { comparisonKind, findConfusion } from './confusion'
-import { isPaired, keepReviewPick, pairedReview, withinComparisonLimit, type ReviewPick } from './pairedReview'
+import { isPaired, keepReviewPick, withinComparisonLimit } from './pairedReview'
 import { PositionComparison } from './PositionComparison'
-import { TrainingControls } from './TrainingControls'
+import { StartOptions, TrainingControls } from './TrainingControls'
 import { positionBefore } from './lines'
+import { questionNotes } from './notes'
 import {
   deviationPlies,
   nextDelay,
@@ -23,18 +25,10 @@ import {
   playbackSpeed,
   revealAfterMiss,
   reviewStart,
+  type StartOverride,
 } from './playback'
 import { playMove, stopSounds, unlockAudio } from './sound'
-import {
-  MAX_RETRY_GAP,
-  countMoves,
-  moveStatus,
-  pickNext,
-  summarize,
-  type Attempt,
-  type Outcome,
-  type Progress,
-} from './srs'
+import { countMoves, moveStatus, summarize, type Attempt, type Outcome, type Progress } from './srs'
 
 interface Props {
   color: Color
@@ -44,8 +38,8 @@ interface Props {
   settings: PracticeSettings
   saveFailed: boolean
   progress: Progress
-  first: Exercise
-  startExtra: boolean
+  session: Session
+  onContinue(session: Session): void
   onSettings(settings: PracticeSettings): void
   onAnswer(key: string, outcome: Outcome, confusedWith?: string): void
   onExit(): void
@@ -58,8 +52,8 @@ export function Trainer({
   deepest,
   progress,
   settings,
-  first,
-  startExtra,
+  session,
+  onContinue,
   saveFailed,
   onSettings,
   onAnswer,
@@ -67,15 +61,12 @@ export function Trainer({
 }: Props) {
   const replies = useRef(new Map<string, string>())
   const [round, setRound] = useState(() => {
-    const pick: ReviewPick =
-      settings.comparePositions === false
-        ? { item: first }
-        : pairedReview(deck, progress, first, null, false, settings.compareSquares, [], settings)
+    const pick = nextInSession(session, deck, progress, [], null, settings, Date.now())
     return {
       pick,
       id: 0,
-      from: reviewStart(first, null, settings.replayScope),
-      changes: deviationPlies(first, new Map()),
+      from: pick.item ? reviewStart(pick.item, null, settings.replayScope) : null,
+      changes: pick.item ? deviationPlies(pick.item, new Map()) : new Set<number>(),
     }
   })
   const { item, compareWith } = round.pick
@@ -91,30 +82,16 @@ export function Trainer({
       ),
     [item, partner, round.pick, settings.comparePositions, settings.compareSquares, settings.compareMoveOrders],
   )
-  const [stats, setStats] = useState({ right: 0, learned: 0, wrong: 0 })
-  const recent = useRef<Attempt[]>([])
-  const [extra, setExtra] = useState(startExtra)
+  const [history, setHistory] = useState<Attempt[]>([])
+  const [warmupMisses, setWarmupMisses] = useState(0)
+  const { completed, stats, retries } = sessionProgress(session, history)
+  const retriesLeft = retries.size && item ? deck.filter((p) => retries.has(p.key)).length : 0
   const sound = settings.sound !== false
-  const counts = useMemo(() => {
-    const now = Date.now()
-    return countMoves(summarize(deck, progress, now), now)
-  }, [deck, progress])
+  const now = Date.now()
+  const counts = item ? null : countMoves(summarize(deck, progress, now), now)
 
-  const advance = (solved: Exercise | null = null, more = extra) => {
-    const next = pickNext(deck, progress, Date.now(), recent.current, more, settings)
-    const pick =
-      settings.comparePositions === false
-        ? { item: next }
-        : pairedReview(
-            deck,
-            progress,
-            next,
-            round.pick,
-            Math.random() < 0.5,
-            settings.compareSquares,
-            recent.current,
-            settings,
-          )
+  const advance = (solved: Exercise | null = null) => {
+    const pick = nextInSession(session, deck, progress, history, round.pick, settings, Date.now())
     setRound({
       pick,
       id: round.id + 1,
@@ -123,10 +100,10 @@ export function Trainer({
     })
   }
 
-  // Keep the question on screen when possible. A narrower cap can remove it
-  // entirely. Expanding the deck after catching up can make new moves available.
+  // Narrowing depth or chapters can remove the current question. Expanding
+  // the deck must never restart a finished session or extend this batch.
   const adjust = useEffectEvent(() => {
-    if (item && deck.includes(item) && !round.pick.pending && !compareWith) return
+    if (!item || session.replies || (deck.includes(item) && !round.pick.pending && !compareWith)) return
     const pick = keepReviewPick(deck, round.pick)
     if (pick) setRound({ ...round, pick })
     else advance()
@@ -135,11 +112,9 @@ export function Trainer({
     adjust()
   }, [deck])
 
-  const remember = (item: Exercise, outcome: Outcome) => {
-    recent.current = [{ item, outcome }, ...recent.current].slice(0, MAX_RETRY_GAP)
-  }
-
   const miss = (key: string, playedUci?: string) => {
+    if (session.replies) return false
+    if (key !== item?.key) setWarmupMisses((n) => n + 1)
     const target = key === item?.key ? item : deck.find((p) => p.key === key)
     // Detect move orders for inline feedback even if the player skips those pairs.
     const other =
@@ -148,16 +123,13 @@ export function Trainer({
         : null
     const moveOrder = !!(target && other && comparisonKind(target, other) === 'order')
     onAnswer(key, 'wrong', moveOrder && !settings.compareMoveOrders ? undefined : other?.key)
-    // A missed lead-in needs its own retry. The target is counted on completion.
-    if (target && target !== item) remember(target, 'wrong')
     return moveOrder
   }
 
   const finish = (item: Exercise, outcome: Outcome) => {
     // Misses are recorded immediately on the first error or hint.
-    if (outcome !== 'wrong') onAnswer(item.key, outcome)
-    setStats((s) => ({ ...s, [outcome]: s[outcome] + 1 }))
-    remember(item, outcome)
+    if (!session.replies && outcome !== 'wrong') onAnswer(item.key, outcome)
+    setHistory((recent) => [{ item, outcome }, ...recent])
   }
 
   return (
@@ -170,7 +142,7 @@ export function Trainer({
       <header className="topbar">
         <a className="brand small" href="#/practice" title="Back to your repertoires">
           <Logo size={24} />
-          <span>OpenUp</span>
+          <span>OpenMoves</span>
         </a>
         <span className="side-chip">
           <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
@@ -178,9 +150,9 @@ export function Trainer({
           </svg>
           {sideName(color)}
         </span>
-        <span className="file-chip" title={doc.fileName}>
-          {repertoireName(doc.fileName)}
-        </span>
+        <button className="link small" onClick={() => navigate({ page: 'reduce', ...doc.slot, editPractice: true })}>
+          Reduce this repertoire
+        </button>
         <div className="top-actions">
           <button
             className="btn ghost sound-toggle"
@@ -212,23 +184,28 @@ export function Trainer({
             </svg>
             <span>{sound ? 'Sound on' : 'Sound off'}</span>
           </button>
-          <button className="btn" onClick={onExit}>
-            End session
-          </button>
+          {item && (
+            <button className="btn" onClick={onExit}>
+              End session
+            </button>
+          )}
         </div>
       </header>
 
-      <main className="drill-grid">
+      <main className={item ? 'drill-grid' : 'drill-grid session-end'}>
         {item ? (
           <Question
             key={round.id}
             item={item}
+            retry={session.mode === 'learn' && history.some((a) => a.item.key === item.key)}
+            startOverride={round.id === 0 ? session.startOverride : undefined}
             replayFrom={round.from}
             changes={round.changes}
             paired={paired}
             compareWith={paired ? compareWith : undefined}
             color={color}
-            chapter={doc.rep.games.length > 1 ? doc.rep.titles[item.chapter] : null}
+            titles={doc.rep.titles}
+            replies={session.replies}
             settings={settings}
             progress={progress}
             onReply={(key, uci) => replies.current.set(key, uci)}
@@ -237,51 +214,38 @@ export function Trainer({
             onNext={() => advance(item)}
           />
         ) : (
-          <>
-            <section className="drill-board">
-              <TrainingBoard
-                {...boardPreferences(settings)}
-                fen={doc.rep.roots[0].fen}
-                color={color}
-                enabled={false}
-                onPlay={() => {}}
-              />
-            </section>
-            <section className="card drill-task" aria-live="polite">
-              <h2>
-                {deck.length
-                  ? 'No reviews due'
-                  : settings.chapters?.length === 0
-                    ? 'Pick a chapter'
-                    : 'No moves at this depth'}
-              </h2>
-              {Number.isFinite(counts.nextDue) && <p className="muted">Next review {timeAgo(counts.nextDue)}.</p>}
-              <div className="row-actions">
-                {deck.length > 0 && (
-                  <button
-                    className="btn primary"
-                    onClick={() => {
-                      setExtra(true)
-                      advance(null, true)
-                    }}
-                  >
-                    Extra practice
-                  </button>
-                )}
-                <button className="btn" onClick={onExit}>
-                  Overview
+          <section className="card drill-task" aria-live="polite">
+            <h1>
+              {completed < session.items.length
+                ? 'Selection changed'
+                : session.mode === 'review'
+                  ? 'Review complete'
+                  : 'Session complete'}
+            </h1>
+            {counts &&
+              (counts.due > 0 ? (
+                <p>{plural(counts.due, 'move')} due for review.</p>
+              ) : (
+                <p>No reviews due.{Number.isFinite(counts.nextDue) && ` Next review ${timeAgo(counts.nextDue)}.`}</p>
+              ))}
+            <button className="btn primary" autoFocus onClick={onExit}>
+              Finish
+            </button>
+            <div className="row-actions session-actions">
+              {sessionChoices(deck, progress, now).map(({ session, label }) => (
+                <button className="btn" key={session.mode} onClick={() => onContinue(session)}>
+                  {label} →
                 </button>
-              </div>
-            </section>
-          </>
+              ))}
+            </div>
+          </section>
         )}
 
-        <section className="card drill-settings">
-          <TrainingControls settings={settings} onSettings={onSettings} deepest={deepest} titles={doc.rep.titles} />
-        </section>
-
         <section className="card drill-stats">
-          <h2>This session</h2>
+          <h2>
+            {completed} of {session.items.length} {session.mode === 'learn' ? 'new ' : ''}
+            {session.items.length === 1 ? 'move' : 'moves'} practiced
+          </h2>
           <div className="session-tally">
             <span>
               <strong>{stats.right}</strong> Recalled
@@ -293,12 +257,19 @@ export function Trainer({
               <strong>{stats.wrong}</strong> Missed
             </span>
           </div>
-          <LearnBar counts={counts} />
-          <p className="muted small">
-            <PracticeCounts counts={counts} />
-          </p>
+          {retriesLeft > 0 && <p className="muted">{plural(retriesLeft, 'retry', 'retries')} left</p>}
+          {warmupMisses > 0 && <p className="muted">{plural(warmupMisses, 'warm-up miss', 'warm-up misses')}</p>}
           {saveFailed && <p className="warn">Couldn’t save your progress. Check your browser’s storage settings.</p>}
         </section>
+        {item && (
+          <details className="card live-settings">
+            <summary>Practice settings</summary>
+            <div className="drill-settings">
+              <StartOptions settings={settings} onSettings={onSettings} />
+              <TrainingControls settings={settings} onSettings={onSettings} deepest={deepest} titles={doc.rep.titles} />
+            </div>
+          </details>
+        )}
       </main>
       <Footer />
     </div>
@@ -309,14 +280,63 @@ function boardPreferences({ coordinates, showLegalMoves, highlightLastMove }: Pr
   return { coordinates, showLegalMoves, highlightLastMove }
 }
 
+interface AnalysisProps {
+  prepared: RNode[]
+  color: Color
+  settings: PracticeSettings
+  previous?: { from: string; to: string }
+  practicing: boolean
+  loading: boolean
+  onNext(): void
+  children(turn: {
+    board: ReactNode
+    path: ReactNode
+    feedback: ReactNode
+    busy: boolean
+    done: boolean
+    continuation?: RNode
+    play(move: Move): void
+  }): ReactNode
+}
+
+// Share the trainer's move handling, hints, replay and note timing. There is
+// deliberately no progress or scheduling callback on an analysis board.
+export function AnalysisTurn(props: AnalysisProps) {
+  const session = useMemo(() => positionSession(props.prepared), [props.prepared])
+  return (
+    <Question
+      analysis={props}
+      item={session.items[0]}
+      replies={session.replies}
+      startOverride={session.startOverride}
+      replayFrom={null}
+      changes={new Set()}
+      retry={false}
+      paired={false}
+      color={props.color}
+      titles={[]}
+      settings={props.settings}
+      progress={{}}
+      onReply={() => {}}
+      onMiss={() => false}
+      onFinish={() => {}}
+      onNext={props.onNext}
+    />
+  )
+}
+
 interface QuestionProps {
+  analysis?: AnalysisProps
   item: Exercise
+  retry: boolean
+  startOverride?: StartOverride
   replayFrom: number | null
   changes: ReadonlySet<number>
   paired: boolean
   compareWith?: Exercise
   color: Color
-  chapter: string | null
+  titles: string[]
+  replies?: Exercise[]
   settings: PracticeSettings
   progress: Progress
   onReply(key: string, uci: string): void
@@ -332,13 +352,17 @@ interface Flash {
 }
 
 function Question({
-  item,
+  analysis,
+  item: target,
+  retry,
+  startOverride,
   replayFrom,
   changes,
   paired,
   compareWith,
   color,
-  chapter,
+  titles,
+  replies,
   settings,
   progress,
   onReply,
@@ -346,14 +370,18 @@ function Question({
   onFinish,
   onNext,
 }: QuestionProps) {
+  const holdPosition = useRef(false)
+  const [answer, setAnswer] = useState<Exercise>()
+  const item = answer ?? target
+  const chapter = titles.length > 1 ? titles[item.chapter] : null
   const { line } = item
   const [status] = useState(() => moveStatus(progress[item.key], Date.now()))
-  const [turns] = useState(() => planTurns(item, status === 'new', replayFrom, settings))
+  const [turns] = useState(() => planTurns(item, status === 'new', replayFrom, settings, startOverride))
   const [index, setIndex] = useState(0)
   const turn = turns[index]
-  const { ply, position, move } = turn
+  const { ply, position, move } = answer ?? turn
   const warmingUp = ply < item.ply
-  const guided = !warmingUp && status === 'new' && settings.showNew
+  const guided = !replies && !warmingUp && status === 'new' && settings.showNew
   const [requestedHint, setRequestedHint] = useState(0)
   const hint = guided ? 2 : requestedHint
   const [mistakes, setMistakes] = useState(0)
@@ -420,15 +448,21 @@ function Question({
     else onNext()
   }
   const next = useEffectEvent(proceed)
+  const notes = done ? questionNotes(item, replies ? null : settings.chapters) : []
+  const continuation = analysis && done && move.pos.moves.some((m) => m.enabled && m.from) ? move : undefined
+  const explanation = notes.map((note) => note.text).join(' ')
   useEffect(() => {
-    if (!done || viewingComparison || settings.autoNext === false) return
-    const t = setTimeout(() => next(), nextDelay(settings.advanceDelay, done === 'right'))
+    if (!done || continuation || holdPosition.current || viewingComparison || settings.autoNext === false) return
+    const delay = nextDelay(settings.advanceDelay, done === 'right', explanation)
+    if (delay === null) return
+    const t = setTimeout(() => next(), delay)
     return () => clearTimeout(t)
-  }, [done, viewingComparison, settings.autoNext, settings.advanceDelay])
+  }, [done, continuation, viewingComparison, settings.autoNext, settings.advanceDelay, explanation])
 
   const play = (played: Move) => {
     if (busy) return
-    const correct = played.lan === uciOf(move)
+    const accepted = replies?.find((reply) => uciOf(reply.move) === played.lan)
+    const correct = !!accepted || played.lan === uciOf(move)
     const other = !correct && position.moves.some((m) => uciOf(m) === played.lan)
     if (sound) void playMove(played.san, settings.soundSet, !correct && !other, settings.volume)
     if (correct) {
@@ -443,6 +477,9 @@ function Question({
         return
       }
       const outcome: Outcome = missed ? 'wrong' : guided || shownAnswer.current ? 'learned' : 'right'
+      // Finishing a scan must never start an advance timer for a move made mid-stream.
+      if (analysis?.loading) holdPosition.current = true
+      if (accepted) setAnswer(accepted)
       setDone(outcome)
       onFinish(outcome)
       return
@@ -471,10 +508,10 @@ function Question({
     const t = e.target instanceof HTMLElement ? e.target : null
     if (t && (/^(INPUT|TEXTAREA|SELECT|SUMMARY)$/.test(t.tagName) || t.isContentEditable || t.closest('.promote')))
       return
-    if (done && (e.key === 'ArrowRight' || (e.key === 'Enter' && t?.tagName !== 'BUTTON'))) {
+    if (!analysis && done && (e.key === 'ArrowRight' || (e.key === 'Enter' && t?.tagName !== 'BUTTON'))) {
       e.preventDefault()
       proceed()
-    } else if (e.key.toLowerCase() === 'h') giveHint(Math.min(2, hint + 1))
+    } else if ((!analysis || analysis.practicing) && e.key.toLowerCase() === 'h') giveHint(Math.min(2, hint + 1))
     else if (e.key.toLowerCase() === 'r') toggleReplay()
   })
   useEffect(() => {
@@ -488,7 +525,6 @@ function Question({
       <PositionComparison coordinates={settings.coordinates} a={compareWith} b={item} color={color} onNext={onNext} />
     )
 
-  const otherMoves = position.moves.filter((m) => m !== move && m.from)
   const prompt = feedback
     ? feedback.other
       ? `${feedback.move.san} is in your repertoire. No penalty.`
@@ -499,9 +535,7 @@ function Question({
         : `${feedback.move.san} isn’t in this line.`
     : hint === 1
       ? `Move the piece on ${move.from}.`
-      : hint === 0 && otherMoves.length
-        ? `Find an alternative to ${otherMoves.map((m) => m.san).join(', ')}.`
-        : null
+      : null
   const mark = flash
     ? { sq: flash.move.to, tone: flash.other ? ('other' as const) : ('wrong' as const) }
     : done
@@ -509,66 +543,71 @@ function Question({
       : replay == null && hint === 1
         ? { sq: move.from, tone: 'hint' as const }
         : undefined
-  const last = replay != null ? line.moves[replay - 1] : (flash?.move ?? (done ? move : previous))
+  const reviewing = analysis && !analysis.practicing
+  const prior = reviewing ? analysis.previous : previous
+  const last = replay != null ? line.moves[replay - 1] : (flash?.move ?? (done ? move : prior))
   const fen =
     replay != null ? positionBefore(line, replay).fen : (flash?.move.after ?? (done ? move.fen : position.fen))
   const shown = line.moves.slice(0, replay ?? (done ? ply + 1 : ply))
   let heading = `${sideName(color)} to move`
-  if (done) heading = done === 'right' ? `Correct · ${moveText(move)}` : moveText(move)
+  if (done && analysis) heading = `In prep · ${moveText(move)}`
+  else if (done) heading = done === 'right' ? `Correct · ${moveText(move)}` : moveText(move)
   else if (replying) heading = `${sideName(previous.color)} plays ${previous.san}`
   else if (changed && replay != null) heading = moveText(line.moves[replay - 1])
   else if (replay != null) heading = 'Replay'
-  else if (hint === 2) heading = `Play ${moveText(move)}`
+  else if (hint === 2 && !reviewing) heading = `Play ${moveText(move)}`
   else if (feedback) heading = feedback.other ? 'Try another move' : 'Try again'
-  const comments = done ? moveComments(move) : []
   const reason = warmingUp ? 'recall' : paired ? 'due' : status
 
-  return (
+  const board = (
+    <TrainingBoard
+      {...boardPreferences(settings)}
+      key={playback?.kind === 'replay' ? 'replay' : 'play'}
+      color={color}
+      fen={fen}
+      last={last}
+      speed={changed ? speed * 0.7 : playback ? speed : 1}
+      enabled={!busy}
+      arrow={!reviewing && !busy && hint === 2 ? move : undefined}
+      mark={mark}
+      onPlay={play}
+    />
+  )
+  const route = (
+    <div className="drill-path">
+      <span ref={path}>
+        {replies && shown.length > 0 && 'Repertoire line · '}
+        {shown.length ? lineText(shown) : 'Starting position'}
+      </span>
+      {canReplay && (
+        <button
+          className="link"
+          title={replay == null ? 'Replay from the start (R)' : 'Skip to your turn (R)'}
+          disabled={!!flash}
+          onClick={toggleReplay}
+        >
+          {replay == null ? '↻ Replay' : 'Skip replay'}
+        </button>
+      )}
+    </div>
+  )
+  const Heading = analysis ? 'h2' : 'h1'
+  const response = (
     <>
-      <section className="drill-board">
-        <TrainingBoard
-          {...boardPreferences(settings)}
-          key={playback?.kind === 'replay' ? 'replay' : 'play'}
-          color={color}
-          fen={fen}
-          last={last}
-          speed={changed ? speed * 0.7 : playback ? speed : 1}
-          enabled={!busy}
-          arrow={!busy && hint === 2 ? move : undefined}
-          mark={mark}
-          onPlay={play}
-        />
-        <div className="drill-path">
-          <span ref={path}>{shown.length ? lineText(shown) : 'Starting position'}</span>
-          {canReplay && (
-            <button
-              className="link"
-              title={replay == null ? 'Replay from the start (R)' : 'Skip to your turn (R)'}
-              disabled={!!flash}
-              onClick={toggleReplay}
-            >
-              {replay == null ? '↻ Replay' : 'Skip replay'}
-            </button>
+      <Heading className={done ? 'learned-text' : undefined}>{heading}</Heading>
+      {done ? (
+        <>
+          {done === 'right' && !replies && <p className="muted">Next review {timeAgo(progress[item.key].due)}.</p>}
+          {explanation && (
+            <div className="context" role="group" aria-label="PGN comments" tabIndex={0}>
+              {notes.map(({ label, text }) => (
+                <p key={label}>
+                  <strong>{label}</strong> {text}
+                </p>
+              ))}
+            </div>
           )}
-        </div>
-      </section>
-      <section className="card drill-task" aria-live="polite">
-        <div className="drill-context">
-          <span className={`badge reason-${reason}`}>
-            {warmingUp ? 'Warm-up' : reason === 'new' ? 'New' : reason === 'due' ? 'Review' : 'Extra practice'}
-          </span>
-          {warmingUp && (
-            <span>
-              Move {move.moveNo} of {item.move.moveNo}
-            </span>
-          )}
-          {chapter && <span title={chapter}>{chapter}</span>}
-        </div>
-        <h1 className={done ? 'learned-text' : undefined}>{heading}</h1>
-        {done ? (
-          <>
-            {done === 'right' && <p className="muted">Next review {timeAgo(progress[item.key].due)}.</p>}
-            {comments.length > 0 && <p className="context">{comments.join(' ')}</p>}
+          {!analysis && (
             <button
               className="btn primary"
               onClick={proceed}
@@ -576,37 +615,70 @@ function Question({
             >
               {compareWith ? 'Compare positions →' : 'Next →'}
             </button>
-          </>
-        ) : replay != null ? (
-          !replying && (
-            <div
-              className="progress replay-progress"
-              role="progressbar"
-              aria-label="Moves replayed"
-              aria-valuemin={0}
-              aria-valuemax={ply - start}
-              aria-valuenow={replay - start}
-            >
-              <div style={{ width: `${((replay - start) / (ply - start)) * 100}%` }} />
-            </div>
-          )
-        ) : (
-          <>
-            {prompt && <p className={feedback && !feedback.other ? 'error' : 'muted'}>{prompt}</p>}
-            {hint < 2 && (
-              <div className="row-actions">
-                <button className="btn" disabled={busy} onClick={() => giveHint(hint + 1)} title="Hint (H)">
-                  {hint === 0 ? 'Hint' : 'Show move'} <kbd>H</kbd>
+          )}
+        </>
+      ) : replay != null ? (
+        !replying && (
+          <div
+            className="progress replay-progress"
+            role="progressbar"
+            aria-label="Moves replayed"
+            aria-valuemin={0}
+            aria-valuemax={ply - start}
+            aria-valuenow={replay - start}
+          >
+            <div style={{ width: `${((replay - start) / (ply - start)) * 100}%` }} />
+          </div>
+        )
+      ) : (
+        <>
+          {prompt && <p className={feedback && !feedback.other ? 'error' : 'muted'}>{prompt}</p>}
+          {!reviewing && hint < 2 && (
+            <div className="row-actions">
+              <button className="btn" disabled={busy} onClick={() => giveHint(hint + 1)} title="Hint (H)">
+                {hint === 0 ? 'Hint' : 'Show move'} <kbd>H</kbd>
+              </button>
+              {hint === 0 && (
+                <button className="btn ghost" disabled={busy} onClick={() => giveHint(2)}>
+                  Show move
                 </button>
-                {hint === 0 && (
-                  <button className="btn ghost" disabled={busy} onClick={() => giveHint(2)}>
-                    Show move
-                  </button>
-                )}
-              </div>
-            )}
-          </>
-        )}
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
+  if (analysis) return analysis.children({ board, path: route, feedback: response, busy, done: !!done, continuation, play })
+  return (
+    <>
+      <section className="drill-board">
+        {board}
+        {route}
+      </section>
+      <section className="card drill-task" aria-live="polite">
+        <div className="drill-context">
+          <span className={`badge reason-${reason}`}>
+            {replies
+              ? 'From your game · Unscored'
+              : warmingUp
+                ? 'Warm-up'
+                : reason === 'new'
+                  ? 'New'
+                  : reason === 'due'
+                    ? retry
+                      ? 'Retry'
+                      : 'Review'
+                    : 'Extra practice'}
+          </span>
+          {warmingUp && (
+            <span>
+              Move {move.moveNo} of {item.move.moveNo}
+            </span>
+          )}
+          {done && chapter && <span title={chapter}>{chapter}</span>}
+        </div>
+        {response}
       </section>
     </>
   )

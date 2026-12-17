@@ -66,6 +66,21 @@ describe('repertoire', () => {
     expect(visibleBranches(rep, 'theirs', 'w').map((p) => via(rep, p))).toEqual(['e4', 'Bc4'])
   })
 
+  it('counts no line for a bare root, but keeps a playable prefix when all replies are removed', () => {
+    const rep = buildRepertoire(parsePgn('1.e4 (1.d4 d5) e5 (1...c5) *').games)
+    off(rep, find(rep, 'd4'), ...find(rep, 'e4').children)
+    expect(totals(rep)).toMatchObject({ lines: 1, moves: 1 })
+    off(rep, find(rep, 'e4'))
+    expect(totals(rep)).toMatchObject({ lines: 0, moves: 0, branches: 1 })
+    expect(exportPgn(rep, { mode: 'chapters', comments: true, nags: true }, 'Empty').lines).toBe(0)
+  })
+
+  it('counts a chapter root when it is the end of another kept line', () => {
+    const position = parsePgn('1.e4 *').games[0].root.children[0].fen
+    const rep = buildRepertoire(parsePgn(`[FEN "${position}"]\n*\n1.e4 *`).games)
+    expect(totals(rep)).toMatchObject({ lines: 1, moves: 1 })
+  })
+
   it('hides branch points inside switched-off lines and updates the stats', () => {
     const rep = buildRepertoire(parsePgn(twoChapters).games)
     off(rep, find(rep, 'e4', 'e5', 'Nf3', 'Nc6', 'Bc4'))

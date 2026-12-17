@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
+import { navigate, useRoute } from '../router'
 import type { Color } from '../pgn/types'
 import { resetProgress, saveProgress, saveSettings, store, type PracticeSettings } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
@@ -10,11 +11,15 @@ import { plural, repertoireName, sideName, timeAgo } from '../ui/format'
 import { LearnBar } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
 import { buildDeck, atDepth, type Exercise } from './deck'
-import { TrainingControls } from './TrainingControls'
+import { StartOptions, TrainingControls } from './TrainingControls'
 import { MoveList } from './MoveList'
+import { StudyDialog, type StudyView } from './StudyDialog'
+import { GameChecker } from './GameChecker'
+import type { GameBatch } from './GameResults'
+import { sessionChoices, type Session } from './session'
 import { unlockAudio } from './sound'
 import { buildLines } from './lines'
-import { answer, countMoves, pickNext, summarize, type Outcome, type Progress } from './srs'
+import { answer, countMoves, summarize, type Outcome, type Progress } from './srs'
 import { Trainer } from './Trainer'
 
 interface Props {
@@ -25,9 +30,14 @@ interface Props {
 
 export function PracticeScreen({ color, doc, onBack }: Props) {
   const { rep } = doc
+  const { games: checking, drill } = useRoute()
+  const fromSetup = useRef(!checking)
+  const wasChecking = useRef(false)
+  const [batch, setBatch] = useState<GameBatch | null>(null)
   const [settings, setSettings] = useState<PracticeSettings>(doc.settings)
   const [progress, setProgress] = useState<Progress>(doc.progress)
-  const [running, setRunning] = useState<{ item: Exercise; extra: boolean } | null>(null)
+  const [running, setRunning] = useState<{ session: Session; id: number } | null>(null)
+  const [study, setStudy] = useState<StudyView | null>(null)
   const [saveFailed, setSaveFailed] = useState(false)
   // Changing depth only filters the existing deck. No parsing or rebuilding paths mid-session.
   const all = useMemo(() => {
@@ -37,10 +47,26 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
   const deck = useMemo(() => atDepth(all, settings.maxMove), [all, settings.maxMove])
   const deepest = useMemo(() => all.reduce((n, item) => Math.max(n, item.move.moveNo), 1), [all])
 
-  const start = (item: Exercise, extra = false) => {
+  const start = (session: Session) => {
+    setStudy(null)
     if (settings.sound !== false) unlockAudio(settings.soundSet)
-    setRunning({ item, extra })
+    setRunning((prev) => ({ session, id: (prev?.id ?? 0) + 1 }))
   }
+
+  // Only the view goes into browser history. Keep the batch in this slot's
+  // memory so Back/Forward never has to reconstruct a query or reload games.
+  useLayoutEffect(() => {
+    if (drill && !batch?.canResume) navigate({ page: 'practice', ...doc.slot, games: true }, { replace: true })
+  }, [drill, batch, doc.slot])
+  useLayoutEffect(() => {
+    setRunning(null)
+    setStudy(null)
+    if (checking) window.scrollTo(0, 0)
+    else if (wasChecking.current) {
+      requestAnimationFrame(() => document.getElementById('review-games')?.focus())
+    }
+    wasChecking.current = !!checking
+  }, [checking])
 
   // The move list and expanded settings can be several screens below the board.
   useLayoutEffect(() => {
@@ -91,9 +117,16 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
       danger: true,
     })
     if (!ok) return
+    // Don't let a delayed save put the old progress back after a reset.
+    const queued = pending.current
     pending.current = null
-    await resetProgress(store(), doc.slot)
-    setProgress({})
+    try {
+      await resetProgress(store(), doc.slot)
+      setProgress({})
+    } catch {
+      pending.current ??= queued
+      setSaveFailed(true)
+    }
   }
 
   if (running) {
@@ -107,28 +140,84 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
         onSettings={setSettings}
         progress={progress}
         settings={settings}
-        first={running.item}
-        startExtra={running.extra}
+        key={running.id}
+        session={running.session}
+        onContinue={start}
         onAnswer={record}
         onExit={() => setRunning(null)}
       />
     )
   }
+  if (checking) {
+    return (
+      <div className="start">
+        <AppHeader page="practice" />
+        <main className="start-main game-page">
+          <header className="setup-head">
+            <div className="setup-title">
+              <h1 tabIndex={-1} ref={focusHeading}>Review deviations</h1>
+              <span className="muted">{!drill && repertoireName(doc.fileName) + ' · '}{sideName(color)}</span>
+            </div>
+            <button
+              className="btn ghost"
+              onClick={() => {
+                if (drill || fromSetup.current) window.history.back()
+                else navigate({ page: 'practice', ...doc.slot }, { replace: true })
+              }}
+            >
+              {drill ? '← Back to results' : '← Back to practice'}
+            </button>
+          </header>
+          <GameChecker
+            rep={rep}
+            color={color}
+            settings={settings}
+            batch={batch}
+            setBatch={setBatch}
+            practicing={!!drill}
+            onPractice={() => {
+              if (!batch) return
+              setBatch((current) => current && { ...current, canResume: true })
+              navigate({ page: 'practice', ...doc.slot, games: true, drill: true })
+            }}
+          />
+        </main>
+        <Footer />
+      </div>
+    )
+  }
   return (
-    <Setup
-      color={color}
-      doc={doc}
-      settings={settings}
-      onSettings={setSettings}
-      deck={deck}
-      deepest={deepest}
-      saveFailed={saveFailed}
-      progress={progress}
-      onStart={start}
-      onBack={onBack}
-      onReset={reset}
-    />
+    <>
+      <Setup
+        color={color}
+        doc={doc}
+        settings={settings}
+        onSettings={setSettings}
+        deck={deck}
+        deepest={deepest}
+        saveFailed={saveFailed}
+        progress={progress}
+        onStart={start}
+        onStudy={setStudy}
+        onBack={onBack}
+        onReset={reset}
+      />
+      {study && (
+        <StudyDialog
+          view={study}
+          rep={rep}
+          color={color}
+          settings={settings}
+          onClose={() => setStudy(null)}
+        />
+      )}
+    </>
   )
+}
+
+function focusHeading(node: HTMLHeadingElement | null) {
+  // A reattached heading must not take focus from the current result or move input.
+  if (document.activeElement === document.body) node?.focus({ preventScroll: true })
 }
 
 interface SetupProps {
@@ -140,7 +229,8 @@ interface SetupProps {
   deepest: number
   saveFailed: boolean
   progress: Progress
-  onStart(p: Exercise, extra?: boolean): void
+  onStart(session: Session): void
+  onStudy(view: StudyView): void
   onBack(): void
   onReset(): void
 }
@@ -155,27 +245,15 @@ function Setup({
   saveFailed,
   progress,
   onStart,
+  onStudy,
   onBack,
   onReset,
 }: SetupProps) {
   const { rep } = doc
-  const chapters = rep.games.length
   const now = Date.now()
   const counts = countMoves(summarize(deck, progress, now), now)
-  const first = pickNext(deck, progress, now)
+  const choices = sessionChoices(deck, progress, now)
   const touched = Object.keys(progress).length > 0
-
-  const start = () => {
-    const p = first ?? pickNext(deck, progress, Date.now(), [], true)
-    if (p) onStart(p, !first)
-  }
-  const label = counts.due
-    ? `Review ${plural(counts.due, 'move')}`
-    : !counts.learned
-      ? 'Start practice'
-      : first
-        ? 'Continue'
-        : 'Extra practice'
 
   return (
     <div className="start practice-setup">
@@ -191,9 +269,17 @@ function Setup({
               {sideName(color)} · {plural(counts.total, 'move')}
             </span>
           </div>
-          <button className="btn ghost" onClick={onBack}>
-            ← All repertoires
-          </button>
+          <div className="setup-actions">
+            <button className="btn ghost" onClick={onBack}>
+              ← All repertoires
+            </button>
+            <button className="btn" onClick={() => navigate({ page: 'reduce', ...doc.slot, editPractice: true })}>
+              Reduce this repertoire
+            </button>
+            <button className="btn" id="review-games" onClick={() => navigate({ page: 'games', ...doc.slot })}>
+              Review deviations
+            </button>
+          </div>
         </section>
         <Warnings warnings={doc.warnings} />
         {saveFailed && <p className="warn">Couldn’t save your progress. Check your browser’s storage settings.</p>}
@@ -204,17 +290,22 @@ function Setup({
             <div className="counts" aria-live="polite">
               <Count n={counts.due} label="due" tone="due" />
               <Count n={counts.fresh} label="new" />
-              <Count n={counts.learned} label="learned" tone="learned" />
+              <Count n={counts.learned} label="up to date" tone="learned" />
             </div>
             <LearnBar counts={counts} />
-            {!first && counts.total > 0 && (
+            {!counts.due && !counts.fresh && counts.total > 0 && (
               <p className="muted small">
                 {Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'}
               </p>
             )}
-            <button className="btn primary big" onClick={start} disabled={!deck.length}>
-              {label} →
-            </button>
+            <StartOptions settings={settings} onSettings={onSettings} />
+            <div className="row-actions session-actions">
+              {choices.map(({ session, label }, i) => (
+                <button className={i ? 'btn' : 'btn primary big'} key={session.mode} onClick={() => onStart(session)}>
+                  {label} →
+                </button>
+              ))}
+            </div>
             {counts.total === 0 && (
               <p className="warn">
                 {settings.chapters?.length === 0
@@ -226,19 +317,17 @@ function Setup({
 
           <section className="card setup-card">
             <h2>Settings</h2>
-            <TrainingControls deepest={deepest} titles={rep.titles} settings={settings} onSettings={onSettings} />
+            <TrainingControls
+              deepest={deepest}
+              titles={rep.titles}
+              settings={settings}
+              onSettings={onSettings}
+              onReset={touched ? onReset : undefined}
+            />
           </section>
         </div>
 
-        <MoveList deck={deck} progress={progress} titles={chapters > 1 ? rep.titles : null} onPick={onStart} />
-
-        {touched && (
-          <p className="muted small reset-row">
-            <button className="link danger-text" onClick={onReset}>
-              Reset progress
-            </button>
-          </p>
-        )}
+        <MoveList deck={deck} progress={progress} rep={rep} onStudy={onStudy} onStart={onStart} />
       </main>
       <Footer />
     </div>

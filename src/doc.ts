@@ -10,6 +10,10 @@ import type { Slot } from './storage/keys'
 /** A file opened for trimming. */
 export interface LoadedDoc {
   slot: Slot
+  /** Exact input PGN for the editor, including removed lines. */
+  original?: string
+  /** Set when editing the switches of a specific Practice record. */
+  practiceHash?: string
   fileName: string
   hash: string
   rep: Repertoire

@@ -1,0 +1,133 @@
+.games-hub {
+  gap: 1rem;
+}
+.review-options,
+.review-filters .game-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.review-options .comparison-mode {
+  max-width: 100%;
+}
+.review-options .comparison-mode button {
+  min-height: 2.75rem;
+}
+.review-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 0.85rem;
+}
+.review-filters .card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.7rem;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+}
+.review-books .segmented button[aria-pressed=true] {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.book-list {
+  max-height: 10rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.review-filters p {
+  margin: 0;
+}
+.review-filters .check {
+  min-height: 2.25rem;
+  margin: 0;
+  cursor: pointer;
+}
+.account-card .check {
+  font-weight: 650;
+}
+.account-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+.account-name input {
+  min-width: 0;
+  font-size: 16px;
+  padding-inline: 0.6rem;
+}
+.account-name .btn {
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+}
+.account-card summary {
+  cursor: pointer;
+  font-size: 0.88rem;
+  color: var(--accent-strong);
+  font-weight: 550;
+  padding-block: 0.3rem;
+}
+.account-manage summary {
+  color: var(--muted);
+}
+.account-window .game-query {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block: 0.5rem;
+  column-gap: 0.4rem;
+  font-size: 0.88rem;
+}
+.account-window .game-query input {
+  padding-inline: 0.25rem;
+  min-width: 0;
+  width: 100%;
+}
+.games-hub .game-summary-card > .game-summary {
+  flex: 0 1 auto;
+}
+@media (max-width: 1000px) {
+  .review-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .review-books {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 800px) {
+  .review-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  .app-head {
+    padding-inline: 0.85rem;
+  }
+  .app-head .tabs a {
+    padding-inline: 0.75rem;
+  }
+  .review-options .link {
+    order: 1;
+    width: 100%;
+  }
+  .games-hub .setup-title {
+    flex-basis: 100%;
+  }
+  .review-options .comparison-mode,
+  .review-options .game-mode {
+    width: 100%;
+  }
+  .review-options .game-mode label {
+    justify-content: center;
+    flex: 1;
+  }
+  .review-filters .card {
+    padding: 0.8rem;
+  }
+}
+@media (max-width: 370px) {
+  .account-window .game-query {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

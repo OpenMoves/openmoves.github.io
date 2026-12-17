@@ -1,8 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
 import type { LoadedDoc } from '../doc'
 import { analysis, engineChoice, targetOf, useAnalysis } from '../engine/analysis'
-import { exportPgn, reducedFileName } from '../export'
-import { sendToPractice } from '../pages/actions'
+import { commitReduction, reductionState } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { loadPrefs, savePrefs } from '../prefs'
 import {
@@ -73,16 +72,26 @@ function startId(rep: Repertoire, initial: ReviewPosition | null, color: Color, 
   return visibleBranches(rep, initial?.filter ?? 'all', color, order)[0]?.id ?? null
 }
 
+/** A playable line must reach our first turn without passing through a null move. */
+function hasPracticeMove(rep: Repertoire, color: Color): boolean {
+  const playable = (m: RNode) => m.enabled && !!m.from
+  return rep.roots.some((root) =>
+    root.pos.moves.some((m) => playable(m) && (m.color === color || m.pos.moves.some(playable))),
+  )
+}
+
 export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const rep = doc.rep
   const [version, bump] = useReducer((v: number) => v + 1, 0)
   const [filter, setFilter] = useState<SideFilter>(initial?.filter ?? 'all')
   const [order, setOrder] = useState<Order>(() => initial?.order ?? loadPrefs().order)
   const [currentId, setCurrentId] = useState<number | null>(() => startId(rep, initial, color, order))
-  const [atEnd, setAtEnd] = useState(initial?.atEnd ?? false)
+  const [atEnd, setAtEnd] = useState(!!initial?.atEnd && rep.original.branches > 0)
   const [hoverChild, setHoverChild] = useState<number | null>(null)
   const [preview, setPreview] = useState<RNode | null>(null)
   const [downloadOpen, setDownloadOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [originalOff] = useState(() => doc.practiceHash === undefined ? null : new Set(rep.nodes.filter((n) => !n.enabled)))
   const [autosave, setAutosave] = useState(true)
   const undoStack = useRef<UndoEntry[]>([])
 
@@ -91,6 +100,13 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   /** Place of a position in the current review order (-1 when it can't be reached). */
   const keyOf = (p: PNode | null) => (p ? orderRank(rep, p, order) : -1)
   const stats = useMemo(() => totals(rep), [rep, version])
+  const practiceIssue = !stats.moves
+    ? undoStack.current.length
+      ? 'No moves kept. Use Undo or switch a move back on.'
+      : 'No moves kept. Switch a move back on to practice.'
+    : !hasPracticeMove(rep, color)
+      ? `No playable moves for ${sideName(color)} in these lines.`
+      : null
   const keptChapters = useMemo(
     () => (rep.games.length > 1 ? chapterSurvival(rep).filter(Boolean).length : 1),
     [rep, version],
@@ -98,6 +114,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 
   const current = currentId != null ? rep.positions[currentId] : null
   const index = current ? branches.indexOf(current) : -1
+  const next = index >= 0 ? branches[index + 1] : branches.find((b) => keyOf(b) > keyOf(current))
   const reviewed = branches.filter((b) => b.reviewed).length
   const unreviewed = branches.length - reviewed
 
@@ -136,25 +153,10 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     )
   })
   useEffect(() => {
-    const all = visibleBranches(rep, 'all', color)
-    pending.current = {
-      format: 2,
-      hash: doc.hash,
-      nodeCount: rep.nodes.length,
-      filter,
-      order,
-      currentId,
-      atEnd,
-      disabled: rep.nodes.filter((n) => !n.enabled).map((n) => n.id),
-      reviewed: rep.positions.filter((p) => p.reviewed).map((p) => p.id),
-      savedAt: Date.now(),
-      summary: {
-        reviewed: all.filter((b) => b.reviewed).length,
-        branches: all.length,
-        lines: totals(rep).lines,
-        originalLines: rep.original.lines,
-      },
-    }
+    // Practice edits take effect only with a successful, explicit save. A draft
+    // (even an empty one) must never change the switches of a working copy.
+    if (doc.practiceHash !== undefined) return
+    pending.current = reductionState(doc, { filter, order, currentId, atEnd })
     const t = setTimeout(() => flush(), 300)
     return () => clearTimeout(t)
   }, [doc, rep, version, color, filter, order, currentId, atEnd])
@@ -168,16 +170,22 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   }, [])
 
   /** Sends the reduced repertoire to Practice (for the same side). */
-  const practice = (text?: string) => {
-    const name = reducedFileName(doc.fileName)
-    const out = text ?? exportPgn(rep, { mode: 'chapters', comments: true, nags: true }, exportTitle(doc.fileName)).text
-    void sendToPractice(doc.slot, out, name).catch((e: Error) => {
+  const practice = async (text?: string, mode?: 'chapters' | 'merged') => {
+    if (saving || practiceIssue) return
+    setSaving(true)
+    setDownloadOpen(false)
+    try {
+      const state = reductionState(doc, { filter, order, currentId, atEnd })
+      await commitReduction(doc, state, text, undefined, mode)
+    } catch (e) {
       void ask({
-        title: 'Couldn’t save a practice copy',
-        body: <p>{e.message}</p>,
+        title: 'Couldn’t save to Practice',
+        body: <p>{(e as Error).message}</p>,
         choices: [{ id: 'ok', label: 'OK', kind: 'primary' }],
       })
-    })
+    } finally {
+      setSaving(false)
+    }
   }
 
   // ---- navigation -------------------------------------------------------------------
@@ -191,9 +199,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   }
 
   const goNext = () => {
-    if (atEnd) return
-    const at = keyOf(current)
-    const next = branches.find((b) => keyOf(b) > at)
+    if (atEnd || !branches.length) return
     if (next) go(next)
     else {
       setPreview(null)
@@ -275,7 +281,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   // ---- keyboard ---------------------------------------------------------------------
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (downloadOpen) return
+    if (downloadOpen || saving) return
     const t = e.target as HTMLElement | null
     if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
@@ -339,14 +345,15 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const choice = !preview && current && !atEnd && engine.enabled ? engineChoice(current) : null
   if (choice) arrows.push({ key: 'engine', from: choice.uci.slice(0, 2), to: choice.uci.slice(2, 4), tone: 'engine' })
   const canPrev = atEnd ? branches.length > 0 : branches.some((b) => keyOf(b) < keyOf(current))
-  const disabledCount = rep.nodes.length - rep.nodes.filter((n) => n.enabled).length
+  const hasDisabled = rep.nodes.some((n) => !n.enabled)
+  const unsaved = originalOff && rep.nodes.some((n) => originalOff.has(n) === n.enabled)
 
   return (
-    <div className="review">
+    <div className="review" inert={saving} aria-busy={saving}>
       <header className="topbar">
-        <button className="brand small" onClick={onBack} title="Back to your repertoires">
+        <button className="brand small" onClick={onBack} title={originalOff ? 'Back to Practice without applying changes' : 'Back to your repertoires'}>
           <Logo size={24} />
-          <span>OpenUp</span>
+          <span>OpenMoves</span>
         </button>
         <span className="file-chip" title={doc.fileName}>
           {repertoireName(doc.fileName)}
@@ -358,6 +365,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           {sideName(color)}
         </span>
         <div className="stats" aria-label="Lines and moves kept">
+          {unsaved && <span role="status">Unsaved changes</span>}
           <Stat now={stats.lines} was={rep.original.lines} label="lines" />
           <Stat now={stats.moves} was={rep.original.moves} label="moves" />
           {rep.games.length > 1 && <Stat now={keptChapters} was={rep.games.length} label="chapters" />}
@@ -381,8 +389,11 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
             </svg>
             Undo
           </button>
-          <button className="btn primary" onClick={() => setDownloadOpen(true)}>
+          <button className="btn" onClick={() => setDownloadOpen(true)}>
             Download PGN
+          </button>
+          <button className="btn primary" disabled={!!practiceIssue || saving} onClick={() => practice()}>
+            {saving ? 'Saving…' : 'Add to my repertoire'}
           </button>
         </div>
       </header>
@@ -416,58 +427,74 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
                   </>
                 ) : branches.length ? (
                   'Position'
+                ) : stats.branches ? (
+                  'No alternatives for this side'
                 ) : (
                   'No alternatives'
                 )}
               </div>
-              <div className="nav-btns">
-                <button className="btn" onClick={goPrev} disabled={!canPrev} title="Previous position (←)">
-                  ← Prev
-                </button>
-                <button className="btn primary" onClick={goNext} disabled={atEnd || !current} title="Next position (→)">
-                  Next →
-                </button>
-              </div>
-            </div>
-            <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={branches.length} aria-valuenow={reviewed}>
-              <div style={{ width: `${branches.length ? (reviewed / branches.length) * 100 : 100}%` }} />
+              {branches.length > 0 && (
+                <div className="nav-btns">
+                  <button className="btn" onClick={goPrev} disabled={!canPrev} title="Previous position (←)">
+                    ← Prev
+                  </button>
+                  <button className="btn primary" onClick={goNext} disabled={atEnd || !current} title="Next position (→)">
+                    Next →
+                  </button>
+                </div>
+              )}
             </div>
             {branches.length > 0 && (
-              <div className="nav-bottom">
-                <span className="muted">{reviewed} reviewed</span>
-                {unreviewed > 0 && (
-                  <button className="link" onClick={goNextUnreviewed} title="Next unreviewed position (N)">
-                    Next unreviewed ({unreviewed})
-                  </button>
+              <div
+                className="progress"
+                role="progressbar"
+                aria-label="Positions viewed"
+                aria-valuemin={0}
+                aria-valuemax={branches.length}
+                aria-valuenow={reviewed}
+              >
+                <div style={{ width: `${(reviewed / branches.length) * 100}%` }} />
+              </div>
+            )}
+            <div className="nav-bottom">
+              {branches.length > 0 && <span className="muted">{reviewed} viewed</span>}
+              {!atEnd && unreviewed > 0 && (!next || next.reviewed) && (
+                <button className="link" onClick={goNextUnreviewed} title="Next unreviewed position (N)">
+                  Next unreviewed ({unreviewed})
+                </button>
+              )}
+            </div>
+            {practiceIssue && <div className="warn" role="alert">{practiceIssue}</div>}
+            {stats.branches > 0 && (
+              <div className="nav-options">
+                <div className="segmented" role="radiogroup" aria-label="Filter by side">
+                  {FILTERS.map((f) => (
+                    <button key={f.id} role="radio" aria-checked={filter === f.id} onClick={() => changeFilter(f.id)}>
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+                {branches.length > 1 && (
+                  <div className="segmented" role="radiogroup" aria-label="Review order">
+                    {ORDERS.map((o) => (
+                      <button
+                        key={o.id}
+                        role="radio"
+                        aria-checked={order === o.id}
+                        onClick={() => changeOrder(o.id)}
+                        title={
+                          o.id === 'depth'
+                            ? 'Review earlier moves first across all lines'
+                            : 'Finish one line before starting the next'
+                        }
+                      >
+                        {o.label}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
-            <div className="nav-options">
-              <div className="segmented" role="radiogroup" aria-label="Filter by side">
-                {FILTERS.map((f) => (
-                  <button key={f.id} role="radio" aria-checked={filter === f.id} onClick={() => changeFilter(f.id)}>
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-              <div className="segmented" role="radiogroup" aria-label="Review order">
-                {ORDERS.map((o) => (
-                  <button
-                    key={o.id}
-                    role="radio"
-                    aria-checked={order === o.id}
-                    onClick={() => changeOrder(o.id)}
-                    title={
-                      o.id === 'depth'
-                        ? 'Review earlier moves first across all lines'
-                        : 'Finish one line before starting the next'
-                    }
-                  >
-                    {o.label}
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
 
           {atEnd ? (
@@ -476,8 +503,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
               color={color}
               version={version}
               unreviewed={unreviewed}
-              onDownload={() => setDownloadOpen(true)}
-              onPractice={() => practice()}
               onRestart={() => go(branches[0])}
               onNextUnreviewed={goNextUnreviewed}
               onJump={go}
@@ -495,17 +520,11 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
               onOnly={keepOnly}
               onAll={setAll}
             />
-          ) : filter !== 'all' ? (
-            <div className="card empty">
-              <button className="link" onClick={() => changeFilter('all')}>
-                Show both sides
-              </button>
-            </div>
           ) : null}
 
           <Outline rep={rep} branches={branches} current={atEnd ? null : current} color={color} order={order} onJump={go} />
 
-          {disabledCount > 0 && (
+          {hasDisabled && (
             <div className="shortcuts muted">
               <button className="link" onClick={restoreAll}>
                 Restore all lines
@@ -521,6 +540,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           fileName={doc.fileName}
           title={exportTitle(doc.fileName)}
           onPractice={practice}
+          practiceIssue={practiceIssue}
           onClose={() => setDownloadOpen(false)}
         />
       )}

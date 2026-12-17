@@ -5,21 +5,26 @@ import { guessSide, hashText, parseCached, unusable, type LoadedDoc } from '../d
 import { exportPgn, reducedFileName } from '../export'
 import { fetchStudy, parseStudyLink, studyFileName } from '../lichess'
 import { readPgnFile } from '../load'
+import { pastedFileName } from '../pgn/headers'
 import type { Color, ParseResult } from '../pgn/types'
+import { buildLines } from '../practice/lines'
 import type { Progress } from '../practice/srs'
-import { buildRepertoire, syncPositions, type Repertoire } from '../repertoire'
+import { buildRepertoire, chapterSurvival, syncPositions, totals, visibleBranches, type Repertoire } from '../repertoire'
 import { navigate } from '../router'
-import { newSlot } from '../storage/keys'
+import { newSlot, validId } from '../storage/keys'
 import {
   clearSlot,
+  intactReview,
   listSlots,
   readMeta,
+  readPracticeSource,
   readProgress,
   readReduceState,
   readSettings,
   readText,
   saveFile,
   store,
+  type PracticeReduction,
   type PracticeSettings,
   type ReduceState,
   type Slot,
@@ -34,24 +39,38 @@ import type { ReviewPosition } from '../ui/ReviewScreen'
 
 export function useSlotInfos(tool: Tool | null) {
   const [infos, setInfos] = useState<SlotInfo[]>()
+  const [failed, setFailed] = useState(false)
+  const request = useRef(0)
   const refresh = useCallback(async () => {
-    if (tool) setInfos(await listSlots(store(), tool))
+    if (!tool) return
+    const current = ++request.current
+    setFailed(false)
+    try {
+      const files = await listSlots(store(), tool)
+      if (current === request.current) setInfos(files)
+    } catch {
+      // A failed read must never look like a new, empty library.
+      if (current === request.current) setFailed(true)
+    }
   }, [tool])
   useEffect(() => {
     void refresh()
+    return () => {
+      request.current++
+    }
   }, [refresh])
-  return { infos, refresh }
+  return { infos, failed, refresh }
 }
 
 export type Upload =
   | { kind: 'file'; file: File }
-  | { kind: 'text'; text: string; name: string }
+  | { kind: 'text' | 'paste'; text: string; name: string }
   | { kind: 'study'; url: string; chapterOnly: boolean }
   | { kind: 'reduce'; slot: Slot }
 
 async function readSource(source: Exclude<Upload, { kind: 'reduce' }>, signal: AbortSignal) {
   if (source.kind === 'file') return { text: await readPgnFile(source.file), name: source.file.name }
-  if (source.kind === 'text') return { text: source.text, name: source.name }
+  if (source.kind !== 'study') return { text: source.text, name: source.name }
   const link = parseStudyLink(source.url)
   if (!link) throw new Error('Use a Lichess study link or an 8-character study ID.')
   const study = source.chapterOnly ? link : { studyId: link.studyId }
@@ -97,13 +116,7 @@ export function useSlotUpload(tool: Tool) {
         const opened = await openReduce(source.slot, onProgress)
         if (signal.aborted) return
         if (!opened || 'error' in opened) throw new Error(opened?.error ?? 'Couldn’t open this repertoire.')
-        const name = reducedFileName(opened.doc.fileName)
-        const { text } = exportPgn(
-          opened.doc.rep,
-          { mode: 'chapters', comments: true, nags: true },
-          name.replace(/\.pgn$/, ''),
-        )
-        await sendToPractice(source.slot, text, name, signal)
+        await commitReduction(opened.doc, reductionState(opened.doc, opened.initial), undefined, signal)
         return
       }
 
@@ -117,6 +130,7 @@ export function useSlotUpload(tool: Tool) {
       const problem = unusable(parsed)
       if (problem) throw new Error(problem)
       let name = file.study ? studyFileName(file.study, parsed.games[0]) : file.name
+      if (source.kind === 'paste') name = pastedFileName(parsed.games, source.name)
 
       const side = await chooseSide(color, parsed)
       if (!side || signal.aborted) return
@@ -198,14 +212,78 @@ export async function removeSlot(tool: Tool, slot: Slot): Promise<boolean> {
   return ok
 }
 
+/** Capture the switches immediately, including changes still waiting for autosave. */
+export function reductionState(doc: LoadedDoc, position: ReviewPosition | null): ReduceState {
+  const { rep } = doc
+  const all = visibleBranches(rep, 'all', doc.slot.color)
+  return {
+    format: 2,
+    hash: doc.hash,
+    nodeCount: rep.nodes.length,
+    ...(position ?? { currentId: null, filter: 'all', atEnd: false }),
+    disabled: rep.nodes.filter((n) => !n.enabled).map((n) => n.id),
+    reviewed: rep.positions.filter((p) => p.reviewed).map((p) => p.id),
+    savedAt: Date.now(),
+    summary: {
+      reviewed: all.filter((b) => b.reviewed).length,
+      branches: all.length,
+      lines: totals(rep).lines,
+      originalLines: rep.original.lines,
+    },
+  }
+}
+
+/** Practice reads only the playable PGN. The full source and switches travel with it. */
+export async function commitReduction(
+  doc: LoadedDoc,
+  state: ReduceState,
+  output?: string,
+  signal?: AbortSignal,
+  mode: 'chapters' | 'merged' = 'chapters',
+): Promise<void> {
+  if (!doc.original || state.hash !== hashText(doc.original) || state.nodeCount !== doc.rep.nodes.length) {
+    throw new Error('The original repertoire changed. Reopen Reduce and try again.')
+  }
+  const name = reducedFileName(doc.fileName)
+  const text = output ?? exportPgn(doc.rep, { mode, comments: true, nags: true }, name).text
+  const chapters = mode === 'merged' ? null : chapterSurvival(doc.rep).flatMap((keep, i) => keep ? [i] : [])
+  const reduction = { original: { text: doc.original, chapters }, state }
+  await sendToPractice(doc.slot, text, name, signal, reduction, doc.practiceHash)
+}
+
 /* Keep a reduced copy linked to its source so a second export can update its progress. */
 export async function sendToPractice(
   source: Slot,
   text: string,
   fileName: string,
   signal?: AbortSignal,
+  reduction?: PracticeReduction,
+  practiceHash?: string,
 ): Promise<void> {
   const { color } = source
+  // Check the actual export before offering to replace anything. A legal prefix
+  // is useful for manual imports, but a generated copy must round-trip cleanly.
+  const parsed = await parseCached(text)
+  if (signal?.aborted) return
+  if (parsed.warnings.length) {
+    throw new Error(`Check the exported PGN. ${parsed.warnings[0].message}`)
+  }
+  if (unusable(parsed) || !buildLines(buildRepertoire(parsed.games), { color, maxMove: null, chapters: null }).length) {
+    throw new Error(`Keep at least one playable move for ${sideName(color)} in Reduce, then try again.`)
+  }
+
+  if (practiceHash !== undefined) {
+    // Entering from Practice identifies the exact copy, even if several share a source.
+    const target = await readMeta(store(), 'practice', source)
+    if (signal?.aborted) return
+    if (!target || target.hash !== practiceHash) {
+      throw new Error('This repertoire changed or was removed. Reopen it from Practice.')
+    }
+    await saveFile(store(), 'practice', source, target.fileName, text, target.reducedFrom, reduction)
+    if (!signal?.aborted) navigate({ page: 'practice', ...source })
+    return
+  }
+
   const sourceId = source.id ?? 'legacy'
   const copies = await listSlots(store(), 'practice')
   if (signal?.aborted) return
@@ -226,11 +304,18 @@ export async function sendToPractice(
       ],
     })
     if (!choice || choice === 'cancel' || signal?.aborted) return
-    if (choice === 'update') update = previous
+    if (choice === 'update') {
+      const meta = await readMeta(store(), 'practice', previous.slot)
+      if (signal?.aborted) return
+      if (!meta || meta.hash !== previous.meta.hash || meta.reducedFrom !== sourceId) {
+        throw new Error('The practice copy changed or was removed. Please try again.')
+      }
+      update = { ...previous, meta }
+    }
   }
   const slot = update?.slot ?? newSlot(color)
   const name = update?.meta.fileName ?? uniqueName(copies, color, fileName)
-  await saveFile(store(), 'practice', slot, name, text, sourceId)
+  await saveFile(store(), 'practice', slot, name, text, sourceId, reduction)
   if (!signal?.aborted) navigate({ page: 'practice', ...slot })
 }
 
@@ -259,7 +344,7 @@ async function readSlotFile(tool: Tool, slot: Slot, onProgress?: (f: number) => 
   const text = meta && (await readText(kv, tool, slot))
   if (!meta || text == null) return null
   const parsed = await parseCached(text, meta.hash, onProgress)
-  return { meta, parsed, problem: unusable(parsed) }
+  return { meta, text, parsed, problem: unusable(parsed) }
 }
 
 /** The trimming review of a slot, with its saved progress applied. Null when the slot is empty. */
@@ -274,8 +359,66 @@ export async function openReduce(
   const saved = await readReduceState(store(), slot)
   const initial = saved ? applyReduceState(rep, saved, file.meta.hash) : null
   return {
-    doc: { slot, fileName: file.meta.fileName, hash: file.meta.hash, rep, warnings: file.parsed.warnings },
+    doc: { slot, original: file.text, fileName: file.meta.fileName, hash: file.meta.hash, rep, warnings: file.parsed.warnings },
     initial,
+  }
+}
+
+/** Old Practice copies stored only an export and a link. A replaced or independently
+ * edited Reduce slot is not a safe substitute for the moves in the saved copy. */
+function matchesLegacyExport(doc: LoadedDoc, text: string, parsed: ParseResult): boolean {
+  // Recreate the export, including headers and notes. Matching moves alone
+  // would allow a different study of the same opening to replace those notes.
+  const title = parsed.games[0]?.headers.find(([tag]) => tag === 'Event')?.[1] ?? ''
+  for (const mode of ['chapters', 'merged'] as const) {
+    if (mode === 'merged' && !title.endsWith(' (reduced)')) continue
+    for (const comments of [true, false]) {
+      for (const nags of [true, false]) {
+        if (exportPgn(doc.rep, { mode, comments, nags }, title).text === text) return true
+      }
+    }
+  }
+  return false
+}
+
+export async function openPracticeReduction(
+  slot: Slot,
+  onProgress?: (f: number) => void,
+): Promise<Opened<{ doc: LoadedDoc; initial: ReviewPosition | null }>> {
+  const file = await readSlotFile('practice', slot, onProgress)
+  if (!file) return null
+  if (file.problem) return { error: file.problem }
+  const { fileName, hash: practiceHash, reducedFrom } = file.meta
+  const target = { slot, fileName, practiceHash }
+  const original = await readPracticeSource(store(), slot)
+  if (original) {
+    const hash = hashText(original.text)
+    const parsed = await parseCached(original.text, hash, onProgress)
+    const problem = unusable(parsed)
+    if (problem) return { error: problem }
+    const rep = buildRepertoire(parsed.games)
+    const saved = await readReduceState(store(), slot, 'practice')
+    const initial = saved && intactReview(saved, hash) && applyReduceState(rep, saved, hash)
+    if (!initial || saved.disabled.some((id) => !rep.nodes[id])) {
+      return { error: 'The saved switches do not match this repertoire. Your practice lines are unchanged.' }
+    }
+    return {
+      doc: { ...target, original: original.text, hash, rep, warnings: parsed.warnings },
+      initial: { ...initial, atEnd: false },
+    }
+  }
+
+  const rep = buildRepertoire(file.parsed.games)
+  if (reducedFrom && (reducedFrom === 'legacy' || validId(reducedFrom))) {
+    const source = { color: slot.color, id: reducedFrom === 'legacy' ? undefined : reducedFrom }
+    const linked = await openReduce(source, onProgress)
+    if (linked && !('error' in linked) && matchesLegacyExport(linked.doc, file.text, file.parsed)) {
+      return { doc: { ...linked.doc, ...target }, initial: linked.initial && { ...linked.initial, atEnd: false } }
+    }
+  }
+  return {
+    doc: { ...target, original: file.text, hash: practiceHash, rep, warnings: file.parsed.warnings },
+    initial: null,
   }
 }
 

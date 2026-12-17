@@ -111,7 +111,7 @@ function makeNode(parent: RNode | null, src: MoveNode): RNode {
 }
 
 /** Positions are compared without the move counters. */
-function positionKey(fen: string): string {
+export function positionKey(fen: string): string {
   return fen.split(' ').slice(0, 4).join(' ')
 }
 
@@ -370,16 +370,21 @@ export function subtreeStats(move: RNode): Stats {
 export function totals(rep: Repertoire): Stats {
   const live = getLive(rep)
   let lines = 0
+  let moves = 0
   let branches = 0
   let lastMoveNo = 0
   for (const p of live.order) {
     if (p.moves.length > 1) branches++
+    // An empty starting position is not a line. A chapter can also start
+    // at a position reached by a kept move in another chapter.
+    if (!live.via.get(p) && !p.occurrences.some((m) => m.enabled && m.parent && live.index.has(m.parent.pos))) continue
+    moves++
     if (!p.moves.some((m) => m.enabled)) {
       lines++
       lastMoveNo = Math.max(lastMoveNo, moveNoOf(p))
     }
   }
-  return { lines, moves: live.order.length - rep.roots.length, branches, lastMoveNo }
+  return { lines, moves, branches, lastMoveNo }
 }
 
 /** Follows the first switched-on move from the position after `move`, up to `plies` moves. */
@@ -446,29 +451,28 @@ export function chapterSurvival(rep: Repertoire): boolean[] {
 
 // ---- comments and annotations ------------------------------------------------------------
 
-function displayComments(nodes: RNode[], which: 'before' | 'after' | 'both'): string[] {
+function displayComments(comments: string[]): string[] {
   const out: string[] = []
-  for (const n of nodes) {
-    for (const s of n.sources) {
-      const list =
-        which === 'before' ? s.commentsBefore : which === 'after' ? s.commentsAfter : [...s.commentsBefore, ...s.commentsAfter]
-      for (const c of list) {
-        const text = c.replace(/\[%[^\]]*\]/g, '').replace(/\s+/g, ' ').trim()
-        if (text && !out.includes(text)) out.push(text)
-      }
-    }
+  for (const c of comments) {
+    const text = c.replace(/\[%[^\]]*\]/g, '').replace(/\s+/g, ' ').trim()
+    if (text && !out.includes(text)) out.push(text)
   }
   return out
 }
 
+/** The notes attached to this exact move in the original chapter. */
+export function sourceComments(source: MoveNode): string[] {
+  return displayComments([...source.commentsBefore, ...source.commentsAfter])
+}
+
 /** Comments about a position: those after every move that reaches it (and game intros at the start). */
 export function positionComments(p: PNode): string[] {
-  return displayComments(p.occurrences, 'after')
+  return displayComments(p.occurrences.flatMap((n) => n.sources.flatMap((s) => s.commentsAfter)))
 }
 
 /** Comments on a move, from every move order that plays it. */
 export function moveComments(m: RNode): string[] {
-  return displayComments(sameMoves(m), 'both')
+  return [...new Set(sameMoves(m).flatMap((n) => n.sources.flatMap(sourceComments)))]
 }
 
 export function moveNags(m: RNode): number[] {

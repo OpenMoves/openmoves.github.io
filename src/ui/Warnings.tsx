@@ -1,27 +1,43 @@
-import { useState } from 'react'
 import type { ParseWarning } from '../pgn/types'
 import { plural } from './format'
 
-/** Problems found while reading the file (moves skipped etc.), folded away by default. */
-export function Warnings({ warnings }: { warnings: ParseWarning[] }) {
-  const [open, setOpen] = useState(false)
-  if (!warnings.length) return null
+function Warning({ warning }: { warning: ParseWarning }) {
   return (
-    <div className="warnings">
-      <button className="link" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        ⚠ {open ? 'Hide' : 'Show'} {plural(warnings.length, 'PGN warning')}
-      </button>
-      {open && (
-        <ul>
-          {warnings.slice(0, 100).map((w, i) => (
-            <li key={i}>
-              {w.game != null && <span className="muted">Game {w.game} · </span>}
-              {w.line != null && <span className="muted">line {w.line} · </span>}
-              {w.message}
-            </li>
-          ))}
-          {warnings.length > 100 && <li className="muted">…and {warnings.length - 100} more</li>}
-        </ul>
+    <>
+      {warning.game != null && <span className="muted">Game {warning.game} · </span>}
+      {warning.line != null && <span className="muted">Line {warning.line} · </span>}
+      {warning.message}
+    </>
+  )
+}
+
+/** Keep the first skipped continuation or game visible, even when a minor warning came first. */
+export function Warnings({ warnings }: { warnings: ParseWarning[] }) {
+  if (!warnings.length) return null
+  const [primary, ...skipped] = warnings.filter((w) => w.skipped)
+  const rest = primary ? skipped.concat(warnings.filter((w) => !w.skipped)) : warnings
+  return (
+    <div className={primary ? 'warnings partial' : 'warnings'} role={primary ? 'alert' : undefined}>
+      {primary && (
+        <>
+          <strong>Partial PGN import</strong>
+          <p>
+            <Warning warning={primary} />
+          </p>
+        </>
+      )}
+      {rest.length > 0 && (
+        <details>
+          <summary>{plural(rest.length, primary ? 'more warning' : 'PGN warning')}</summary>
+          <ul>
+            {rest.slice(0, 100).map((warning, i) => (
+              <li key={i}>
+                <Warning warning={warning} />
+              </li>
+            ))}
+            {rest.length > 100 && <li className="muted">…and {rest.length - 100} more</li>}
+          </ul>
+        </details>
       )}
     </div>
   )

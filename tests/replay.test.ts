@@ -10,7 +10,7 @@ import {
   revealAfterMiss,
   reviewStart,
 } from '../src/practice/playback'
-import { buildRepertoire } from '../src/repertoire'
+import { buildRepertoire, moveComments } from '../src/repertoire'
 
 function exercises(pgn: string, opts: Partial<LineOptions> = {}) {
   const rep = buildRepertoire(parsePgn(pgn).games)
@@ -24,6 +24,17 @@ const at = (san: string) => deck.find((item) => item.move.san === san)!
 const last = deck.find((item) => item.ply === 8)!
 
 describe('review replay', () => {
+  it.each([true, false])('applies a Browse moves choice to one question only (new: %s)', (firstTime) => {
+    const preferences = { newMoveStart: 'watch', replayScope: 'last' } as const
+    const from = reviewStart(last, null, preferences.replayScope)
+    expect(planTurns(last, firstTime, from, preferences, 'skip')).toMatchObject([{ ply: last.ply, playback: null }])
+    expect(planTurns(last, firstTime, from, preferences, 'play').map((turn) => turn.ply)).toEqual([0, 2, 4, 6, 8])
+    expect(planTurns(last, firstTime, from, preferences)[0].playback).toEqual({
+      kind: 'replay',
+      ply: firstTime ? 0 : from,
+    })
+  })
+
   it('chooses independently how to reach new moves and reviews', () => {
     const settings = { newMoveStart: 'watch', replayScope: 'play' } as const
     const from = reviewStart(last, null, settings.replayScope)
@@ -96,6 +107,19 @@ describe('hints and timing', () => {
     expect(nextDelay(0, false)).toBe(1350)
     expect(nextDelay(-1, true)).toBe(800)
     for (const correct of [true, false]) expect(nextDelay(3000, correct)).toBe(3000)
+  })
+
+  it('waits for Next on readable PGN notes only when the delay is automatic', () => {
+    const [plain, annotated] = exercises('1.e4 {[%clk 0:04:32] [%eval 0.19]} e5 2.Nf3 {攻击中心。} *')
+    const text = (item: Exercise) => moveComments(item.move).join(' ')
+    expect(nextDelay(undefined, true, text(plain))).toBe(800)
+    expect(nextDelay(0, false, '!?')).toBe(1350)
+    for (const correct of [true, false]) {
+      expect(nextDelay(undefined, correct, text(annotated))).toBeNull()
+      expect(nextDelay(0, correct, 'Attack the centre.')).toBeNull()
+      expect(nextDelay(500, correct, text(annotated))).toBe(500)
+      expect(nextDelay(5000, correct, text(annotated))).toBe(5000)
+    }
   })
 })
 

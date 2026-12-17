@@ -127,7 +127,7 @@ export function Outline({ rep, branches, current, color, order, onJump }: Props)
                     aria-current={node === current ? 'step' : undefined}
                     title={arrival(rep, node) ? lineText(routeTo(rep, node)) : 'Starting position'}
                   >
-                    <span className={`dot${node.reviewed ? ' done' : ''}`} aria-label={node.reviewed ? 'reviewed' : 'not reviewed'} />
+                    <span className={`dot${node.reviewed ? ' done' : ''}`} aria-label={node.reviewed ? 'viewed' : 'not viewed'} />
                     <span className="ol-label">{label(rep, node, row.above)}</span>
                     <span className={`ol-side ${mine ? 'mine' : 'theirs'}`}>{mine ? 'You' : 'Opp'}</span>
                     <span className="ol-count" title={`${kept} of ${node.moves.length} moves kept`}>

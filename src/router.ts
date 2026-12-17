@@ -5,29 +5,58 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { Color } from './pgn/types'
 import { sideSlug, validId } from './storage/keys'
 
-export type Page = 'reduce' | 'practice'
+export type Page = 'reduce' | 'practice' | 'games'
 
 export interface Route {
   page: Page
   color: Color | null
   /** Absent on the library and on the original one-file-per-side URLs. */
   id?: string
+  /** Reduce the named Practice slot, including the original no-id slot. */
+  editPractice?: true
+  games?: true
+  search?: true
+  drill?: true
 }
 
 export function parseRoute(hash: string): Route {
-  const [page, side, id, extra] = hash.split('?')[0].replace(/^#\/?/, '').replace(/\/$/, '').split('/')
+  const parts = hash.split('?')[0].replace(/^#\/?/, '').replace(/\/$/, '').split('/')
+  if (parts[0] === 'games') {
+    const drill = parts.at(-1) === 'practice'
+    if (drill) parts.pop()
+    const search = parts.at(-1) === 'search'
+    if (search) parts.pop()
+    const [, side, id, extra] = parts
+    const color = side === 'white' ? 'w' : side === 'black' ? 'b' : null
+    if ((side && !color) || extra != null || (id != null && !validId(id))) return { page: 'games', color: null }
+    return { page: 'games', color, ...(id ? { id } : {}), ...(search ? { search: true as const } : {}), ...(drill ? { drill: true as const } : {}) }
+  }
+  const editPractice = parts[0] === 'reduce' && parts.length >= 3 && parts.at(-1) === 'practice'
+  if (editPractice) parts.pop()
+  const drill = parts[0] === 'practice' && parts.at(-2) === 'games' && parts.at(-1) === 'practice'
+  if (drill) parts.pop()
+  const games = parts[0] === 'practice' && parts.length >= 3 && parts.at(-1) === 'games'
+  if (games) parts.pop()
+  const [page, side, id, extra] = parts
   const color = side === 'white' ? 'w' : side === 'black' ? 'b' : null
-  const badPath = extra != null || (id && !validId(id))
+  const badPath = extra != null || (id != null && !validId(id))
   return {
     page: page === 'reduce' ? 'reduce' : 'practice',
     color: badPath ? null : color,
     ...(color && id && !badPath ? { id } : {}),
+    ...(color && editPractice && !badPath ? { editPractice: true as const } : {}),
+    ...(color && games && !badPath ? { games: true as const } : {}),
+    ...(color && games && drill && !badPath ? { drill: true as const } : {}),
   }
 }
 
 export function routeHref(r: Route): string {
-  if (!r.color) return `#/${r.page}`
-  return `#/${r.page}/${sideSlug(r.color)}${r.id ? `/${r.id}` : ''}`
+  const slot = `#/${r.page}` + (r.color ? `/${sideSlug(r.color)}${r.id ? `/${r.id}` : ''}` : '')
+  if (r.page === 'games') return slot + (r.search ? '/search' : '') + (r.drill ? '/practice' : '')
+  if (!r.color) return slot
+  if (r.page === 'reduce') return r.editPractice ? slot + '/practice' : slot
+  if (!r.games) return slot
+  return slot + (r.drill ? '/games/practice' : '/games')
 }
 
 const listeners = new Set<() => void>()

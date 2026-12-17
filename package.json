@@ -1,8 +1,13 @@
 {
-  "name": "openup",
+  "name": "openmoves",
   "private": true,
   "version": "0.1.0",
   "description": "Reduce an opening repertoire PGN, then practice it with spaced repetition.",
+  "homepage": "https://openmoves.github.io/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/OpenMoves/openmoves.github.io.git"
+  },
   "type": "module",
   "scripts": {
     "predev": "node scripts/copy-engine.mjs",

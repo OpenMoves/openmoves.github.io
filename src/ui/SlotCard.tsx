@@ -5,23 +5,47 @@ import { countMoves } from '../practice/srs'
 import { navigate } from '../router'
 import { renameSlot, SIDES, store, type SlotInfo, type Tool } from '../storage/slots'
 import { ImportPanel } from './ImportPanel'
+import { RepertoireMenu } from './RepertoireMenu'
 import { formatSize, plural, repertoireName, sideName, timeAgo } from './format'
 
-export function RepertoireLibrary({ tool }: { tool: Tool }) {
-  const { infos, refresh } = useSlotInfos(tool)
-  const reduced = useSlotInfos(tool === 'practice' ? 'reduce' : null).infos
+export function RepertoireLibrary({ tool, library }: { tool: Tool; library: ReturnType<typeof useSlotInfos> }) {
+  const { infos, failed, refresh } = library
+  const reduced = useSlotInfos(tool === 'practice' ? 'reduce' : null)
+  if (failed)
+    return (
+      <LibraryError
+        onRetry={() => {
+          void refresh()
+          if (reduced.failed) void reduced.refresh()
+        }}
+      />
+    )
   return (
-    <div className="slots">
-      {SIDES.map((color) => (
-        <SlotCard
-          key={color}
-          tool={tool}
-          color={color}
-          files={infos?.filter((i) => i.slot.color === color)}
-          reduced={reduced?.filter((i) => i.slot.color === color) ?? []}
-          refresh={refresh}
-        />
-      ))}
+    <>
+      {reduced.failed && <LibraryError reduced onRetry={reduced.refresh} />}
+      <div className="slots">
+        {SIDES.map((color) => (
+          <SlotCard
+            key={color}
+            tool={tool}
+            color={color}
+            files={infos?.filter((i) => i.slot.color === color)}
+            reduced={reduced.infos?.filter((i) => i.slot.color === color) ?? []}
+            refresh={refresh}
+          />
+        ))}
+      </div>
+    </>
+  )
+}
+
+function LibraryError({ reduced, onRetry }: { reduced?: boolean; onRetry(): void }) {
+  return (
+    <div className="read-error" role="alert">
+      {reduced ? 'Couldn’t load reduced copies.' : 'Couldn’t read your repertoires.'}
+      <button className="btn" onClick={onRetry}>
+        Retry
+      </button>
     </div>
   )
 }
@@ -56,7 +80,7 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
       e.preventDefault()
       setDragging(false)
       const file = e.dataTransfer.files[0]
-      if (file && !busy) {
+      if (files && file && !busy) {
         if (!replace) setAdding(true)
         void upload(color, { kind: 'file', file }, replace)
       }
@@ -68,7 +92,8 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
       reduced={replace ? [] : reduced}
       busy={busy}
       error={error}
-      browse={tool === 'practice' && !replace}
+      replacing={!!replace}
+      adding={adding}
       upload={(source) => void upload(color, source, replace)}
       cancel={close}
       clearError={clearError}
@@ -78,7 +103,7 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
     <section
       className={`card slot${dragging ? ' dragging' : ''}`}
       aria-label={`${sideName(color)} repertoires`}
-      aria-busy={!!busy}
+      aria-busy={!!busy || !files}
       {...drop}
     >
       <header className="slot-head">
@@ -92,7 +117,11 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
           </button>
         )}
       </header>
-      {files === undefined && <p className="muted slot-loading">Loading…</p>}
+      {files === undefined && (
+        <p className="muted slot-loading" role="status">
+          Loading…
+        </p>
+      )}
       {(files?.length === 0 || adding) && panel}
       {files?.map((info) => (
         <article key={info.slot.id ?? 'legacy'} className="saved-repertoire" aria-label={info.meta.fileName}>
@@ -101,7 +130,7 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
               <div className="replace-head">
                 <strong>Replace {repertoireName(info.meta.fileName)}</strong>
                 {!busy && (
-                  <button className="link" onClick={close}>
+                  <button className="link" autoFocus onClick={close}>
                     Cancel
                   </button>
                 )}
@@ -141,6 +170,10 @@ function SavedFile({
 }) {
   const [name, setName] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const { fileName, size, savedAt } = info.meta
+  const fileDetails = [fileName]
+  if (Number.isFinite(size) && size >= 0) fileDetails.push(formatSize(size))
+  if (Number.isFinite(savedAt)) fileDetails.push(`Added ${timeAgo(savedAt)}`)
   const save = async () => {
     if (!name?.trim()) return
     try {
@@ -160,9 +193,7 @@ function SavedFile({
             ♞
           </span>
           <div>
-            <strong title={`${info.meta.fileName} · ${formatSize(info.meta.size)} · Added ${timeAgo(info.meta.savedAt)}`}>
-              {repertoireName(info.meta.fileName)}
-            </strong>
+            <strong title={fileDetails.join(' · ')}>{repertoireName(fileName)}</strong>
           </div>
         </div>
       ) : (
@@ -210,25 +241,30 @@ function SavedFile({
           >
             {tool === 'practice' ? 'Practice →' : info.review ? 'Continue →' : 'Review →'}
           </button>
-          <button className="link small" disabled={disabled} onClick={() => setName(info.meta.fileName)}>
-            Rename
-          </button>
-          <button className="link small" disabled={disabled} onClick={onReplace}>
-            Replace…
-          </button>
-          <button
-            className="link small danger-text"
+          {tool === 'practice' && (
+            <>
+              <button className="btn small" disabled={disabled}
+                onClick={() => navigate({ page: 'reduce', ...info.slot, editPractice: true })}>
+                Reduce
+              </button>
+              <button className="btn small" disabled={disabled} onClick={() => navigate({ page: 'games', ...info.slot })}>
+                Review deviations
+              </button>
+            </>
+          )}
+          <RepertoireMenu
+            name={repertoireName(info.meta.fileName)}
             disabled={disabled}
-            onClick={async () => {
+            rename={() => setName(info.meta.fileName)}
+            replace={onReplace}
+            remove={async () => {
               try {
                 if (await removeSlot(tool, info.slot)) await refresh()
               } catch (e) {
                 setError((e as Error).message)
               }
             }}
-          >
-            Remove
-          </button>
+          />
         </div>
       )}
     </>
@@ -242,7 +278,7 @@ function ReviewLine({ info }: { info: SlotInfo }) {
   return (
     <>
       <p className="slot-stats">
-        {r.reviewed.toLocaleString()} of {plural(r.branches, 'position')} reviewed · {r.lines.toLocaleString()} of{' '}
+        {r.reviewed.toLocaleString()} of {plural(r.branches, 'position')} viewed · {r.lines.toLocaleString()} of{' '}
         {plural(r.originalLines, 'line')} kept
       </p>
       <div
@@ -272,15 +308,26 @@ function PracticeLine({ info }: { info: SlotInfo }) {
   )
 }
 
-export function PracticeCounts({ counts, unit = 'move' }: { counts: ReturnType<typeof countMoves>; unit?: 'move' | 'line' }) {
+export function PracticeCounts({
+  counts,
+  unit = 'move',
+}: {
+  counts: ReturnType<typeof countMoves>
+  unit?: 'move' | 'line'
+}) {
   const { total, learned, due, fresh } = counts
   if (fresh === total && total > 0) return plural(total, `new ${unit}`)
   return (
     <>
       {plural(total, unit)}
-      {due > 0 && <> · <span className="due-text">{due.toLocaleString()} due</span></>}
+      {due > 0 && (
+        <>
+          {' '}
+          · <span className="due-text">{due.toLocaleString()} due</span>
+        </>
+      )}
       {fresh > 0 && <> · {fresh.toLocaleString()} new</>}
-      {learned > 0 && <> · {learned.toLocaleString()} learned</>}
+      {learned > 0 && <> · {learned.toLocaleString()} up to date</>}
     </>
   )
 }
@@ -292,7 +339,7 @@ export function LearnBar({ counts }: { counts: { total: number; learned: number;
     <div
       className="progress stacked"
       role="img"
-      aria-label={`${counts.learned} of ${counts.total} learned, ${counts.due} due`}
+      aria-label={`${counts.learned} of ${counts.total} up to date, ${counts.due} due`}
     >
       <div style={{ width: `${(counts.learned / t) * 100}%` }} />
       <div className="due" style={{ width: `${(counts.due / t) * 100}%` }} />

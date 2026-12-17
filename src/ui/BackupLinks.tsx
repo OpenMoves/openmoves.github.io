@@ -12,26 +12,32 @@ function prefsStorage(): Storage | null {
   }
 }
 
-/** Footer links to save everything to a file and to load it back (e.g. after the site moves). */
+/** Save everything to a file or restore a previous backup. */
 export function BackupLinks() {
   const input = useRef<HTMLInputElement>(null)
   const [error, setError] = useState<string | null>(null)
+  const kv = store()
 
   const backup = async () => {
     setError(null)
-    const b = await makeBackup(store(), prefsStorage())
-    if (!Object.keys(b.data).length) {
-      await ask({
-        title: 'No repertoires to back up',
-        body: null,
-        choices: [{ id: 'ok', label: 'OK', kind: 'primary' }],
-      })
-      return
+    try {
+      const b = await makeBackup(kv, prefsStorage())
+      if (!Object.keys(b.data).length) {
+        await ask({
+          title: 'No repertoires to back up',
+          body: null,
+          choices: [{ id: 'ok', label: 'OK', kind: 'primary' }],
+        })
+        return
+      }
+      downloadText(`openmoves-backup-${b.exportedAt.slice(0, 10)}.json`, JSON.stringify(b), 'application/json')
+    } catch {
+      setError('Couldn’t create a backup. Try again before leaving.')
     }
-    downloadText(`openup-backup-${b.exportedAt.slice(0, 10)}.json`, JSON.stringify(b), 'application/json')
   }
 
   const restore = async (file: File) => {
+    if (!kv.persistent) return
     setError(null)
     try {
       const b = parseBackup(await file.text())
@@ -58,7 +64,7 @@ export function BackupLinks() {
         danger: true,
       })
       if (!ok) return
-      await restoreBackup(store(), prefsStorage(), b)
+      await restoreBackup(kv, prefsStorage(), b)
       location.reload()
     } catch (e) {
       setError((e as Error).message)
@@ -71,14 +77,24 @@ export function BackupLinks() {
         Create backup
       </button>
       {' · '}
-      <button className="link" onClick={() => input.current?.click()} title="Restore an OpenUp backup file">
+      <button
+        className="link"
+        disabled={!kv.persistent}
+        onClick={() => input.current?.click()}
+        title={kv.persistent ? 'Restore an OpenMoves backup file' : 'Restore requires browser storage.'}
+      >
         Restore backup
       </button>
-      {error && <span className="error"> {error}</span>}
+      {error && (
+        <span className="error" role="alert">
+          {error}
+        </span>
+      )}
       <input
         ref={input}
         type="file"
         accept=".json,application/json"
+        disabled={!kv.persistent}
         hidden
         onChange={(e) => {
           const file = e.target.files?.[0]

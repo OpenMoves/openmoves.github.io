@@ -39,10 +39,27 @@ export function positionBefore(line: PracticeLine, i: number): PNode {
   return i === 0 ? line.start : line.moves[i - 1].pos
 }
 
+export function practiceLine(
+  start: PNode,
+  moves: RNode[],
+  color: Color,
+  chapter: number,
+  joins: PNode | null,
+): PracticeLine {
+  const mine: number[] = []
+  const cards: string[] = []
+  moves.forEach((m, i) => {
+    if (m.color !== color) return
+    mine.push(i)
+    cards.push(cardKey(i === 0 ? start : moves[i - 1].pos, m))
+  })
+  return { index: 0, start, moves, mine, cards, joins, chapter }
+}
+
 export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
   const chapterSet = opts.chapters ? new Set(opts.chapters) : null
   const allowed = (m: RNode) =>
-    !!m.from && // a null move can't be played on the board
+    m.enabled && !!m.from && // a null move can't be played on the board
     (opts.maxMove == null || m.moveNo <= opts.maxMove) &&
     (!chapterSet || moveChapters(m).some((c) => chapterSet.has(c)))
 
@@ -54,28 +71,15 @@ export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
     let end = path.length
     if (!joins) while (end > 0 && path[end - 1].color !== opts.color) end--
     const moves = path.slice(0, end)
-    const mine: number[] = []
-    const cards: string[] = []
-    moves.forEach((m, i) => {
-      if (m.color !== opts.color) return
-      mine.push(i)
-      cards.push(cardKey(i === 0 ? start : moves[i - 1].pos, m))
-    })
-    if (!mine.length) return
+    if (!moves.length) return
     const id = `${start.id}:${moves.map((m) => m.id).join(',')}`
     if (ids.has(id)) return
     ids.add(id)
     const last = moves[moves.length - 1]
     const chapters = moveChapters(last)
-    found.push({
-      index: 0,
-      start,
-      moves,
-      mine,
-      cards,
-      joins,
-      chapter: (chapterSet ? chapters.find((c) => chapterSet.has(c)) : chapters[0]) ?? 0,
-    })
+    const chapter = (chapterSet ? chapters.find((c) => chapterSet.has(c)) : chapters[0]) ?? 0
+    const line = practiceLine(start, moves, opts.color, chapter, joins)
+    if (line.mine.length) found.push(line)
   }
 
   for (const root of rep.roots) {

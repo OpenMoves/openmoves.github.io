@@ -11,6 +11,7 @@ import { START_FEN, type Game, type MoveNode, type ParseResult, type ParseWarnin
 
 type Token =
   | { k: 'tag'; name: string; value: string; line: number }
+  | { k: 'warning'; message: string; line: number }
   | { k: 'comment'; text: string; line: number }
   | { k: 'open'; line: number }
   | { k: 'close'; line: number }
@@ -31,8 +32,10 @@ function countNewlines(s: string): number {
   return n
 }
 
-export function tokenize(text: string, warn: (message: string, line: number) => void): Token[] {
+export function tokenize(text: string, onWarning?: (message: string, line: number) => void): Token[] {
   const out: Token[] = []
+  // Keep warnings in token order when the caller needs to identify the affected game.
+  const warn = onWarning ?? ((message, line) => out.push({ k: 'warning', message, line }))
   const n = text.length
   let i = 0
   let line = 1
@@ -175,9 +178,14 @@ export function parsePgn(text: string): ParseResult {
 /**
  * Parses in slices, handing control back to the browser between them so the page stays
  * responsive on very large files. `onProgress` receives a fraction between 0 and 1.
+ * For played games, `mainlineOnly` omits side analysis and comments.
  */
-export async function parsePgnAsync(text: string, onProgress?: (fraction: number) => void): Promise<ParseResult> {
-  const steps = parseSteps(text)
+export async function parsePgnAsync(
+  text: string,
+  onProgress?: (fraction: number) => void,
+  options: { mainlineOnly?: boolean } = {},
+): Promise<ParseResult> {
+  const steps = parseSteps(text, options.mainlineOnly)
   let sliceStart = performance.now()
   for (;;) {
     const r = steps.next()
@@ -191,7 +199,7 @@ export async function parsePgnAsync(text: string, onProgress?: (fraction: number
 }
 
 /** The parser as a generator: yields its progress (0–1) every few hundred tokens. */
-function* parseSteps(text: string): Generator<number, ParseResult> {
+function* parseSteps(text: string, mainlineOnly = false): Generator<number, ParseResult> {
   const warnings: ParseWarning[] = []
   const games: Game[] = []
   const chess = new Chess()
@@ -207,8 +215,8 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
   let level: Level = { cur: newNode('', '', '', START_FEN), last: null, skip: false, pending: [], afterVariation: false }
   let stack: Level[] = []
 
-  const warn = (message: string, line?: number) => {
-    warnings.push({ message, line, game: open ? fileGameNo : undefined })
+  const warn = (message: string, line: number, skipped?: ParseWarning['skipped']) => {
+    warnings.push({ message, line, game: open ? fileGameNo : undefined, skipped })
   }
 
   const header = (name: string): string | undefined => {
@@ -217,7 +225,10 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
   }
 
   // Old Mac files end lines with a bare \r; ";" comments and line numbers need \n.
-  const tokens = tokenize(text.replace(/\r\n?/g, '\n'), (message, line) => warnings.push({ message, line }))
+  const tokens = tokenize(
+    text.replace(/\r\n?/g, '\n'),
+    mainlineOnly ? undefined : (message, line) => warnings.push({ message, line }),
+  )
 
   function play(fen: string, san: string): { san: string; from: string; to: string; fen: string } | null {
     try {
@@ -265,13 +276,13 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
     const variant = header('Variant')
     const fenTag = header('FEN')
     if (variant && !/^(standard|chess|normal|from ?position)$/i.test(variant.trim())) {
-      warn(`Skipped game with unsupported variant "${variant}"`, line)
+      warn(`Skipped game with unsupported variant "${variant}"`, line, 'game')
       skipGame = true
     } else if (fenTag) {
       const fen = normalizeFen(fenTag)
       if (validateFen(fen).ok) startFen = fen
       else {
-        warn(`Skipped game with invalid FEN "${fenTag}"`, line)
+        warn(`Skipped game with invalid FEN "${fenTag}"`, line, 'game')
         skipGame = true
       }
     }
@@ -303,9 +314,10 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
         level.pending = []
       }
       const hasContent = headers.length > 0 || root.children.length > 0 || root.commentsAfter.length > 0
-      if (hasContent) {
+      if (hasContent || mainlineOnly) {
         games.push({
           index: games.length,
+          ...(mainlineOnly && { fileGameNo }),
           headers,
           startFen: root.fen,
           root,
@@ -333,8 +345,8 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
     if (san === 'Z0' || san === '0000' || san === '@@@@') san = '--'
     const r = play(lv.cur.fen, san)
     if (!r) {
-      const what = LOOKS_LIKE_MOVE.test(san) ? 'Illegal move' : 'Unreadable text'
-      warn(`${what} "${raw}" after ${describe(lv.cur)}. Skipped the rest of this line.`, line)
+      const what = LOOKS_LIKE_MOVE.test(san) ? 'Illegal move' : 'Couldn’t read'
+      warn(`${what} "${raw}" after ${describe(lv.cur)}. Skipped the rest of this line.`, line, 'line')
       lv.skip = true
       return
     }
@@ -357,8 +369,8 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
 
   function onWord(raw: string, line: number): void {
     if (RESULTS.has(raw)) {
-      if (!open) return
       if (stack.length) return // a result inside a variation means nothing
+      if (!open && mainlineOnly) beginGame() // a result alone still occupies a game in the file
       finishGame(raw === '½-½' ? '1/2-1/2' : raw, line)
       return
     }
@@ -399,8 +411,14 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
     lastLine = t.line
     if (ti % 256 === 255) yield ti / tokens.length
     switch (t.k) {
+      case 'warning':
+        if (!open) beginGame()
+        warn(t.message, t.line)
+        break
       case 'tag':
-        if (open && root) finishGame(null, t.line) // a tag after movetext starts the next game
+        // A new Event can follow a header-only game with no movetext or result.
+        if (open && (root || (mainlineOnly && t.name.toLowerCase() === 'event' && header('Event') != null)))
+          finishGame(null, t.line)
         if (!open) beginGame()
         headers.push([t.name, t.value])
         break
@@ -408,7 +426,7 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
         onWord(t.text, t.line)
         break
       case 'comment':
-        if (ensureRoot(t.line)) onComment(t.text)
+        if (!mainlineOnly && ensureRoot(t.line)) onComment(t.text)
         break
       case 'nag':
         if (ensureRoot(t.line) && !level.skip && level.last) addNag(level.last, t.n)
@@ -416,7 +434,9 @@ function* parseSteps(text: string): Generator<number, ParseResult> {
       case 'open':
         if (ensureRoot(t.line)) {
           stack.push(level)
-          if (level.skip) {
+          // Skip analysis before merging duplicate moves. In "1.e4 (1.e4 c5) e5"
+          // the first child of the merged e4 would otherwise be c5, not e5.
+          if (mainlineOnly || level.skip) {
             level = { cur: level.cur, last: null, skip: true, pending: [], afterVariation: false }
           } else {
             const from = level.last ? (parentOf.get(level.last) ?? root!) : level.cur

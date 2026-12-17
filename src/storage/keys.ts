@@ -2,7 +2,7 @@ import type { Color } from '../pgn/types'
 
 export type Tool = 'reduce' | 'practice'
 export const PRACTICE_DEFAULTS_KEY = 'practice/defaults'
-export type Part = 'meta' | 'text' | 'state' | 'settings' | 'progress' | 'summary'
+export type Part = 'meta' | 'text' | 'original' | 'state' | 'settings' | 'progress' | 'summary'
 
 /** Files saved before the library was introduced have no id. Keep their keys and URLs intact. */
 export interface Slot {
@@ -24,7 +24,7 @@ export function slotKey(tool: Tool, slot: Slot | Color, part: Part): string {
 }
 
 export function parseSlotKey(key: string): { tool: Tool; slot: Slot; part: Part } | null {
-  const match = /^(reduce|practice)\/(white|black)\/(?:([^/]+)\/)?(meta|text|state|settings|progress|summary)$/.exec(
+  const match = /^(reduce|practice)\/(white|black)\/(?:([^/]+)\/)?(meta|text|original|state|settings|progress|summary)$/.exec(
     key,
   )
   if (!match) return null

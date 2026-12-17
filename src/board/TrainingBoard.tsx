@@ -54,6 +54,8 @@ interface Props {
   coordinates?: boolean
   showLegalMoves?: boolean
   highlightLastMove?: boolean
+  /** Analysis can follow both sides without flipping the board. */
+  playBoth?: boolean
   enabled: boolean
   onPlay(move: Move): void
 }
@@ -69,12 +71,14 @@ export function TrainingBoard({
   showLegalMoves = true,
   highlightLastMove = true,
   enabled,
+  playBoth = false,
   onPlay,
 }: Props) {
   const el = useRef<HTMLDivElement>(null)
   const api = useRef<Api | null>(null)
   const [promotions, setPromotions] = useState<Move[] | null>(null)
   const legal = useMemo(() => boardMoves(fen), [fen])
+  const movable = playBoth ? legal.turnColor : team(color)
   const play = useEffectEvent((from: Key, to: Key) => {
     const options = legal.moves.get(from + to)
     if (!enabled || !options) return
@@ -104,6 +108,9 @@ export function TrainingBoard({
     api.current = board
     return () => {
       api.current = null
+      // A queued Chessground frame can outlive this element. Don't draw a
+      // hint against zero-sized bounds after switching positions.
+      if (board.state.drawable.autoShapes.length) board.setAutoShapes([])
       board.destroy()
     }
   }, [])
@@ -127,10 +134,10 @@ export function TrainingBoard({
       turnColor: legal.turnColor,
       check: legal.check,
       lastMove: last ? [last.from as Key, last.to as Key] : undefined,
-      movable: { color: enabled ? team(color) : undefined, dests: enabled ? legal.dests : new Map() },
+      movable: { color: enabled ? movable : undefined, dests: enabled ? legal.dests : new Map() },
     })
     if (!enabled) setPromotions(null)
-  }, [fen, legal, color, enabled, last?.from, last?.to])
+  }, [fen, legal, movable, enabled, last?.from, last?.to])
 
   useLayoutEffect(() => {
     const custom: SquareClasses = new Map()
@@ -146,7 +153,7 @@ export function TrainingBoard({
       turnColor: legal.turnColor,
       check: legal.check,
       lastMove: last ? [last.from as Key, last.to as Key] : undefined,
-      movable: { color: team(color), dests: legal.dests },
+      movable: { color: movable, dests: legal.dests },
     })
   }
 
@@ -176,7 +183,7 @@ export function TrainingBoard({
               }}
             >
               <svg viewBox="0 0 40 40" aria-hidden="true">
-                <use href={`#op-${color}${p}`} />
+                <use href={`#op-${legal.turnColor[0]}${p}`} />
               </svg>
             </button>
           ))}

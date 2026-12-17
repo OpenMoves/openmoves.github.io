@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { chapterTitles, detectOrientation } from '../src/pgn/headers'
-import { parsePgn } from '../src/pgn/parse'
+import { parsePgn, parsePgnAsync } from '../src/pgn/parse'
 import type { MoveNode } from '../src/pgn/types'
 import { writeGame } from '../src/pgn/write'
 import { SAMPLE_PGN } from '../src/sample'
@@ -200,6 +200,40 @@ describe('parsePgn', () => {
     const { games, warnings } = parsePgn(SAMPLE_PGN)
     expect(warnings).toEqual([])
     expect(games.length).toBeGreaterThan(0)
+  })
+})
+
+describe('played game source numbers', () => {
+  const read = (text: string) => parsePgnAsync(text, undefined, { mainlineOnly: true })
+
+  it('matches warnings to their original game, including skipped games and broken first moves', async () => {
+    const { games, warnings } = await read(`1.e4 e5 *
+[Variant "Atomic"]
+1.e4 *
+1.Qz9 *
+[White "A"]
+1.d4 d5 2.Qz9
+[White "B"]
+1.c4 e5 * {After the game}`)
+    expect(games.map((g) => [g.index, g.fileGameNo, mainline(g.root)])).toEqual([
+      [0, 1, ['e4', 'e5']],
+      [1, 3, []],
+      [2, 4, ['d4', 'd5']],
+      [3, 5, ['c4', 'e5']],
+    ])
+    expect(warnings.map((w) => [w.game, w.skipped])).toEqual([[2, 'game'], [3, 'line'], [4, 'line']])
+  })
+
+  it('associates malformed tags and unclosed comments with the game where they occurred', async () => {
+    const { games, warnings } = await read('1.d4 * [White bad] [Black "B"] 1.e4 * 1.c4 *\n1.Nf3 {oops')
+    expect(games.map((g) => g.fileGameNo)).toEqual([1, 2, 3, 4])
+    expect(warnings.map((w) => [w.game, w.line])).toEqual([[2, 1], [4, 2]])
+  })
+
+  it('keeps empty games separate from the following player tags', async () => {
+    const { games } = await read('*\n[Event "Empty"]\n[White "A"]\n\n[Event "Played"]\n[White "B"]\n1.d4 *')
+    expect(games.map((g) => [g.fileGameNo, mainline(g.root)])).toEqual([[1, []], [2, []], [3, ['d4']]])
+    expect(games[2].headers).toEqual([['Event', 'Played'], ['White', 'B']])
   })
 })
 

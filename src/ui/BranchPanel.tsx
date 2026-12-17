@@ -195,22 +195,11 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
         </p>
       )}
 
-      {kept === 0 && (
-        <p className="warn">
-          {came ? `This line ends after ${moveText(came)}.` : 'No moves kept from this position.'}
-        </p>
-      )}
+      {kept === 0 && came && <p className="warn">This line ends after {moveText(came)}.</p>}
 
       <div className="bulk">
         <button className="btn small" onClick={() => onAll(true)} disabled={kept === node.moves.length} title="Keep all (A)">
           Keep all
-        </button>
-        <button
-          className="btn small"
-          onClick={() => onOnly(node.moves[0])}
-          disabled={kept === 1 && node.moves[0].enabled}
-        >
-          Main line only
         </button>
         <button className="btn small ghost" onClick={() => onAll(false)} disabled={kept === 0}>
           Remove all

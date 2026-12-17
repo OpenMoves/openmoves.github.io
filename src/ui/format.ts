@@ -15,20 +15,22 @@ export function repertoireName(fileName: string): string {
   return name + stem.slice(base.length).replace('-reduced', ' (reduced)')
 }
 
+type NotationMove = Pick<RNode, 'moveNo' | 'san' | 'color'>
+
 /** "6.Be3", "6…e5", or just "e5" when the number is not needed. */
-export function moveText(n: RNode, withNumber = true): string {
-  if (!n.parent) return 'Start'
+export function moveText(n: NotationMove, withNumber = true): string {
+  if (!n.san) return 'Start'
   if (n.color === 'w') return `${n.moveNo}.${n.san}`
   return withNumber ? `${n.moveNo}…${n.san}` : n.san
 }
 
 /** "1.e4 c5 2.Nf3" — numbers on White's moves and on the first move. */
-export function lineText(moves: RNode[]): string {
+export function lineText(moves: NotationMove[]): string {
   return moves.map((m, i) => moveText(m, i === 0)).join(' ')
 }
 
 /** Shortens long lines to "1.e4 c5 … 5.Nc3 a6 6.Be3". */
-export function shortLineText(moves: RNode[], max = 7): string {
+export function shortLineText(moves: NotationMove[], max = 7): string {
   if (moves.length <= max) return lineText(moves)
   return `${lineText(moves.slice(0, 2))} … ${lineText(moves.slice(-(max - 3)))}`
 }

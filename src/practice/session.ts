@@ -1,0 +1,142 @@
+// A session owns a fixed set of targets. Due dates, alternatives, and warm-ups
+// still belong to the full repertoire. Nothing here is persisted.
+import { pathTo, type RNode } from '../repertoire'
+import type { PracticeSettings } from '../storage/slots'
+import { plural } from '../ui/format'
+import type { Exercise } from './deck'
+import { practiceLine } from './lines'
+import { pairedReview, type ReviewPick } from './pairedReview'
+import type { StartOverride } from './playback'
+import { pickNext, type Attempt, type Progress } from './srs'
+
+export interface Session {
+  mode: 'review' | 'learn' | 'extra' | 'target'
+  items: Exercise[]
+  startOverride?: StartOverride
+  /** A single unscored position from a game. Any prepared answer counts. */
+  replies?: Exercise[]
+}
+
+/** Use the actual source path of each reply, even outside the current depth
+ * or chapter selection. The player's game never becomes part of the deck. */
+export function positionSession(prepared: RNode[]): Session {
+  const replies = prepared.map((move): Exercise => {
+    const moves = pathTo(move)
+    const chapter = move.chapters[0]
+    const line = practiceLine(moves[0].parent!.pos, moves, move.color, chapter, null)
+    return {
+      move,
+      line,
+      chapter,
+      ply: moves.length - 1,
+      position: move.parent!.pos,
+      key: line.cards.at(-1)!,
+      branch: -1,
+      prerequisite: null,
+      opponentForks: new Map(),
+    }
+  })
+  return { mode: 'target', items: [replies[0]], startOverride: 'skip', replies }
+}
+
+const REVIEW_SIZE = 10
+const LEARN_SIZE = 5
+
+/** Offer due and new material separately. Use the scheduler's priority for a
+ * backlog and the deck's prerequisite-first order for new moves. */
+export function sessionChoices(deck: Exercise[], progress: Progress, now: number) {
+  const due: Exercise[] = []
+  const fresh: Exercise[] = []
+  for (const item of deck) {
+    const card = progress[item.key]
+    if (!card) {
+      if (fresh.length < LEARN_SIZE) fresh.push(item)
+    } else if (card.due <= now) due.push(item)
+  }
+
+  const choices: { session: Session; label: string }[] = []
+  if (due.length) {
+    // Stage zero contains moves just shown or missed.
+    due.sort((a, b) => {
+      const x = progress[a.key]
+      const y = progress[b.key]
+      return Number(y.stage === 0) - Number(x.stage === 0) || x.due - y.due
+    })
+    const items = due.slice(0, REVIEW_SIZE)
+    choices.push({
+      session: { mode: 'review', items },
+      label: 'Review ' + (items.length < due.length ? items.length + ' of ' : '') + plural(due.length, 'move'),
+    })
+  }
+  if (fresh.length) {
+    choices.push({ session: { mode: 'learn', items: fresh }, label: 'Learn ' + plural(fresh.length, 'new move') })
+  }
+  if (!choices.length && deck.length) {
+    const items = [...deck]
+      .sort((a, b) => {
+        const x = progress[a.key]
+        const y = progress[b.key]
+        return x.stage - y.stage || x.last - y.last
+      })
+      .slice(0, REVIEW_SIZE)
+    choices.push({ session: { mode: 'extra', items }, label: 'Extra practice · ' + plural(items.length, 'move') })
+  }
+  return choices
+}
+
+/** Count targets separately from repeat attempts and warm-ups. */
+export function sessionProgress(session: Session, history: Attempt[]) {
+  const remaining = new Set(session.items.map((item) => item.key))
+  const retries = new Set<string>()
+  const stats = { right: 0, learned: 0, wrong: 0 }
+  for (const { item, outcome } of history) {
+    stats[outcome]++
+    if (remaining.delete(item.key)) {
+      if (session.mode === 'learn' && outcome !== 'right') retries.add(item.key)
+    } else retries.delete(item.key)
+  }
+  return { remaining, retries, stats, completed: session.items.length - remaining.size }
+}
+
+/** One pass for reviews and targeted practice. In learning, a demonstration or
+ * miss gets at most one spaced recall. Further misses remain due for later. */
+export function nextInSession(
+  session: Session,
+  deck: Exercise[],
+  progress: Progress,
+  history: Attempt[],
+  previous: ReviewPick | null,
+  settings: PracticeSettings,
+  now: number,
+): ReviewPick {
+  if (session.replies) return { item: history.length ? null : session.items[0] }
+  const { remaining, retries } = sessionProgress(session, history)
+  const eligible = (item: Exercise) => remaining.has(item.key) || retries.has(item.key)
+  const available = deck.filter(eligible)
+  const next = pickNext(available, progress, now, history, session.mode === 'extra', settings)
+  // A targeted question may be early or have unseen prerequisites. A filter
+  // change can also leave an eligible card without its original route.
+  const target = next ?? available[0]
+  if (!target) return { item: null }
+  if (settings.comparePositions === false) return { item: target }
+
+  // A comparison can explain a mistake without silently scheduling a second
+  // question outside the batch. Preserve normal pairs within the batch.
+  const pick = pairedReview(
+    deck,
+    progress,
+    target,
+    previous,
+    Math.random() < 0.5,
+    settings.compareSquares,
+    history,
+    settings,
+  )
+  if (pick.item && !eligible(pick.item)) {
+    return pick.pending?.second === target ? { item: target, compareWith: pick.item } : { item: target }
+  }
+  if (pick.pending && !eligible(pick.pending.second)) {
+    return { item: target, compareWith: pick.pending.second }
+  }
+  return pick
+}

@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { guessSide, hashText } from '../src/doc'
 import { parsePgn } from '../src/pgn/parse'
 import { describeBackup, makeBackup, parseBackup, restoreBackup } from '../src/storage/backup'
 import { newSlot, parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey } from '../src/storage/keys'
-import { memoryKV } from '../src/storage/kv'
+import * as kvStorage from '../src/storage/kv'
 import {
   clearSlot,
   DEFAULT_PRACTICE,
+  initStorage,
   LEGACY_STATE_KEY,
   LEGACY_TEXT_KEY,
   listSlots,
@@ -25,10 +26,12 @@ import {
   saveProgress,
   saveReduceState,
   saveSettings,
+  store,
   type PracticeSettings,
   type ReduceState,
 } from '../src/storage/slots'
 
+const { memoryKV } = kvStorage
 const PGN = '1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *'
 
 function fakeLocalStorage(items: Record<string, string>) {
@@ -56,6 +59,34 @@ function state(hash: string, extra: Partial<ReduceState> = {}): ReduceState {
     ...extra,
   }
 }
+
+it('retries a rejected startup and shares one pending database open until it resolves', async () => {
+  const durable = memoryKV(true)
+  let finishOpen!: (kv: kvStorage.KV) => void
+  const delayed = new Promise<kvStorage.KV>((resolve) => {
+    finishOpen = resolve
+  })
+  const open = vi
+    .spyOn(kvStorage, 'openIndexedDb')
+    .mockRejectedValueOnce(new Error('Unavailable'))
+    .mockReturnValueOnce(delayed)
+  const memory = vi.spyOn(kvStorage, 'memoryKV').mockImplementationOnce(() => {
+    throw new Error('Unexpected startup failure')
+  })
+  try {
+    await expect(initStorage()).rejects.toThrow('Unexpected startup failure')
+    const retry = initStorage()
+    expect(initStorage()).toBe(retry)
+    expect(store).toThrow('Storage is not ready yet')
+    finishOpen(durable)
+    expect(await retry).toBe(durable)
+    expect(store()).toBe(durable)
+    expect(open).toHaveBeenCalledTimes(2)
+  } finally {
+    open.mockRestore()
+    memory.mockRestore()
+  }
+})
 
 describe('slots', () => {
   it('lists original and new repertoires without mixing their moves, summaries or settings', async () => {
@@ -179,6 +210,35 @@ describe('slots', () => {
     expect(await readSettings(kv, b)).toEqual({ maxMove: null, chapters: null, showNew: true })
   })
 
+  it('accepts both generations of practice counts and skips damaged caches without rewriting them', async () => {
+    const kv = memoryKV()
+    await saveFile(kv, 'practice', 'w', 'a.pgn', PGN)
+    const key = slotKey('practice', 'w', 'summary')
+    for (const summary of [{ savedAt: 1, lines: [[42, 0], [0, 1]] }, { savedAt: 1, moves: [null, 42] }]) {
+      await kv.put({ [key]: summary })
+      expect((await listSlots(kv, 'practice'))[0].practice).toEqual(summary)
+    }
+    for (const summary of [{}, { moves: null }, { lines: [null] }, 'oops']) {
+      await kv.put({ [key]: summary })
+      expect((await listSlots(kv, 'practice'))[0].practice).toBeNull()
+      expect(await kv.get(key)).toEqual(summary)
+    }
+  })
+
+  it('keeps an unnamed repertoire and its Reduce link accessible without repairing the stored metadata', async () => {
+    const kv = memoryKV()
+    const slot = newSlot('w')
+    const meta = { hash: hashText(PGN), reducedFrom: '0000000000000001' }
+    const key = slotKey('practice', slot, 'meta')
+    await kv.put({ [key]: meta, [slotKey('practice', slot, 'text')]: PGN })
+    await saveFile(kv, 'practice', 'b', 'normal.pgn', '1.d4 *')
+    const rows = await listSlots(kv, 'practice')
+    expect(rows.map((row) => row.meta.fileName)).toEqual(['normal.pgn', 'Untitled repertoire'])
+    expect(rows[1]).toMatchObject({ slot, meta })
+    expect(await kv.get(key)).toEqual(meta)
+    expect(await readText(kv, 'practice', slot)).toBe(PGN)
+  })
+
   it('only reports a review summary that belongs to the stored file', async () => {
     const kv = memoryKV()
     await saveFile(kv, 'reduce', 'w', 'a.pgn', PGN)
@@ -186,6 +246,10 @@ describe('slots', () => {
     expect((await readSlotInfo(kv, 'reduce', 'w'))?.review).toBeNull()
     await saveReduceState(kv, 'w', state(hashText(PGN)))
     expect((await readSlotInfo(kv, 'reduce', 'w'))?.review?.reviewed).toBe(2)
+    const damaged = { ...state(hashText(PGN)), summary: {} }
+    await kv.put({ [slotKey('reduce', 'w', 'state')]: damaged })
+    expect((await readSlotInfo(kv, 'reduce', 'w'))?.review).toBeNull()
+    expect(await readReduceState(kv, 'w')).toEqual(damaged)
   })
 })
 
@@ -270,7 +334,7 @@ describe('practice defaults', () => {
     const backup = parseBackup(JSON.stringify(await makeBackup(from, null)))
     expect(describeBackup(backup)).toEqual(['Practice, White: Daily'])
 
-    const to = memoryKV()
+    const to = memoryKV(true)
     await restoreBackup(to, null, backup)
     expect(await readSettings(to, slot)).toEqual(local)
     expect(await readPracticeDefaults(to)).toEqual(custom)
@@ -285,7 +349,7 @@ describe('practice defaults', () => {
     const legacy = { maxMove: 8, chapters: [0], showNew: false }
     await saveSettings(from, slot, legacy)
     const backup = parseBackup(JSON.stringify({ ...(await makeBackup(from, null)), version }))
-    const to = memoryKV()
+    const to = memoryKV(true)
     await savePracticeDefaults(to, custom)
     await restoreBackup(to, null, backup)
     expect(await readSettings(to, slot)).toEqual(legacy)
@@ -303,9 +367,11 @@ describe('moving data from older versions', () => {
     })
 
   it('moves the saved review into the slot of its side, then removes the old copy', async () => {
-    const kv = memoryKV()
+    const kv = memoryKV(true)
+    const put = vi.spyOn(kv, 'put')
     const ls = legacy('w')
     expect(await migrateLegacy(kv, ls)).toBe('w')
+    expect(put).toHaveBeenCalledWith(expect.any(Object), { durability: 'strict' })
     expect(await readText(kv, 'reduce', 'w')).toBe(PGN)
     expect((await readMeta(kv, 'reduce', 'w'))?.fileName).toBe('slav.pgn')
     const s = await readReduceState(kv, 'w')
@@ -316,14 +382,48 @@ describe('moving data from older versions', () => {
   })
 
   it('uses the Black slot for a Black review', async () => {
-    const kv = memoryKV()
+    const kv = memoryKV(true)
     expect(await migrateLegacy(kv, legacy('b'))).toBe('b')
     expect(await readMeta(kv, 'reduce', 'w')).toBeNull()
     expect((await readMeta(kv, 'reduce', 'b'))?.fileName).toBe('slav.pgn')
   })
 
+  it('retains old node IDs when the save predates the review order and position format', async () => {
+    const kv = memoryKV(true)
+    const review = state(hashText(PGN), { format: undefined, order: undefined })
+    const ls = fakeLocalStorage({
+      [LEGACY_TEXT_KEY]: PGN,
+      [LEGACY_STATE_KEY]: JSON.stringify({ ...review, fileName: 'Old.pgn', color: 'w' }),
+    })
+    expect(await migrateLegacy(kv, ls)).toBe('w')
+    expect(await readReduceState(kv, 'w')).toEqual(review)
+    expect(ls.map.size).toBe(0)
+  })
+
+  it('never accepts a display fallback as verified metadata during migration', async () => {
+    const kv = memoryKV(true)
+    const ls = legacy('w')
+    const meta = { hash: hashText(PGN), size: PGN.length, savedAt: 1000 }
+    const key = slotKey('reduce', 'w', 'meta')
+    await kv.put({ [key]: meta })
+    expect(await migrateLegacy(kv, ls)).toBeNull()
+    expect(ls.map.size).toBe(2)
+    expect(await kv.get(key)).toEqual(meta)
+  })
+
+  it('keeps both copies if an existing review has the right file hash but missing edits', async () => {
+    const kv = memoryKV(true)
+    await saveFile(kv, 'reduce', 'w', 'Saved.pgn', PGN)
+    const incomplete = { ...state(hashText(PGN)), savedAt: 2000, disabled: undefined }
+    await kv.put({ [slotKey('reduce', 'w', 'state')]: incomplete })
+    const ls = legacy('w')
+    expect(await migrateLegacy(kv, ls)).toBeNull()
+    expect(ls.map.size).toBe(2)
+    expect(await readReduceState(kv, 'w')).toEqual(incomplete)
+  })
+
   it('leaves the old data alone when it does not belong together or the slot holds another file', async () => {
-    const kv = memoryKV()
+    const kv = memoryKV(true)
     const mismatched = fakeLocalStorage({
       [LEGACY_TEXT_KEY]: PGN,
       [LEGACY_STATE_KEY]: JSON.stringify({ ...state('other'), fileName: 'x.pgn', color: 'w' }),
@@ -343,18 +443,71 @@ describe('moving data from older versions', () => {
   })
 
   it('finishes an earlier move that stopped before removing the old copy', async () => {
-    const kv = memoryKV()
+    const kv = memoryKV(true)
     await saveFile(kv, 'reduce', 'w', 'slav.pgn', PGN)
-    await saveReduceState(kv, 'w', state(hashText(PGN), { reviewed: [0, 1, 2] }))
+    await saveReduceState(kv, 'w', state(hashText(PGN), { reviewed: [0, 1, 2], savedAt: 2000 }))
     const ls = legacy('w')
     expect(await migrateLegacy(kv, ls)).toBe('w')
     expect((await readReduceState(kv, 'w'))?.reviewed).toEqual([0, 1, 2]) // the newer review is kept
     expect(ls.map.size).toBe(0)
   })
 
+  it('leaves legacy originals available for the next durable startup after a temporary session', async () => {
+    const ls = legacy('w')
+    const original = new Map(ls.map)
+    expect(await migrateLegacy(memoryKV(false), ls)).toBeNull()
+    expect(ls.map).toEqual(original)
+    const durable = memoryKV(true)
+    expect(await migrateLegacy(durable, ls)).toBe('w')
+    expect(await readReduceState(durable, 'w')).toEqual(state(hashText(PGN)))
+    expect(ls.map.size).toBe(0)
+  })
+
+  it.each(['meta', 'text', 'state'] as const)('preserves the originals if %s fails verification', async (part) => {
+    const ls = legacy('b')
+    const original = new Map(ls.map)
+    const kv = memoryKV(true)
+    const put = kv.put
+    kv.put = async (entries) => {
+      // Model an incomplete write. The damaged review still has a matching PGN hash.
+      await put({
+        ...entries,
+        [slotKey('reduce', 'b', part)]: part === 'state' ? state(hashText(PGN), { disabled: [] }) : undefined,
+      })
+    }
+    expect(await migrateLegacy(kv, ls)).toBeNull()
+    expect(ls.map).toEqual(original)
+    expect(await migrateLegacy(kv, ls)).toBeNull()
+    expect(ls.map).toEqual(original)
+  })
+
+  it('does not delete a different original saved while the migration ran', async () => {
+    const ls = legacy('w')
+    const newer = legacy('b', '1.d4 Nf6 *')
+    const kv = memoryKV(true)
+    const put = kv.put
+    kv.put = async (entries) => {
+      await put(entries)
+      for (const [key, value] of newer.map) ls.map.set(key, value)
+    }
+    expect(await migrateLegacy(kv, ls)).toBeNull()
+    expect(ls.map).toEqual(newer.map)
+  })
+
+  it('keeps the originals if the durable write fails', async () => {
+    const ls = legacy('w')
+    const original = new Map(ls.map)
+    const kv = memoryKV(true)
+    kv.put = async () => {
+      throw new Error('Quota exceeded')
+    }
+    await expect(migrateLegacy(kv, ls)).rejects.toThrow('Quota exceeded')
+    expect(ls.map).toEqual(original)
+  })
+
   it('does nothing when there is nothing to move', async () => {
-    expect(await migrateLegacy(memoryKV(), fakeLocalStorage({}))).toBeNull()
-    expect(await migrateLegacy(memoryKV(), null)).toBeNull()
+    expect(await migrateLegacy(memoryKV(true), fakeLocalStorage({}))).toBeNull()
+    expect(await migrateLegacy(memoryKV(true), null)).toBeNull()
   })
 })
 
@@ -381,6 +534,30 @@ describe('backup', () => {
     }
   }
 
+  it('restores and re-exports a pre-rename backup with the original IDs and preferences', async () => {
+    const original = {
+      app: 'OpenUp',
+      kind: 'backup',
+      version: 2,
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      data: {
+        'practice/white/0123456789abcdef/meta': { fileName: 'White.pgn', hash: hashText(PGN), size: PGN.length, savedAt: 1 },
+        'practice/white/0123456789abcdef/text': PGN,
+        'practice/white/0123456789abcdef/settings': { maxMove: 6, showNew: false },
+        'practice/white/0123456789abcdef/progress': { k: { stage: 3, due: 9, right: 3, wrong: 1, last: 2 } },
+      },
+      prefs: { 'openup.prefs.v1': '{"order":"line"}', 'openup.engine.v1': '{"enabled":false}' },
+    }
+    const kv = memoryKV(true)
+    const p = prefs()
+    await restoreBackup(kv, p, parseBackup(JSON.stringify(original)))
+    const slot = { color: 'w', id: '0123456789abcdef' } as const
+    expect(await readText(kv, 'practice', slot)).toBe(PGN)
+    expect(await readSettings(kv, slot)).toMatchObject({ maxMove: 6, showNew: false })
+    expect((await readProgress(kv, slot)).k.stage).toBe(3)
+    expect(await makeBackup(kv, p, new Date(original.exportedAt))).toEqual(original)
+  })
+
   it('takes every file, progress and preference to another browser', async () => {
     const from = memoryKV()
     await saveFile(from, 'reduce', 'w', 'white.pgn', PGN)
@@ -395,7 +572,7 @@ describe('backup', () => {
     const backup = await makeBackup(from, prefs({ 'openup.prefs.v1': '{"order":"line"}', unrelated: 'x' }), new Date(0))
     const text = JSON.stringify(backup)
 
-    const to = memoryKV()
+    const to = memoryKV(true)
     await saveFile(to, 'reduce', 'b', 'old.pgn', '1. d4 *') // replaced, not merged
     const p = prefs()
     const parsed = parseBackup(text)
@@ -427,7 +604,7 @@ describe('backup', () => {
       'Practice, White: Old book',
       'Reduce, White: Untrimmed',
     ])
-    const to = memoryKV()
+    const to = memoryKV(true)
     await restoreBackup(to, null, backup)
     expect(await listSlots(to, 'practice')).toHaveLength(2)
     expect((await readMeta(to, 'practice', a))?.reducedFrom).toBe(b.id)
@@ -440,9 +617,26 @@ describe('backup', () => {
     expect(await listSlots(to, 'reduce')).toHaveLength(0)
   })
 
+  it('allows export from temporary storage but refuses restore before replacing files or preferences', async () => {
+    const temporary = memoryKV(false)
+    const p = prefs({ 'openup.engine.v1': '{"enabled":false}' })
+    await saveFile(temporary, 'practice', 'b', 'Temporary.pgn', PGN)
+    const original = await makeBackup(temporary, p, new Date(0))
+    expect(describeBackup(original)).toEqual(['Practice, Black: Temporary.pgn'])
+    const durable = memoryKV(true)
+    await saveFile(durable, 'reduce', 'w', 'Saved.pgn', '1.d4 *')
+    const incoming = await makeBackup(durable, prefs())
+    await expect(restoreBackup(temporary, p, incoming)).rejects.toThrow('Restore requires browser storage')
+    expect(await makeBackup(temporary, p, new Date(0))).toEqual(original)
+    await restoreBackup(durable, null, original)
+    expect(await readText(durable, 'practice', 'b')).toBe(PGN)
+  })
+
   it('refuses files that are not backups', () => {
-    expect(() => parseBackup('not json')).toThrow(/not an OpenUp backup/)
-    expect(() => parseBackup('{"app":"Other"}')).toThrow(/not an OpenUp backup/)
-    expect(() => parseBackup('{"app":"OpenUp","kind":"backup","version":99,"data":{}}')).toThrow(/newer version/)
+    expect(() => parseBackup('not json')).toThrow(/not an OpenMoves backup/)
+    expect(() => parseBackup('{"app":"Other"}')).toThrow(/not an OpenMoves backup/)
+    expect(() => parseBackup('{"app":"OpenUp","kind":"backup","version":99,"data":{}}')).toThrow(
+      /newer version of OpenMoves/,
+    )
   })
 })

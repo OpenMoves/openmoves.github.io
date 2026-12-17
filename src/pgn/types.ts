@@ -23,6 +23,8 @@ export interface MoveNode {
 /** One game (a "chapter" in a study) of the uploaded PGN. */
 export interface Game {
   index: number
+  /** For mainline-only imports, the 1-based source number including skipped games. */
+  fileGameNo?: number
   headers: [string, string][]
   startFen: string
   root: MoveNode
@@ -31,6 +33,8 @@ export interface Game {
 
 export interface ParseWarning {
   message: string
+  /** Set when the parser discarded a continuation or an entire game. */
+  skipped?: 'line' | 'game'
   line?: number
   /** Number of the game in the file (1-based, skipped games included), if known. */
   game?: number

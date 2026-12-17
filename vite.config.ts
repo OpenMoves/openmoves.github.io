@@ -2,8 +2,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-  // Relative asset paths, so the built site works from any folder or sub-path
-  // (GitHub Pages project sites, Netlify, a USB stick...).
+  // Hash routes keep assets relative to https://openmoves.github.io/ or a preview subpath.
   base: './',
   plugins: [react()],
   test: {

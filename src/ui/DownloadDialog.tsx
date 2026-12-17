@@ -10,13 +10,14 @@ interface Props {
   /** Event name of the game when chapters are merged. */
   title: string
   /** Sends this exact text to Practice. */
-  onPractice(text: string): void
+  onPractice(text: string, mode: ExportOptions['mode']): void
+  practiceIssue: string | null
   onClose(): void
 }
 
 const PREVIEW_CHARS = 12000
 
-export function DownloadDialog({ rep, fileName, title, onPractice, onClose }: Props) {
+export function DownloadDialog({ rep, fileName, title, onPractice, practiceIssue, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null)
   const [mode, setMode] = useState<ExportOptions['mode']>('chapters')
   const [comments, setComments] = useState(true)
@@ -105,15 +106,21 @@ export function DownloadDialog({ rep, fileName, title, onPractice, onClose }: Pr
           {result.text.length > PREVIEW_CHARS ? `${result.text.slice(0, PREVIEW_CHARS)}\n…` : result.text}
         </pre>
 
+        {practiceIssue && <p className="warn">{practiceIssue}</p>}
         <footer className="dialog-foot">
           <button className="btn ghost" onClick={copy}>
             {copied ? 'Copied ✓' : 'Copy PGN'}
           </button>
-          <button className="btn" onClick={() => onPractice(result.text)} title="Open this PGN in Practice">
-            Practice these lines
+          <button className="btn" onClick={download} title={outName}>
+            Download PGN
           </button>
-          <button className="btn primary" onClick={download} title={outName}>
-            Download
+          <button
+            className="btn primary"
+            disabled={!!practiceIssue}
+            onClick={() => onPractice(result.text, mode)}
+            title={practiceIssue ?? 'Open this PGN in Practice'}
+          >
+            Add to my repertoire
           </button>
         </footer>
       </div>

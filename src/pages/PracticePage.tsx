@@ -3,12 +3,11 @@ import type { Color } from '../pgn/types'
 import { PracticeScreen } from '../practice/PracticeScreen'
 import { navigate } from '../router'
 import type { Slot } from '../storage/slots'
-import { BackupLinks } from '../ui/BackupLinks'
 import { BrowseOpenings } from '../ui/BrowseOpenings'
 import { AppHeader, Footer } from '../ui/Chrome'
-import { repertoireName, sideName } from '../ui/format'
+import { sideName } from '../ui/format'
 import { RepertoireLibrary } from '../ui/SlotCard'
-import { openPractice, type PracticeDoc } from './actions'
+import { useSlotInfos, openPractice, type PracticeDoc } from './actions'
 import { LoadingScreen, StorageNote, useTitle } from './common'
 
 export function PracticePage({ color, id }: { color: Color | null; id?: string }) {
@@ -16,7 +15,8 @@ export function PracticePage({ color, id }: { color: Color | null; id?: string }
 }
 
 function PracticeHome() {
-  useTitle('OpenUp · Repertoires')
+  const library = useSlotInfos('practice')
+  useTitle('OpenMoves · Repertoires')
   return (
     <div className="start">
       <AppHeader page="practice" />
@@ -24,13 +24,14 @@ function PracticeHome() {
         <section className="hero repertoire-heading">
           <h1>Repertoires</h1>
           <BrowseOpenings />
+          {library.infos?.length === 0 && (
+            <p>Pick a side, then choose a Lichess opening or import your own repertoire.</p>
+          )}
         </section>
         <StorageNote />
-        <RepertoireLibrary tool="practice" />
+        <RepertoireLibrary tool="practice" library={library} />
       </main>
-      <Footer>
-        <BackupLinks />
-      </Footer>
+      <Footer />
     </div>
   )
 }
@@ -42,7 +43,9 @@ type State =
 
 function PracticeSlot({ color, id }: Slot) {
   const [state, setState] = useState<State>({ kind: 'loading', progress: null })
-  useTitle(`OpenUp · ${state.kind === 'ready' ? repertoireName(state.doc.fileName) : 'Practice'} · ${sideName(color)}`)
+  const [attempt, setAttempt] = useState(0)
+  // A pasted repertoire can be named after the exact moves we're asking for.
+  useTitle(`OpenMoves · Practice · ${sideName(color)}`)
 
   useEffect(() => {
     let alive = true
@@ -53,11 +56,14 @@ function PracticeSlot({ color, id }: Slot) {
         else if ('error' in r) setState({ kind: 'error', message: r.error })
         else setState({ kind: 'ready', doc: r })
       })
-      .catch((e: Error) => alive && setState({ kind: 'error', message: e.message }))
+      .catch((e: unknown) => {
+        if (alive)
+          setState({ kind: 'error', message: (e instanceof Error && e.message) || 'Couldn’t read browser storage.' })
+      })
     return () => {
       alive = false
     }
-  }, [color, id])
+  }, [color, id, attempt])
 
   if (state.kind === 'ready') {
     return <PracticeScreen color={color} doc={state.doc} onBack={() => navigate({ page: 'practice', color: null })} />
@@ -68,6 +74,10 @@ function PracticeSlot({ color, id }: Slot) {
       title={`Loading ${sideName(color)} repertoire`}
       progress={state.kind === 'loading' ? state.progress : null}
       error={state.kind === 'error' ? state.message : null}
+      retry={() => {
+        setState({ kind: 'loading', progress: null })
+        setAttempt((n) => n + 1)
+      }}
     />
   )
 }

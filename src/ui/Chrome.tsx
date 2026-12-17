@@ -1,4 +1,4 @@
-// The parts every page shares: the header with the two tools, and the footer with credits.
+// The parts every page shares: the header with the tools, and the footer with credits.
 
 import type { ReactNode } from 'react'
 import { routeHref, type Page } from '../router'
@@ -7,9 +7,9 @@ import { Logo } from './Logo'
 export function AppHeader({ page, children }: { page: Page; children?: ReactNode }) {
   return (
     <header className="app-head">
-      <a className="brand" href={routeHref({ page, color: null })} aria-label="OpenUp, start page">
+      <a className="brand" href={routeHref({ page, color: null })} aria-label="OpenMoves, start page">
         <Logo />
-        <span>OpenUp</span>
+        <span>OpenMoves</span>
       </a>
       <nav className="tabs" aria-label="Tools">
         <a href={routeHref({ page: 'practice', color: null })} aria-current={page === 'practice' ? 'page' : undefined}>
@@ -18,16 +18,24 @@ export function AppHeader({ page, children }: { page: Page; children?: ReactNode
         <a href={routeHref({ page: 'reduce', color: null })} aria-current={page === 'reduce' ? 'page' : undefined}>
           Reduce
         </a>
+        <a href={routeHref({ page: 'games', color: null })} aria-current={page === 'games' ? 'page' : undefined}>
+          Games
+        </a>
       </nav>
       {children}
     </header>
   )
 }
 
-export function Footer({ children }: { children?: ReactNode }) {
+export function Footer() {
   return (
     <footer className="footer">
-      {children}
+      <span>
+        By{' '}
+        <a href="https://smanahian.com/" target="_blank" rel="noreferrer">
+          S M A Nahian
+        </a>
+      </span>
       <details>
         <summary>Credits</summary>
         <div>

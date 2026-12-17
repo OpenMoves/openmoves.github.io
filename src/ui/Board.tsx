@@ -2,7 +2,7 @@
 import { memo, useId } from 'react'
 import type { Color } from '../pgn/types'
 
-export type ArrowTone = 'keep' | 'drop' | 'engine'
+export type ArrowTone = 'keep' | 'drop' | 'engine' | 'played'
 
 export interface BoardArrow {
   key: string | number
@@ -51,7 +51,7 @@ function pieces(fen: string): { sq: string; piece: string }[] {
   return out
 }
 
-function Arrow({ a, orientation }: { a: BoardArrow; orientation: Color }) {
+export function Arrow({ a, orientation }: { a: BoardArrow; orientation: Color }) {
   const [x1, y1] = squareXY(a.from, orientation).map((v) => v + S / 2)
   const [x2, y2] = squareXY(a.to, orientation).map((v) => v + S / 2)
   const dx = x2 - x1

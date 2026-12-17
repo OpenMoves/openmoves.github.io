@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import type { Page } from '../router'
 import { routeHref } from '../router'
 import { store } from '../storage/slots'
+import { BackupLinks } from '../ui/BackupLinks'
 import { AppHeader, Footer } from '../ui/Chrome'
 
 export function useTitle(title: string): void {
@@ -16,11 +17,13 @@ export function LoadingScreen({
   title,
   progress,
   error,
+  retry,
 }: {
   page: Page
   title: string
   progress: number | null
   error: string | null
+  retry(): void
 }) {
   return (
     <div className="start">
@@ -31,12 +34,24 @@ export function LoadingScreen({
           {error ? (
             <>
               <p className="error">{error}</p>
-              <a className="btn" href={routeHref({ page, color: null })}>
-                ← Back
-              </a>
+              <div className="row-actions">
+                <button className="btn primary" onClick={retry}>
+                  Retry
+                </button>
+                <a className="btn" href={routeHref({ page, color: null })}>
+                  ← Back
+                </a>
+              </div>
             </>
           ) : (
-            <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress ?? 0) * 100)}>
+            <div
+              className="progress"
+              role="progressbar"
+              aria-label={title}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progress == null ? undefined : Math.round(progress * 100)}
+            >
               <div style={{ width: `${(progress ?? 0) * 100}%` }} />
             </div>
           )}
@@ -47,12 +62,22 @@ export function LoadingScreen({
   )
 }
 
-/** Warns when the browser keeps nothing between visits (some private windows). */
+/** Keep backups within reach before the first import and on return visits. */
 export function StorageNote() {
-  if (store().persistent) return null
+  const persistent = store().persistent
   return (
-    <p className="warn">
-      Browser storage is unavailable. Back up your files and progress before closing this tab.
-    </p>
+    <div className={persistent ? 'storage-note' : 'storage-note warn'} role={persistent ? undefined : 'alert'}>
+      <p>
+        {persistent ? (
+          'Files and progress stay in this browser only. Back up before clearing data or switching devices.'
+        ) : (
+          <>
+            <strong>Temporary session.</strong> Files and progress disappear on reload or close. Create a backup now.
+            Restore requires browser storage.
+          </>
+        )}
+      </p>
+      <BackupLinks />
+    </div>
   )
 }

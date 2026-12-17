@@ -8,14 +8,12 @@ interface Props {
   color: Color
   version: number
   unreviewed: number
-  onDownload(): void
-  onPractice(): void
   onRestart(): void
   onNextUnreviewed(): void
   onJump(p: PNode): void
 }
 
-export function DonePanel({ rep, color, version, unreviewed, onDownload, onPractice, onRestart, onNextUnreviewed, onJump }: Props) {
+export function DonePanel({ rep, color, version, unreviewed, onRestart, onNextUnreviewed, onJump }: Props) {
   const t = useMemo(() => totals(rep), [rep, version])
   const multiple = useMemo(
     () =>
@@ -75,12 +73,6 @@ export function DonePanel({ rep, color, version, unreviewed, onDownload, onPract
         </div>
       )}
       <div className="row-actions">
-        <button className="btn primary" onClick={onDownload}>
-          Export PGN
-        </button>
-        <button className="btn" onClick={onPractice} title={`Practice as ${sideName(color)}`}>
-          Practice these lines →
-        </button>
         <button className="btn ghost" onClick={onRestart}>
           First position
         </button>
