@@ -334,12 +334,13 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
         </details>
         <details>
           <summary>Timing</summary>
+          <p className="muted small">For Next, press →, ↓, Space or Enter.</p>
           <Toggle
             label="Advance automatically"
-            checked={s.autoNext !== false}
+            checked={s.autoNext === true}
             change={(autoNext) => update({ autoNext })}
           />
-          {s.autoNext !== false && (
+          {s.autoNext === true && (
             <Choice
               label="Next position"
               value={s.advanceDelay ?? 0}

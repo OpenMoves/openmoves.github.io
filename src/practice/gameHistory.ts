@@ -32,7 +32,8 @@ export interface HistoryData extends HistoryInfo {
   games: HistoryGame[]
 }
 
-// Separate from slots, schedules and backups. The all-history Chess.com
+// Full Your data backups include the index and game list. These records stay
+// separate from repertoire slots and schedules. The all-history Chess.com
 // archives contain both sides. A capped date search ends at a side-specific
 // cutoff, so keep only the last requested range for each side, separately.
 export function historyKey(query: GameQuery, color: Color, recent: boolean) {

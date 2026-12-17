@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Color } from '../pgn/types'
+import { START_FEN, type Color } from '../pgn/types'
 import type { Repertoire, RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { lineText, moveText, plural, shortLineText, sideName } from '../ui/format'
@@ -10,6 +10,7 @@ import { DepartureBoard } from './DepartureBoard'
 import { rankedDepartures, type DepartureGroup } from './departures'
 import { filterGames, gameIssue, type CheckedGame, type GameCheck, type GameRow } from './gameCheck'
 import { providers, type GameDates } from './gameSources'
+import { EncounterSettings, type EncounterSetting } from './ReviewOptions'
 import { recentPgn, type FileOrder } from './recent'
 import type { PublicSummary } from './publicGames'
 import type { ReviewResult } from './reviewGames'
@@ -27,7 +28,7 @@ export interface GameBatch {
   quizOrder?: string[]
   order?: FileOrder
   // The original path and board stay fixed even when a transposition becomes
-  // the newest game, the rank changes or five more recent turns clear it.
+  // the newest game, the rank changes or more recent turns clear it.
   group?: DepartureGroup
   loading?: string
   allGames?: boolean
@@ -59,8 +60,21 @@ function gameLabel(row: GameRow) {
   return (row.provider ? providers[row.provider] + ' · ' : '') + 'Game ' + row.number + players + date
 }
 
+export function StartingBoard({ color, settings, children }: {
+  color: Color; settings?: PracticeSettings; children: React.ReactNode
+}) {
+  return (
+    <div className="review-placeholder">
+      <Board fen={START_FEN} orientation={color} coordinates={settings?.coordinates}
+        label={`Starting position · ${sideName(color)} at bottom`} />
+      {children && <div className="muted" role="status">{children}</div>}
+    </div>
+  )
+}
+
 interface Props {
   batch: GameBatch
+  pgnSetting?: EncounterSetting
   color: Color
   settings: PracticeSettings
   rep: Repertoire
@@ -84,7 +98,7 @@ function quizSequence(groups: DepartureGroup[], order: string[]) {
   return sequence.concat([...remaining.values()])
 }
 
-export function GameResults({ batch, rep, color, settings, onChange, onReset, onCancel, practicing, onPractice }: Props) {
+export function GameResults({ batch, pgnSetting, rep, color, settings, onChange, onReset, onCancel, practicing, onPractice }: Props) {
   const { rows, player, includeUnnamed, detail, local, recent, order, loading } = batch
   const source = batch.source ?? local
   const [line, setLine] = useState<RNode | null>(null)
@@ -118,8 +132,8 @@ export function GameResults({ batch, rep, color, settings, onChange, onReset, on
   )
   const count = source?.checked ?? checked.length
   const pgn = useMemo(
-    () => recent && !source && checked.length ? recentPgn(checked, order) : undefined,
-    [recent, source, checked, order],
+    () => recent && !source && checked.length ? recentPgn(checked, order, pgnSetting?.limit) : undefined,
+    [recent, source, checked, order, pgnSetting?.limit],
   )
   const summary = source?.recent ?? pgn?.summary
   const groups = useMemo(
@@ -194,7 +208,9 @@ export function GameResults({ batch, rep, color, settings, onChange, onReset, on
     onChange(next)
   }
 
-  const game = quiz ? undefined : detail ?? (single && !recent && !selected ? checked[0] : undefined)
+  // A new batch can renumber games without changing which one is open.
+  const openDetail = detail && local ? displayed.find(g => sameVisit(g, detail)) ?? detail : detail
+  const game = quiz ? undefined : openDetail ?? (single && !recent && !selected ? checked[0] : undefined)
   const own = game && (game.result.kind === 'own' || game.result.kind === 'prepared')
   const description = game && (
     <GameDetail game={game} color={color} settings={settings} onView={setLine} onClose={detail && closeGame} />
@@ -208,123 +224,145 @@ export function GameResults({ batch, rep, color, settings, onChange, onReset, on
   const waiting = !player && !includeUnnamed && (names.length > 0 || unnamed > 0)
   const issues = waiting ? skipped.filter(({ game }) => gameIssue(game)) : skipped
   const excluded = source ? source.received - count : issues.length
+  const noPosition = !count ? `No games could be checked as ${sideName(color)}${!recent ? ' for these dates' : ''}.`
+    : !recent ? 'No departures by you in the checked games.' + (quiz ? '' : ' Opponent replies and line endings are listed below.')
+    : summary?.encounters ? summary.limit === 1
+      ? 'No departures in the latest encounter at each position.'
+      : `No departures in the latest encounters (up to ${summary.limit} per position).`
+    : 'No turns with a prepared move were found in the checked games.'
+  const summaryCard = (
+    <div className="card study-panel game-summary-card">
+      <div className="game-summary" tabIndex={-1} ref={header}>
+        <strong>
+          {local ? local.label : batch.source ? providers[batch.source.query.provider] + ' · ' + player : plural(rows.length, 'game') + ' in PGN'}
+        </strong>
+        {loading && onCancel ? (
+          <button className="btn" onClick={onCancel}>Cancel</button>
+        ) : !practicing && onReset && (
+          <button className="link" onClick={onReset}>
+            {source ? 'Change search' : 'Check another PGN'}
+          </button>
+        )}
+      </div>
+      {!practicing && !local && (
+        <GameMode quiz={quiz} onChange={(quiz) => change({
+          ...batch, quiz, group: selected, quizOrder: undefined, detail: undefined, allGames: false, canResume: false,
+        })} />
+      )}
+      {source && (
+        <p role="status" className="game-counts">
+          {loading && <strong>{loading.startsWith('Loading') ? loading : 'Loading ' + loading}… </strong>}
+          {source.received} processed · {count} checked{!excluded && ' · 0 skipped'}
+        </p>
+      )}
+      {!practicing && names.length > 0 && (
+        <label className="game-player">
+          Your player name
+          <select value={player} onChange={(e) => change({ rows, recent, quiz, player: e.target.value, includeUnnamed })}>
+            <option value="">Choose your name</option>
+            {names.map(({ name }) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!practicing && unnamed > 0 && (
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={includeUnnamed}
+            onChange={(e) => change({ rows, recent, quiz, player, includeUnnamed: e.target.checked })}
+          />
+          I played {sideName(color)} in {unnamed === 1 ? 'the game' : 'all ' + unnamed + ' games'} without player names
+        </label>
+      )}
+      {!waiting && !source && (
+        <p role="status">
+          {checked.length} checked{!excluded && ' · 0 skipped'}
+          {!checked.length && player && ' · No games for this side'}
+        </p>
+      )}
+      {!practicing && pgn?.tied && (
+        <label className="game-player">
+          {pgn.missing ? 'Some dates are missing. How is this file ordered?' : 'File order for tied dates'}
+          <select
+            value={order ?? (pgn.missing ? '' : 'oldest')}
+            onChange={(e) => change({ rows, quiz, player, includeUnnamed, recent, order: e.target.value as FileOrder })}
+          >
+            {pgn.missing && <option value="" disabled>Choose order</option>}
+            <option value="oldest">Oldest first</option>
+            <option value="newest">Newest first</option>
+          </select>
+        </label>
+      )}
+      {excluded > 0 && (
+        <details open={!waiting && !count}>
+          <summary aria-label={`Skipped games (${excluded})`}>{excluded} skipped</summary>
+          {source ? Object.entries(source.skipped).map(([reason, total]) => (
+            <div key={reason} className="game-summary muted">
+              <span>{reason}</span><span>{total}</span>
+            </div>
+          )) : (
+            <div className="game-rows" tabIndex={0}>
+              {issues.map(({ game, reason }) => (
+                <div className="game-row" key={game.number}>
+                  <span>{quiz ? 'Game ' + game.number : gameLabel(game)}</span>
+                  <span className="muted">{quiz && game.error ? 'Invalid game' : reason}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </details>
+      )}
+      {batch.source && !loading && !count && <p>{noPosition}</p>}
+      {batch.source && !recent && (
+        <span className="muted small">
+          {batch.source.query.from} – {batch.source.query.to} · {batch.source.query.provider === 'lichess' ? 'Start' : 'End'} dates (UTC)
+        </span>
+      )}
+      {batch.source?.savedAt && (
+        <span className="muted small" title={new Date(batch.source.savedAt).toLocaleString()}>
+          {batch.source.openedLocally ? 'Saved copy · ' + new Date(batch.source.savedAt).toLocaleString() : 'Saved locally'}
+        </span>
+      )}
+      {pgnSetting && !practicing && !quiz && (
+        <EncounterSettings limit={pgnSetting.limit} onChange={limit => {
+          pgnSetting.onChange(limit)
+          change({ rows, recent, quiz, player, includeUnnamed, order })
+        }} />
+      )}
+      {count > 0 && summary ? (
+        <details className="game-method">
+          <summary>{summary.limit === 1 ? 'Latest turn' : 'Last ' + summary.limit} · {groups.length} flagged / {plural(summary.positions, 'position')}</summary>
+          <p className="muted">
+            Up to {plural(summary.limit, 'encounter')} per position, newest first.
+            {batch.source && (batch.source.query.provider === 'lichess' ? ' Dates use game starts (UTC).' : ' Dates use game ends (UTC).')}
+            {' '}Current prep · No Stockfish evaluation.
+          </p>
+        </details>
+      ) : count > 0 && <span className="muted small">Current prep · No Stockfish evaluation.</span>}
+      {summary && count > 0 && <span className="muted small">Rare positions may include older games.</span>}
+      {pgn?.missing && order && <span className="muted small">Using file order for the whole PGN.</span>}
+      {batch.source?.partial && <p role="alert" className="warn">Partial results. {batch.source.partial}</p>}
+      {batch.source?.cacheWarning && <p className="warn" role="alert">{batch.source.cacheWarning}</p>}
+    </div>
+  )
   return (
     <div className="study-panel game-results" data-quiz={quiz || undefined}>
-      <div className="card study-panel game-summary-card">
-        <div className="game-summary" tabIndex={-1} ref={header}>
-          <strong>
-            {local ? local.label : batch.source ? providers[batch.source.query.provider] + ' · ' + player : plural(rows.length, 'game') + ' in PGN'}
-          </strong>
-          {loading ? (
-            <button className="btn" onClick={onCancel}>Cancel</button>
-          ) : !practicing && onReset && (
-            <button className="link" onClick={onReset}>
-              {source ? 'Change search' : 'Check another PGN'}
-            </button>
-          )}
-        </div>
-        {!practicing && !local && (
-          <GameMode quiz={quiz} onChange={(quiz) => change({
-            ...batch, quiz, group: selected, quizOrder: undefined, detail: undefined, allGames: false, canResume: false,
-          })} />
-        )}
-        {source && (
-          <p role="status" className="game-counts">
-            {loading && <strong>{loading.startsWith('Loading') ? loading : 'Loading ' + loading}… </strong>}
-            {source.received} processed · {count} checked{!excluded && ' · 0 skipped'}
-          </p>
-        )}
-        {!practicing && names.length > 0 && (
-          <label className="game-player">
-            Your player name
-            <select value={player} onChange={(e) => change({ rows, recent, quiz, player: e.target.value, includeUnnamed })}>
-              <option value="">Choose your name</option>
-              {names.map(({ name }) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {!practicing && unnamed > 0 && (
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={includeUnnamed}
-              onChange={(e) => change({ rows, recent, quiz, player, includeUnnamed: e.target.checked })}
-            />
-            I played {sideName(color)} in {unnamed === 1 ? 'the game' : 'all ' + unnamed + ' games'} without player names
-          </label>
-        )}
-        {!waiting && !source && (
-          <p role="status">
-            {checked.length} checked{!excluded && ' · 0 skipped'}
-            {!checked.length && player && ' · No games for this side'}
-          </p>
-        )}
-        {!practicing && pgn?.tied && (
-          <label className="game-player">
-            {pgn.missing ? 'Some dates are missing. How is this file ordered?' : 'File order for tied dates'}
-            <select
-              value={order ?? (pgn.missing ? '' : 'oldest')}
-              onChange={(e) => change({ rows, quiz, player, includeUnnamed, recent, order: e.target.value as FileOrder })}
-            >
-              {pgn.missing && <option value="" disabled>Choose order</option>}
-              <option value="oldest">Oldest first</option>
-              <option value="newest">Newest first</option>
-            </select>
-          </label>
-        )}
-        {excluded > 0 && (
-          <details open={!waiting && !count}>
-            <summary aria-label={`Skipped games (${excluded})`}>{excluded} skipped</summary>
-            {source ? Object.entries(source.skipped).map(([reason, total]) => (
-              <div key={reason} className="game-summary muted">
-                <span>{reason}</span><span>{total}</span>
-              </div>
-            )) : (
-              <div className="game-rows" tabIndex={0}>
-                {issues.map(({ game, reason }) => (
-                  <div className="game-row" key={game.number}>
-                    <span>{quiz ? 'Game ' + game.number : gameLabel(game)}</span>
-                    <span className="muted">{quiz && game.error ? 'Invalid game' : reason}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </details>
-        )}
-        {source && !loading && !count && <p>No games could be checked as {sideName(color)}{!recent && ' for these dates'}.</p>}
-        {batch.source && !recent && (
-          <span className="muted small">
-            {batch.source.query.from} – {batch.source.query.to} · {batch.source.query.provider === 'lichess' ? 'Start' : 'End'} dates (UTC)
-          </span>
-        )}
-        {batch.source?.savedAt && (
-          <span className="muted small" title={new Date(batch.source.savedAt).toLocaleString()}>
-            {batch.source.openedLocally ? 'Saved copy · ' + new Date(batch.source.savedAt).toLocaleString() : 'Saved locally'}
-          </span>
-        )}
-        {count > 0 && summary ? (
-          <details className="game-method">
-            <summary>Last 5 · {groups.length} flagged / {plural(summary.positions, 'position')}</summary>
-            <p className="muted">
-              Each position uses up to five recent encounters from checked games.
-              {batch.source && (batch.source.query.provider === 'lichess' ? ' Dates use game starts (UTC).' : ' Dates use game ends (UTC).')}
-              {' '}Current prep · No Stockfish evaluation.
-            </p>
-          </details>
-        ) : count > 0 && <span className="muted small">Current prep · No Stockfish evaluation.</span>}
-        {summary && count > 0 && <span className="muted small">Rare positions may include older games.</span>}
-        {pgn?.missing && order && <span className="muted small">Using file order for the whole PGN.</span>}
-        {source?.partial && <p role="alert" className="warn">Partial results. {source.partial}</p>}
-        {batch.source?.cacheWarning && <p className="warn" role="alert">{batch.source.cacheWarning}</p>}
-      </div>
+      {local?.partial && (
+        <details className="review-warning">
+          <summary><span role="alert">Partial results</span> · Details</summary>
+          <p>{local.partial}</p>
+        </details>
+      )}
+      {!local && summaryCard}
       <div className="analysis-panel" ref={panel} tabIndex={-1}>
         {selected ? (
           <DepartureBoard
             groups={sequence}
+            encounterLimit={summary?.limit}
             quiz={quiz}
             index={index}
             color={color}
@@ -336,8 +374,9 @@ export function GameResults({ batch, rep, color, settings, onChange, onReset, on
             detail={own ? game : undefined}
             score={own && (
               <>
-                {recent && detail && !displayed.some((visit) => sameVisit(visit, detail)) && (
-                  <p className="muted">This game is now outside the last five encounters.</p>
+                {summary && detail && !displayed.some((visit) => sameVisit(visit, detail)) && (
+                  <p className="muted">{summary.limit === 1 ? 'This is no longer the latest turn here.'
+                    : `This turn is now outside the last ${summary.limit} encounters.`}</p>
                 )}
                 {description}
               </>
@@ -353,18 +392,13 @@ export function GameResults({ batch, rep, color, settings, onChange, onReset, on
           >
             {extra}
           </DepartureBoard>
-        ) : extra ?? (loading ? (
+        ) : extra ?? (local ? (
+          <StartingBoard color={color} settings={settings}>{loading ? 'No departures found so far. Still checking games…' : noPosition}</StartingBoard>
+        ) : loading ? (
           <p role="status">No departures found so far. Still checking games…</p>
-        ) : recent ? (
-          summary && count > 0 && (
-            <p role="status">{summary.encounters
-              ? 'No departures in the latest encounters at any checked position.'
-              : 'No turns with a prepared move were found in the checked games.'}</p>
-          )
-        ) : checked.length > 0 && (
-          <p role="status">No departures by you in the checked games.{!quiz && ' Opponent replies and line endings are listed below.'}</p>
-        ))}
+        ) : count > 0 && (!recent || summary) && <p role="status">{noPosition}</p>)}
       </div>
+      {local && summaryCard}
       {!practicing && !quiz && !!displayed.length && !(single && !selected) && (
         <section className="card checked-games">
           <div className="game-summary">
@@ -381,7 +415,7 @@ export function GameResults({ batch, rep, color, settings, onChange, onReset, on
           <div className="game-rows" role="group" aria-label="Game results">
             {displayed.map((game) => (
               <button
-                key={game.number + '-' + ('ply' in game.result ? game.result.ply : '')}
+                key={(local ? game.sourceId : game.number) + '-' + ('ply' in game.result ? game.result.ply : '')}
                 className="game-row"
                 ref={sameVisit(game, detail) ? active : null}
                 aria-pressed={sameVisit(game, detail)}
@@ -399,7 +433,9 @@ export function GameResults({ batch, rep, color, settings, onChange, onReset, on
 }
 
 function sameVisit(game: CheckedGame, selected?: CheckedGame) {
-  return game.number === selected?.number && (!('ply' in game.result) ||
+  if (!selected) return false
+  const same = game.sourceId ? game.sourceId === selected.sourceId : game.number === selected.number
+  return same && (!('ply' in game.result) ||
     ('ply' in selected.result && game.result.ply === selected.result.ply))
 }
 

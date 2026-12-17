@@ -20,6 +20,7 @@ import type { ReplayScope } from '../practice/playback'
 import type { SoundSet } from '../practice/sound'
 import type { PracticeSummary, Progress, ScheduleSettings } from '../practice/srs'
 import type { Order, SideFilter } from '../repertoire'
+import { activateGuard, guardStorage, type Guard } from './generation'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Part, type Slot, type Tool } from './keys'
 import { memoryKV, openIndexedDb, type KV } from './kv'
 
@@ -109,6 +110,7 @@ export const DEFAULT_PRACTICE: PracticeSettings = { maxMove: null, chapters: nul
 
 let opening: Promise<KV> | null = null
 let ready: KV | null = null
+let guard: Guard | null = null
 
 /** Opens the store once (in memory if the browser refuses) and moves data saved by older versions. */
 export function initStorage(): Promise<KV> {
@@ -119,13 +121,16 @@ export function initStorage(): Promise<KV> {
     } catch {
       kv = memoryKV(false)
     }
+    // Migration is a writer too, including retirement of the legacy originals.
+    guard = await guardStorage(kv)
+    activateGuard(guard)
     try {
-      await migrateLegacy(kv, localStorageOrNull())
+      await migrateLegacy(guard.kv, localStorageOrNull())
     } catch {
       // Leave the old data where it is; it is tried again on the next visit.
     }
-    ready = kv
-    return kv
+    ready = guard.kv
+    return ready
   })().catch((error) => {
     opening = null
     throw error
@@ -133,10 +138,21 @@ export function initStorage(): Promise<KV> {
   return opening
 }
 
+/** A hot update can replace the storage module while React retains its state. */
+export function currentStore(): KV | null {
+  return ready
+}
+
 /** The store, once `initStorage` has finished. */
 export function store(): KV {
   if (!ready) throw new Error('Storage is not ready yet')
   return ready
+}
+
+/** What restoring and deleting need: conditional replacement and tab notifications. */
+export function storageGuard(): Guard {
+  if (!guard) throw new Error('Storage is not ready yet')
+  return guard
 }
 
 function localStorageOrNull(): Storage | null {
@@ -429,8 +445,12 @@ export async function migrateLegacy(kv: KV, ls: Pick<Storage, 'getItem' | 'remov
   if (backText !== text || JSON.stringify(backMeta) !== JSON.stringify(meta)) return null
   if (JSON.stringify(backState) !== JSON.stringify(review ?? state)) return null
   // Another tab may have saved a different game while these transactions ran.
-  if (ls.getItem(LEGACY_TEXT_KEY) !== text || ls.getItem(LEGACY_STATE_KEY) !== raw) return null
-  ls.removeItem(LEGACY_STATE_KEY)
-  ls.removeItem(LEGACY_TEXT_KEY)
-  return color
+  let retired = false
+  await kv.put({}, { local() {
+    if (ls.getItem(LEGACY_TEXT_KEY) !== text || ls.getItem(LEGACY_STATE_KEY) !== raw) return
+    ls.removeItem(LEGACY_STATE_KEY)
+    ls.removeItem(LEGACY_TEXT_KEY)
+    retired = true
+  } })
+  return retired ? color : null
 }

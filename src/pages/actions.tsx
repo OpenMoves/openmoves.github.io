@@ -9,7 +9,7 @@ import { pastedFileName } from '../pgn/headers'
 import type { Color, ParseResult } from '../pgn/types'
 import { buildLines } from '../practice/lines'
 import type { Progress } from '../practice/srs'
-import { buildRepertoire, chapterSurvival, syncPositions, totals, visibleBranches, type Repertoire } from '../repertoire'
+import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, syncPositions, totals, visibleBranches, type Repertoire } from '../repertoire'
 import { navigate } from '../router'
 import { newSlot, validId } from '../storage/keys'
 import {
@@ -220,7 +220,7 @@ export function reductionState(doc: LoadedDoc, position: ReviewPosition | null):
     format: 2,
     hash: doc.hash,
     nodeCount: rep.nodes.length,
-    ...(position ?? { currentId: null, filter: 'all', atEnd: false }),
+    ...(position ?? { currentId: null, filter: DEFAULT_FILTER, atEnd: false }),
     disabled: rep.nodes.filter((n) => !n.enabled).map((n) => n.id),
     reviewed: rep.positions.filter((p) => p.reviewed).map((p) => p.id),
     savedAt: Date.now(),

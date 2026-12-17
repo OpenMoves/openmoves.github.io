@@ -84,6 +84,8 @@ export interface RecordData {
   black: string
   pgn: string
   month?: string
+  /** Optional corroboration for records whose PGN and archive disagree. */
+  chessCom?: { uuid: string; fen: string }
   ongoing?: true
   error: string
 }
@@ -263,6 +265,8 @@ async function* lichessRecords(url: URL, signal: AbortSignal, allHistory = false
 
 interface ChessComGame {
   url?: string
+  uuid?: string
+  fen?: string
   rules?: string
   end_time?: number
   white?: { username?: string }
@@ -272,6 +276,8 @@ interface ChessComGame {
 
 function chessComGame(game: ChessComGame): RecordData | null {
   if (!game || typeof game !== 'object') return null
+  const uuid = field(game.uuid)
+  const fen = field(game.fen)
   return {
     // Keep live and daily IDs distinct. A query string or trailing slash isn't a new game.
     id: field(game.url).split(/[?#]/)[0].replace(/\/$/, ''),
@@ -279,6 +285,7 @@ function chessComGame(game: ChessComGame): RecordData | null {
     white: field(game.white?.username),
     black: field(game.black?.username),
     pgn: field(game.pgn),
+    ...(uuid && fen && { chessCom: { uuid, fen } }),
     error: game.rules === 'chess' ? '' : 'Non-standard games',
   }
 }

@@ -1,14 +1,16 @@
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { Move } from 'chess.js'
 import { TrainingBoard } from '../board/TrainingBoard'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { uciOf, type RNode } from '../repertoire'
-import { navigate } from '../router'
-import type { PracticeSettings } from '../storage/slots'
-import { Footer } from '../ui/Chrome'
+import { routeHref } from '../router'
+import { store, type PracticeSettings } from '../storage/slots'
+import { Footer, ToolNav } from '../ui/Chrome'
 import { lineText, moveText, plural, sideName, timeAgo } from '../ui/format'
 import { Logo } from '../ui/Logo'
+import { NextButton } from '../ui/NextButton'
+import { useAutoAdvance } from './useAutoAdvance'
 import { nextInSession, positionSession, sessionChoices, sessionProgress, type Session } from './session'
 import type { Exercise } from './deck'
 import { comparisonKind, findConfusion } from './confusion'
@@ -42,7 +44,8 @@ interface Props {
   onContinue(session: Session): void
   onSettings(settings: PracticeSettings): void
   onAnswer(key: string, outcome: Outcome, confusedWith?: string): void
-  onExit(): void
+  onSave(): Promise<boolean>
+  onExit(notice?: string): void
 }
 
 export function Trainer({
@@ -52,13 +55,31 @@ export function Trainer({
   deepest,
   progress,
   settings,
-  session,
+  session: initialSession,
   onContinue,
   saveFailed,
   onSettings,
   onAnswer,
+  onSave,
   onExit,
 }: Props) {
+  const [leaving, setLeaving] = useState<{ href: string; saved: Promise<boolean> } | null>(null)
+  const leave = (href: string) => setLeaving({ href, saved: onSave() })
+  function follow(event: MouseEvent<HTMLAnchorElement>) {
+    // Preserve native open-in-new-tab/window behavior.
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    leave(event.currentTarget.hash)
+  }
+
+  // Changing filters during Learn can open up more new moves. Keep the
+  // original progress snapshot so due cards never enter and retries stay eligible.
+  const [start] = useState({ deck, progress })
+  const session = useMemo(() => {
+    if (initialSession.mode !== 'learn' || deck === start.deck) return initialSession
+    return { ...initialSession, items: deck.filter(item => !start.progress[item.key]) }
+  }, [initialSession, deck, start])
+
   const replies = useRef(new Map<string, string>())
   const [round, setRound] = useState(() => {
     const pick = nextInSession(session, deck, progress, [], null, settings, Date.now())
@@ -88,7 +109,7 @@ export function Trainer({
   const retriesLeft = retries.size && item ? deck.filter((p) => retries.has(p.key)).length : 0
   const sound = settings.sound !== false
   const now = Date.now()
-  const counts = item ? null : countMoves(summarize(deck, progress, now), now)
+  const counts = !item && session.mode === 'review' ? countMoves(summarize(deck, progress, now), now) : null
 
   const advance = (solved: Exercise | null = null) => {
     const pick = nextInSession(session, deck, progress, history, round.pick, settings, Date.now())
@@ -100,8 +121,7 @@ export function Trainer({
     })
   }
 
-  // Narrowing depth or chapters can remove the current question. Expanding
-  // the deck must never restart a finished session or extend this batch.
+  // Narrowing depth or chapters can remove the current question.
   const adjust = useEffectEvent(() => {
     if (!item || session.replies || (deck.includes(item) && !round.pick.pending && !compareWith)) return
     const pick = keepReviewPick(deck, round.pick)
@@ -111,6 +131,15 @@ export function Trainer({
   useEffect(() => {
     adjust()
   }, [deck])
+
+  // Only due review has a finish screen and a choice of another round.
+  // The final answer and any comparison stay visible until the usual Next.
+  useLayoutEffect(() => {
+    if (item || session.mode === 'review' || leaving) return
+    if (session.mode === 'learn') onExit('No more new moves in this selection.')
+    else if (completed < session.items.length) onExit('No more moves in this drill for the current selection.')
+    else onExit(session.mode === 'target' ? 'Move practiced.' : 'Extra practice finished.')
+  }, [item, session, completed, leaving, onExit])
 
   const miss = (key: string, playedUci?: string) => {
     if (session.replies) return false
@@ -140,62 +169,74 @@ export function Trainer({
       }}
     >
       <header className="topbar">
-        <a className="brand small" href="#/practice" title="Back to your repertoires">
+        <a className="brand small" href="#/practice" onClick={follow} aria-label="OpenMoves, back to your repertoires">
           <Logo size={24} />
           <span>OpenMoves</span>
         </a>
-        <span className="side-chip">
-          <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
-            <use href={`#op-${color}k`} />
-          </svg>
-          {sideName(color)}
-        </span>
-        <button className="link small" onClick={() => navigate({ page: 'reduce', ...doc.slot, editPractice: true })}>
-          Reduce this repertoire
-        </button>
-        <div className="top-actions">
-          <button
-            className="btn ghost sound-toggle"
-            aria-label="Board sounds"
-            aria-pressed={sound}
-            title={sound ? 'Mute board sounds' : 'Unmute board sounds'}
-            onClick={() => {
-              if (sound) stopSounds()
-              else {
-                unlockAudio(settings.soundSet)
-                void playMove('e4', settings.soundSet, false, settings.volume)
-              }
-              onSettings({ ...settings, sound: !sound })
-            }}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="19"
-              height="19"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <path d="M3 9h4l5-4v14l-5-4H3z" />
-              <path d={sound ? 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5a9.5 9.5 0 0 1 0 14' : 'M16 9l6 6m0-6-6 6'} />
+        <ToolNav page="practice" onNavigate={follow} />
+        <div className="session-controls">
+          <span className="side-chip">
+            <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
+              <use href={`#op-${color}k`} />
             </svg>
-            <span>{sound ? 'Sound on' : 'Sound off'}</span>
+            {sideName(color)}
+          </span>
+          <button className="link small" onClick={() => leave(routeHref({ page: 'reduce', ...doc.slot, editPractice: true }))}>
+            Reduce this repertoire
           </button>
-          {item && (
-            <button className="btn" onClick={onExit}>
-              End session
+          <div className="top-actions">
+            <button
+              className="btn ghost sound-toggle"
+              aria-label="Board sounds"
+              aria-pressed={sound}
+              title={sound ? 'Mute board sounds' : 'Unmute board sounds'}
+              onClick={() => {
+                if (sound) stopSounds()
+                else {
+                  unlockAudio(settings.soundSet)
+                  void playMove('e4', settings.soundSet, false, settings.volume)
+                }
+                onSettings({ ...settings, sound: !sound })
+              }}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 9h4l5-4v14l-5-4H3z" />
+                <path d={sound ? 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5a9.5 9.5 0 0 1 0 14' : 'M16 9l6 6m0-6-6 6'} />
+              </svg>
+              <span>{sound ? 'Sound on' : 'Sound off'}</span>
             </button>
-          )}
+            {item && (
+              <button className="btn" onClick={() => onExit()}>
+                End session
+              </button>
+            )}
+          </div>
         </div>
       </header>
+      {leaving && (
+        <LeaveSession
+          {...leaving}
+          active={!!item}
+          onStay={() => setLeaving(null)}
+          onRetry={() => leave(leaving.href)}
+        />
+      )}
 
       <main className={item ? 'drill-grid' : 'drill-grid session-end'}>
         {item ? (
           <Question
             key={round.id}
+            paused={!!leaving}
             item={item}
             retry={session.mode === 'learn' && history.some((a) => a.item.key === item.key)}
             startOverride={round.id === 0 ? session.startOverride : undefined}
@@ -213,22 +254,16 @@ export function Trainer({
             onFinish={(outcome) => finish(item, outcome)}
             onNext={() => advance(item)}
           />
-        ) : (
+        ) : session.mode === 'review' && (
           <section className="card drill-task" aria-live="polite">
-            <h1>
-              {completed < session.items.length
-                ? 'Selection changed'
-                : session.mode === 'review'
-                  ? 'Review complete'
-                  : 'Session complete'}
-            </h1>
+            <h1>{completed < session.items.length ? 'Selection changed' : 'Review complete'}</h1>
             {counts &&
               (counts.due > 0 ? (
                 <p>{plural(counts.due, 'move')} due for review.</p>
               ) : (
                 <p>No reviews due.{Number.isFinite(counts.nextDue) && ` Next review ${timeAgo(counts.nextDue)}.`}</p>
               ))}
-            <button className="btn primary" autoFocus onClick={onExit}>
+            <button className="btn primary" autoFocus onClick={() => onExit()}>
               Finish
             </button>
             <div className="row-actions session-actions">
@@ -273,6 +308,61 @@ export function Trainer({
       </main>
       <Footer />
     </div>
+  )
+}
+
+function LeaveSession({ active, href, saved, onStay, onRetry }: {
+  active: boolean
+  href: string
+  saved: Promise<boolean>
+  onStay(): void
+  onRetry(): void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [status, setStatus] = useState<'saving' | 'saved' | 'failed'>('saving')
+  useLayoutEffect(() => {
+    const el = dialog.current!
+    el.showModal()
+    return () => el.close()
+  }, [])
+  useEffect(() => {
+    // Escape or Back can dismiss the prompt while a write is pending.
+    let current = true
+    const origin = location.hash
+    void saved.then(ok => {
+      if (!current || location.hash !== origin) return
+      if (ok && !active) location.hash = href
+      else setStatus(ok ? 'saved' : 'failed')
+    })
+    return () => { current = false }
+  }, [active, href, saved])
+
+  return (
+    <dialog className="dialog ask" ref={dialog} aria-labelledby="leave-title" aria-describedby="leave-message"
+      onCancel={e => { e.preventDefault(); onStay() }}>
+      <div className="dialog-inner">
+        <h2 id="leave-title">{active ? 'End this session?' : 'Leave review?'}</h2>
+        <div className="ask-body" id="leave-message" role="status">
+          {status === 'saving' ? 'Saving progress…'
+            : status === 'failed' ? 'Couldn’t save progress or settings. Leaving now may lose changes.'
+            : store().persistent ? 'Your progress is saved. This session won’t resume.'
+            : 'Progress stays in this tab until reload. This session won’t resume.'}
+        </div>
+        <footer className="dialog-foot">
+          <button className="btn" onClick={onStay}>{active ? 'Keep practicing' : 'Stay here'}</button>
+          {status === 'failed' ? (
+            <>
+              <button className="btn danger" onClick={() => { location.hash = href }}>Leave without saving</button>
+              <button className="btn primary" onClick={() => { setStatus('saving'); onRetry() }}>Retry</button>
+            </>
+          ) : (
+            <button className="btn primary" disabled={status === 'saving'} onClick={() => { location.hash = href }}>
+              {active ? 'End and leave' : 'Leave'}
+            </button>
+          )}
+        </footer>
+      </div>
+    </dialog>
   )
 }
 
@@ -326,6 +416,7 @@ export function AnalysisTurn(props: AnalysisProps) {
 }
 
 interface QuestionProps {
+  paused?: boolean
   analysis?: AnalysisProps
   item: Exercise
   retry: boolean
@@ -352,6 +443,7 @@ interface Flash {
 }
 
 function Question({
+  paused = false,
   analysis,
   item: target,
   retry,
@@ -370,7 +462,7 @@ function Question({
   onFinish,
   onNext,
 }: QuestionProps) {
-  const holdPosition = useRef(false)
+  const [holdPosition, setHoldPosition] = useState(false)
   const [answer, setAnswer] = useState<Exercise>()
   const item = answer ?? target
   const chapter = titles.length > 1 ? titles[item.chapter] : null
@@ -418,16 +510,16 @@ function Question({
   })
 
   useEffect(() => {
-    if (!flash) return
+    if (paused || !flash) return
     const t = setTimeout(() => setFlash(null), 600)
     return () => clearTimeout(t)
-  }, [flash])
+  }, [paused, flash])
   useEffect(() => {
     const el = path.current
     if (el) el.scrollTop = el.scrollHeight
   }, [ply, replay, done])
   useEffect(() => {
-    if (!playback) return
+    if (paused || !playback) return
     const played = playback.ply
     const t = setTimeout(
       () => {
@@ -440,27 +532,23 @@ function Question({
       playbackDelay(played, ply, speed, playback.start, changed, settings.pauseMs),
     )
     return () => clearTimeout(t)
-  }, [line, ply, playback, speed, changed, settings.pauseMs])
+  }, [paused, line, ply, playback, speed, changed, settings.pauseMs])
 
   // Give the player time to study the two positions, even with auto-advance on.
   const proceed = () => {
     if (compareWith && !comparing) setComparing(true)
     else onNext()
   }
-  const next = useEffectEvent(proceed)
   const notes = done ? questionNotes(item, replies ? null : settings.chapters) : []
   const continuation = analysis && done && move.pos.moves.some((m) => m.enabled && m.from) ? move : undefined
   const explanation = notes.map((note) => note.text).join(' ')
-  useEffect(() => {
-    if (!done || continuation || holdPosition.current || viewingComparison || settings.autoNext === false) return
-    const delay = nextDelay(settings.advanceDelay, done === 'right', explanation)
-    if (delay === null) return
-    const t = setTimeout(() => next(), delay)
-    return () => clearTimeout(t)
-  }, [done, continuation, viewingComparison, settings.autoNext, settings.advanceDelay, explanation])
+  const delay = done && !continuation && !holdPosition && !viewingComparison && settings.autoNext === true
+    ? nextDelay(settings.advanceDelay, done === 'right', explanation)
+    : null
+  useAutoAdvance(paused ? null : delay, proceed)
 
   const play = (played: Move) => {
-    if (busy) return
+    if (paused || busy) return
     const accepted = replies?.find((reply) => uciOf(reply.move) === played.lan)
     const correct = !!accepted || played.lan === uciOf(move)
     const other = !correct && position.moves.some((m) => uciOf(m) === played.lan)
@@ -478,7 +566,7 @@ function Question({
       }
       const outcome: Outcome = missed ? 'wrong' : guided || shownAnswer.current ? 'learned' : 'right'
       // Finishing a scan must never start an advance timer for a move made mid-stream.
-      if (analysis?.loading) holdPosition.current = true
+      if (analysis?.loading) setHoldPosition(true)
       if (accepted) setAnswer(accepted)
       setDone(outcome)
       onFinish(outcome)
@@ -504,14 +592,11 @@ function Question({
     if (canReplay && !flash) setPlayback(playback ? null : { kind: 'replay', ply: 0, start: 0 })
   }
   const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    if (paused || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
     const t = e.target instanceof HTMLElement ? e.target : null
     if (t && (/^(INPUT|TEXTAREA|SELECT|SUMMARY)$/.test(t.tagName) || t.isContentEditable || t.closest('.promote')))
       return
-    if (!analysis && done && (e.key === 'ArrowRight' || (e.key === 'Enter' && t?.tagName !== 'BUTTON'))) {
-      e.preventDefault()
-      proceed()
-    } else if ((!analysis || analysis.practicing) && e.key.toLowerCase() === 'h') giveHint(Math.min(2, hint + 1))
+    if ((!analysis || analysis.practicing) && e.key.toLowerCase() === 'h') giveHint(Math.min(2, hint + 1))
     else if (e.key.toLowerCase() === 'r') toggleReplay()
   })
   useEffect(() => {
@@ -608,13 +693,13 @@ function Question({
             </div>
           )}
           {!analysis && (
-            <button
+            <NextButton
               className="btn primary"
               onClick={proceed}
-              title={compareWith ? 'Compare positions (Enter)' : 'Next position (Enter)'}
+              title={compareWith ? 'Compare positions' : 'Next position'}
             >
               {compareWith ? 'Compare positions →' : 'Next →'}
-            </button>
+            </NextButton>
           )}
         </>
       ) : replay != null ? (

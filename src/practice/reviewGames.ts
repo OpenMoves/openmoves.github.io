@@ -3,13 +3,15 @@ import { parsePgn } from '../pgn/parse'
 import type { Color } from '../pgn/types'
 import { buildRepertoire, type Repertoire } from '../repertoire'
 import type { Account } from './accountHistory'
-import { createLineChecker, playerIssue, readGameLine, type CheckedGame, type SavedLine } from './gameCheck'
+import { checkLineNames, createLineChecker, playerIssue, readPublicLine, type CheckedGame, type SavedLine } from './gameCheck'
 import type { HistoryGame } from './gameHistory'
 import { RecentEncounters, type RecentSummary } from './recent'
 
 export interface ReviewSource {
   account: Account
   games: HistoryGame[]
+  /** Appended batches can be in arrival order until the account load finishes. */
+  live?: boolean
   /** Inclusive start and exclusive end in UTC milliseconds. */
   start: number
   end: number
@@ -40,21 +42,20 @@ export function combineBooks(books: Repertoire[]): Repertoire {
 
 // Large histories store some games as raw moves. Reuse recent parses while
 // allowing the browser to reclaim their position strings under memory pressure.
-const parsed = new WeakMap<HistoryGame, { pgn: string; line: WeakRef<SavedLine> }>()
+const parsed = new WeakMap<HistoryGame, { provider: Account['provider']; name: string; pgn: string; line: WeakRef<SavedLine> }>()
 
-async function readLine(game: HistoryGame, signal: AbortSignal) {
+async function readLine(game: HistoryGame, provider: Account['provider'], name: string, signal: AbortSignal) {
   const { pgn } = game
   const previous = parsed.get(game)
-  const saved = previous && previous.pgn === pgn && previous.line.deref()
-  if (saved) return saved
-  const line = await readGameLine(pgn, () => signal.throwIfAborted()).catch(() => null)
-  signal.throwIfAborted()
-  if (line) parsed.set(game, { pgn, line: new WeakRef(line) })
+  const saved = previous?.pgn === pgn && previous.provider === provider && previous.name === name && previous.line.deref()
+  if (saved) return checkLineNames(game, saved)
+  const line = await readPublicLine(game, provider, name, signal)
+  if (typeof line !== 'string') parsed.set(game, { provider, name, pgn, line: new WeakRef(line) })
   return line
 }
 
 /** Compare cached games only. Account attribution happens per source, but
- * the five latest encounters are shared across all selected sources. */
+ * the most recent encounters are shared across all selected sources. */
 export async function reviewGames(
   sources: ReviewSource[],
   rep: Repertoire,
@@ -62,69 +63,101 @@ export async function reviewGames(
   recent: boolean,
   signal: AbortSignal,
   onProgress?: (done: number, total: number) => void,
+  limit?: number,
 ): Promise<ReviewResult> {
-  signal.throwIfAborted()
-  const check = createLineChecker(rep, color, recent)
-  const visits = recent ? new RecentEncounters() : null
-  const rows: (CheckedGame & { time: number })[] = []
-  const seen = new Set<string>()
-  const skipped: Record<string, number> = Object.create(null)
-  const skip = (reason: string) => {
-    skipped[reason] = (skipped[reason] ?? 0) + 1
-  }
-  const total = sources.reduce((n, source) => n + source.games.length, 0)
-  let done = 0
-  let received = 0
-  let checked = 0
-  let lastYield = performance.now()
-  onProgress?.(done, total)
-  signal.throwIfAborted()
-  for (const { account, games, start, end } of sources) {
-    if (!(start < end)) throw new Error('Choose a valid game date range.')
-    const name = account.username.trim().toLowerCase()
-    const { provider } = account
-    for (const game of games) {
-      if (performance.now() - lastYield > 32) {
-        onProgress?.(done, total)
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        lastYield = performance.now()
-      }
-      signal.throwIfAborted()
-      done++
-      const { id, time, white, black } = game
-      if (!Number.isSafeInteger(time) || time <= 0 || time > Date.now()) {
-        received++
-        skip('Invalid game date')
-        continue
-      }
-      if (time < start || time >= end) continue
-      received++
-      const sourceId = provider + ':' + id
-      const issue = !id ? 'Missing game ID' : seen.has(sourceId) ? 'Duplicate games' : playerIssue(game, color, name)
-      if (issue) {
-        skip(issue)
-        continue
-      }
-      const line = game.line ?? await readLine(game, signal)
-      if (!line) {
-        skip('Invalid game or moves')
-        continue
-      }
-      if ((line.white && line.white.toLowerCase() !== white.toLowerCase()) ||
-          (line.black && line.black.toLowerCase() !== black.toLowerCase())) {
-        skip('Conflicting player names')
-        continue
-      }
-      seen.add(sourceId)
-      const date = new Date(time).toISOString().slice(0, 19).replace('T', ' ')
-      const row = { number: ++checked, provider, sourceId, time, date, white, black, error: '', ...check(line) }
-      if (visits) visits.add(row, time)
-      else rows.push(row)
+  return createReview(rep, color, recent, limit)(sources, signal, onProgress)
+}
+
+function extendsSource(next: ReviewSource | undefined, previous: ReviewSource) {
+  return !!next && next.account.provider === previous.account.provider &&
+    next.account.username === previous.account.username && next.start === previous.start && next.end === previous.end &&
+    next.games.length >= previous.games.length &&
+    (next.games === previous.games || previous.games.every((game, i) => next.games[i] === game))
+}
+
+export function extendsReview(next: ReviewSource[], previous: ReviewSource[]) {
+  return previous.every((source, i) => extendsSource(next[i], source))
+}
+
+// Live account snapshots append immutable records. Reuse the book index and
+// retained encounters, but rebuild on replacement, removal, or a filter change.
+// Never continue a partially mutated accumulator after cancellation.
+export function createReview(rep: Repertoire, color: Color, recent: boolean, limit?: number) {
+  let check: ReturnType<typeof createLineChecker> | undefined
+  function initial() {
+    return {
+      sources: [] as ReviewSource[],
+      seen: new Set<string>(),
+      skipped: Object.create(null) as Record<string, number>,
+      visits: recent ? new RecentEncounters(limit) : null,
+      rows: [] as (CheckedGame & { time: number })[],
+      received: 0, checked: 0,
     }
   }
-  rows.sort((a, b) => b.time - a.time)
-  rows.forEach((row, i) => { row.number = i + 1 })
-  onProgress?.(done, total)
-  signal.throwIfAborted()
-  return { rows, checked, received, skipped, recent: visits?.summary() }
+  let previous = initial()
+  return async (sources: ReviewSource[], signal: AbortSignal,
+    onProgress?: (done: number, total: number) => void): Promise<ReviewResult> => {
+    signal.throwIfAborted()
+    check ??= createLineChecker(rep, color, recent)
+    // One canonical pass after overlapping streams settle gives tied timestamps
+    // the same provider order and game numbers as reopening the saved histories.
+    const settled = sources.length > 1 && previous.sources.some(s => s.live) && !sources.some(s => s.live)
+    const state = !settled && extendsReview(sources, previous.sources) ? previous : initial()
+    previous = initial()
+    const { seen, skipped, rows, visits } = state
+    const skip = (reason: string) => {
+      skipped[reason] = (skipped[reason] ?? 0) + 1
+    }
+    const total = sources.reduce((n, source) => n + source.games.length, 0)
+    let done = state.sources.reduce((n, source) => n + source.games.length, 0)
+    let { received, checked } = state
+    let lastYield = performance.now()
+    onProgress?.(done, total)
+    signal.throwIfAborted()
+    for (const [index, { account, games, start, end }] of sources.entries()) {
+      if (!(start < end)) throw new Error('Choose a valid game date range.')
+      const name = account.username.trim().toLowerCase()
+      const { provider } = account
+      for (let i = state.sources[index]?.games.length ?? 0; i < games.length; i++) {
+        const game = games[i]
+        if (performance.now() - lastYield > 32) {
+          onProgress?.(done, total)
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          lastYield = performance.now()
+        }
+        signal.throwIfAborted()
+        done++
+        const { id, time, white, black } = game
+        if (!Number.isSafeInteger(time) || time <= 0 || time > Date.now()) {
+          received++
+          skip('Invalid game date')
+          continue
+        }
+        if (time < start || time >= end) continue
+        received++
+        const sourceId = provider + ':' + id
+        const issue = !id ? 'Missing game ID' : seen.has(sourceId) ? 'Duplicate games' : playerIssue(game, color, name)
+        if (issue) {
+          skip(issue)
+          continue
+        }
+        const line = game.line ? checkLineNames(game, game.line) : await readLine(game, provider, name, signal)
+        if (typeof line === 'string') {
+          skip(line)
+          continue
+        }
+        seen.add(sourceId)
+        const date = new Date(time).toISOString().slice(0, 19).replace('T', ' ')
+        const row = { number: ++checked, provider, sourceId, time, date, white, black, error: '', ...check(line) }
+        if (visits) visits.add(row, time)
+        else rows.push(row)
+      }
+    }
+    onProgress?.(done, total)
+    signal.throwIfAborted()
+    previous = { ...state, sources, checked, received }
+    // Rows already visible in an earlier snapshot must retain their numbering.
+    const sorted = rows.slice().sort((a, b) => b.time - a.time).map((row, i) => ({ ...row, number: i + 1 }))
+    return { rows: sorted, checked, received, skipped: { ...skipped }, recent: visits?.summary() }
+  }
 }

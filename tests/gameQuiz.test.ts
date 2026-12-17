@@ -68,14 +68,14 @@ it('shows each count once with a compact breakdown, retaining dates and partial 
     source: {
       query: { provider: 'lichess', username: 'Robin', from: '', to: '' },
       checked: 28, received: 39, skipped: { 'Non-standard games': 11 },
-      recent: { groups: [], encounters: 44, positions: 17 },
+      recent: { limit: 3, groups: [], encounters: 44, positions: 17 },
       partial: 'Loading cancelled.', cacheWarning: 'Saved games are unchanged.',
     },
   })
   expect(html).toContain('39 processed · 28 checked')
   expect(html.match(/11 skipped/g)).toHaveLength(1)
   expect(html).toMatch(/<summary[^>]*>11 skipped<\/summary>.*Non-standard games/)
-  expect(html).toContain('0 flagged / 17 positions')
+  expect(html).toContain('Last 3 · 0 flagged / 17 positions')
   expect(html).toMatch(/<details class="game-method">.*game starts \(UTC\).*No Stockfish evaluation.*<\/details>/)
   const visible = html.replace(/<details[^>]*>.*?<\/details>/gs, '')
   expect(visible).toContain('Partial results. Loading cancelled.')

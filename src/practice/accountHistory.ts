@@ -1,7 +1,7 @@
 import type { Color } from '../pgn/types'
 import type { KV } from '../storage/kv'
 import { plural } from '../ui/format'
-import { readGameLine } from './gameCheck'
+import { conflictingNames, invalidMoves, readPublicLine } from './gameCheck'
 import { historyEntries, historyInfo, historyKey, readHistory, type Coverage, type HistoryData, type HistoryGame } from './gameHistory'
 import { failure, lichessById, lichessHistory, providers, publicRecords, validateQuery, type GameQuery, type Provider } from './gameSources'
 
@@ -19,7 +19,6 @@ export interface AccountHistory {
 }
 
 const colors: Color[] = ['w', 'b']
-const invalidMoves = 'Invalid game or moves'
 const queryFor = (account: Account): GameQuery => ({ ...account, username: account.username.trim(), from: '', to: '' })
 
 function side(game: HistoryGame, name: string): Color | undefined {
@@ -183,15 +182,12 @@ async function* updates(
 }
 
 /** An isolated bad PGN in an otherwise complete initial download can be
- * kept for diagnostics. Contradictory player headers invalidate the batch. */
-async function validated(game: HistoryGame, signal: AbortSignal) {
+ * kept for diagnostics. Unresolved player conflicts invalidate the batch. */
+async function validated(game: HistoryGame, provider: Provider, name: string, signal: AbortSignal) {
   if (game.error || game.line) return game
-  const line = await readGameLine(game.pgn, () => signal.throwIfAborted()).catch(() => null)
-  signal.throwIfAborted()
-  if (!line) return { ...game, error: invalidMoves }
-  if ((line.white && line.white.toLowerCase() !== game.white.toLowerCase()) ||
-      (line.black && line.black.toLowerCase() !== game.black.toLowerCase())) return null
-  return { ...game, line }
+  const line = await readPublicLine(game, provider, name, signal)
+  if (line === conflictingNames) return null
+  return typeof line === 'string' ? { ...game, error: line } : { ...game, line }
 }
 
 function canMerge(record: HistoryGame, previous: HistoryGame | undefined, updating: boolean) {
@@ -231,6 +227,8 @@ export async function syncAccount(
   signal: AbortSignal,
   progress: (message: string) => void,
   recheckAll = false,
+  // New, validated records only. Saving still requires the whole export to succeed.
+  onBatch?: (games: HistoryGame[]) => void,
 ): Promise<AccountHistory> {
   const query = queryFor(account)
   const { name } = validateQuery(query, true)
@@ -266,6 +264,19 @@ export async function syncAccount(
     stage = message
     progress(stage + ' · ' + plural(records.size, 'game'))
   }
+  // Publish the first game promptly, then coalesce bursts. A timer also
+  // flushes small chunks while waiting for the next line or monthly archive.
+  let batch: HistoryGame[] = []
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let published = false
+  const publish = () => {
+    timer = undefined
+    if (!batch.length || signal.aborted) return
+    report()
+    onBatch?.(batch)
+    batch = []
+    published = true
+  }
   report()
   try {
     if (updating && recheck.size) report('Checking missing history')
@@ -298,7 +309,7 @@ export async function syncAccount(
       // Older Chess.com archives are yielded by reference from the local cache.
       mustConfirm.delete(game.id)
       if (game === previous || received.has(game.id)) continue
-      const record = await validated(game, signal)
+      const record = await validated(game, query.provider, name, signal)
       if (!record || !canMerge(record, previous, updating)) {
         invalid++
         continue
@@ -309,14 +320,23 @@ export async function syncAccount(
         if (parsedSize < 32 * 1024 * 1024) {
           parsedSize += JSON.stringify(record.line).length
           record.pgn = ''
+          delete record.chessCom
         } else delete record.line
       }
       records.set(record.id, record)
       if (received.size === 1) report()
+      if (onBatch && !previous) {
+        batch.push(record)
+        if (!published) publish()
+        else timer ??= setTimeout(publish, 350)
+      }
     }
   } catch (err) {
     signal.throwIfAborted()
     throw new Error(failure(err, site))
+  } finally {
+    clearTimeout(timer)
+    publish()
   }
   signal.throwIfAborted()
   const games = [...records.values()].sort(newestFirst)

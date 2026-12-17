@@ -1,6 +1,6 @@
 import type { Color } from '../pgn/types'
 import type { Repertoire } from '../repertoire'
-import { createLineChecker, readGameLine, playerIssue, type CheckedGame } from './gameCheck'
+import { checkLineNames, createLineChecker, noMovesPlayed, playerIssue, readPublicLine, type CheckedGame } from './gameCheck'
 import { HistoryWriter, readHistory, type HistoryGame, type HistoryOptions } from './gameHistory'
 import { RecentEncounters, type RecentSummary } from './recent'
 import { failure, providers, publicRecords, validateQuery, type GameQuery } from './gameSources'
@@ -39,9 +39,10 @@ export async function loadPublicGames(
   mode: 'first' | 'recent' = 'first',
   onSnapshot?: (data: PublicSnapshot) => void,
   history?: HistoryOptions,
+  encounterLimit?: number,
 ): Promise<PublicSnapshot> {
   const range = validateQuery(query, mode === 'recent')
-  const recent = range.allHistory ? new RecentEncounters() : null
+  const recent = range.allHistory ? new RecentEncounters(encounterLimit) : null
   const site = providers[range.provider]
   const check = createLineChecker(rep, color, range.allHistory)
   const local = history?.action === 'saved'
@@ -94,15 +95,9 @@ export async function loadPublicGames(
     if (!pgn && !game.line) return 'Missing moves'
     if (pgn.length > 256_000) return 'Game over 256,000 characters'
 
-    // Public player fields supply both sides even when the PGN has no
-    // headers. Never use contradictory headers to attribute a departure.
-    const line = game.line ?? await readGameLine(pgn, () => signal.throwIfAborted()).catch(() => null)
+    const line = game.line ? checkLineNames(game, game.line) : await readPublicLine(game, range.provider, range.name, signal)
     signal.throwIfAborted()
-    if (!line) return 'Invalid game or moves'
-    if (
-      (line.white && line.white.toLowerCase() !== white.toLowerCase()) ||
-      (line.black && line.black.toLowerCase() !== black.toLowerCase())
-    ) return 'Conflicting player names'
+    if (typeof line === 'string') return line
     if (writer) game.line = line
     const row = check(line)
     seen.add(id)
@@ -154,7 +149,7 @@ export async function loadPublicGames(
   const limited = !recent && checked === gameLimit
   const interrupted = !!partial && !limited
   if (recent && !partial) {
-    const expected = new Set(['You played White', 'You played Black', 'Duplicate games', 'Non-standard games', 'Unfinished or aborted'])
+    const expected = new Set(['You played White', 'You played Black', 'Duplicate games', 'Non-standard games', 'Unfinished or aborted', noMovesPlayed])
     if (Object.keys(skipped).some((reason) => !expected.has(reason)))
       partial = 'Some game records could not be checked. See skipped games for details.'
   }

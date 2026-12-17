@@ -3,7 +3,7 @@ import { parsePgnAsync } from '../pgn/parse'
 import type { Color, Game } from '../pgn/types'
 import { getLive, positionKey, type PNode, type RNode, type Repertoire } from '../repertoire'
 import { sideName } from '../ui/format'
-import type { Provider } from './gameSources'
+import type { Provider, RecordData } from './gameSources'
 
 type PlayedMove = Pick<RNode, 'san' | 'from' | 'to' | 'color' | 'moveNo'>
 
@@ -50,9 +50,9 @@ export function isSavedLine(value: unknown): value is SavedLine {
 const noMoves = 'Paste or upload a game PGN with moves.'
 
 function mainline(game: Game): SavedLine | string {
-  if (!game.root.children.length) return noMoves
   if (['white', 'black'].some((key) => game.headers.filter(([k]) => k.toLowerCase() === key).length > 1))
     return 'Duplicate player headers.'
+  if (!game.root.children.length) return noMoves
   const positions = [positionKey(game.startFen)]
   const moves: string[] = []
   for (let next = game.root.children[0]; next; next = next.children[0]) {
@@ -68,13 +68,68 @@ function mainline(game: Game): SavedLine | string {
   }
 }
 
-/** One public record must contain exactly one valid game. Never cache a legal prefix. */
-export async function readGameLine(text: string, onProgress?: (fraction: number) => void): Promise<SavedLine | null> {
+/** Never accept a legal prefix of a malformed game. */
+async function readOneGame(text: string, onProgress?: (fraction: number) => void) {
   if (!text || text.length > 256_000) return null
   const { games, warnings } = await parsePgnAsync(text, onProgress, { mainlineOnly: true })
-  if (warnings.length || games.length !== 1) return null
-  const line = mainline(games[0])
+  return warnings.length || games.length !== 1 ? null : games[0]
+}
+
+export async function readGameLine(text: string, onProgress?: (fraction: number) => void): Promise<SavedLine | null> {
+  const game = await readOneGame(text, onProgress)
+  if (!game) return null
+  const line = mainline(game)
   return typeof line === 'string' ? null : line
+}
+
+export const noMovesPlayed = 'No moves played'
+export const invalidMoves = 'Invalid game or moves'
+export const conflictingNames = 'Conflicting player names'
+
+export function checkLineNames(record: RecordData, line: SavedLine) {
+  if ((line.white && line.white.toLowerCase() !== record.white.toLowerCase()) ||
+      (line.black && line.black.toLowerCase() !== record.black.toLowerCase())) return conflictingNames
+  return line
+}
+
+// Chess.com puts a numeric ID in the archive URL and can put the game UUID
+// in the PGN Link. Require the same game, account, color and final position
+// before reconciling a different opponent name. Never follow the PGN link.
+function confirmsGame(record: RecordData, game: Game, name: string, final: string) {
+  const proof = record.chessCom
+  if (!proof || typeof proof.fen !== 'string' || positionKey(proof.fen) !== final ||
+      typeof proof.uuid !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(proof.uuid)) return false
+  const kind = /^https:\/\/www\.chess\.com\/game\/(live|daily)\/\d+$/i.exec(record.id)?.[1]
+  const links = game.headers.filter(([key]) => key.toLowerCase() === 'link')
+  if (!kind || links.length !== 1 ||
+      links[0][1].trim().toLowerCase() !== ('https://www.chess.com/game/' + kind + '/' + proof.uuid).toLowerCase()) return false
+  const white = playerName(game, 'White').toLowerCase()
+  const black = playerName(game, 'Black').toLowerCase()
+  if (!name || !white || !black || !record.white || !record.black || (white === name) === (black === name)) return false
+  return (white === name) === (record.white.toLowerCase() === name) &&
+    (black === name) === (record.black.toLowerCase() === name)
+}
+
+/** Shared by account imports, custom searches and replay of uncached moves. */
+export async function readPublicLine(
+  record: RecordData, provider: Provider, name: string, signal: AbortSignal,
+): Promise<SavedLine | typeof invalidMoves | typeof noMovesPlayed | typeof conflictingNames> {
+  const progress = () => signal.throwIfAborted()
+  const game = await readOneGame(record.pgn, progress).catch(() => null)
+  signal.throwIfAborted()
+  if (!game) return invalidMoves
+  const line = mainline(game)
+  if (typeof line === 'string') {
+    if (provider === 'chesscom' && line === noMoves && /^(1-0|0-1|1\/2-1\/2)$/.test(game.result) &&
+        getHeader(game, 'Result') === game.result && record.pgn.trimEnd().endsWith(game.result) &&
+        confirmsGame(record, game, name, positionKey(game.startFen)))
+      return noMovesPlayed
+    return invalidMoves
+  }
+  if (checkLineNames(record, line) !== conflictingNames) return line
+  if (provider === 'chesscom' && confirmsGame(record, game, name, line.positions.at(-1)!))
+    return { ...line, white: record.white, black: record.black }
+  return conflictingNames
 }
 
 /** Index live preparation once per comparison, never store book nodes or verdicts. */

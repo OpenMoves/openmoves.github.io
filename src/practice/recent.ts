@@ -1,7 +1,15 @@
 import { moveCounts, type DepartureGroup } from './departures'
 import type { CheckedGame, Encounter } from './gameCheck'
 
+export const defaultEncounterLimit = 5
+export const maxEncounterLimit = 20
+
+export function encounterLimit(value: number) {
+  return Number.isInteger(value) && value >= 1 && value <= maxEncounterLimit ? value : defaultEncounterLimit
+}
+
 export interface RecentSummary {
+  limit: number
   positions: number
   encounters: number
   groups: DepartureGroup[]
@@ -12,8 +20,6 @@ interface Visit extends Encounter {
   time: number
   order: number
 }
-
-const latest = 5
 
 function newestFirst(a: Visit, b: Visit) {
   return b.time - a.time || b.order - a.order || b.ply - a.ply
@@ -43,10 +49,15 @@ function groupFor(key: string, visits: Visit[]): DepartureGroup | null {
 }
 
 /** Both importers deduplicate before handing games to this accumulator.
- * Keep at most five visits per position, independent of arrival order. */
+ * Bound visits per position, independent of arrival order. */
 export class RecentEncounters {
   private positions = new Map<string, { visits: Visit[]; group?: DepartureGroup | null }>()
   private encounters = 0
+  private readonly limit: number
+
+  constructor(limit = defaultEncounterLimit) {
+    this.limit = encounterLimit(limit)
+  }
 
   // Providers stream newest first. PGNs specify their tie-breaker separately.
   add(game: CheckedGame, time: number, order = -game.number) {
@@ -54,10 +65,10 @@ export class RecentEncounters {
       this.encounters++
       const visits = this.positions.get(position.key)?.visits ?? []
       const visit = { game, time, order, position, ply }
-      if (visits.length === latest && newestFirst(visit, visits[latest - 1]) >= 0) continue
+      if (visits.length === this.limit && newestFirst(visit, visits[this.limit - 1]) >= 0) continue
       visits.push(visit)
       visits.sort(newestFirst)
-      if (visits.length > latest) visits.pop()
+      if (visits.length > this.limit) visits.pop()
       this.positions.set(position.key, { visits })
     }
   }
@@ -65,13 +76,13 @@ export class RecentEncounters {
   summary(): RecentSummary {
     const groups: DepartureGroup[] = []
     for (const [key, entry] of this.positions) {
-      // Older games often leave the five retained visits unchanged. Reuse
+      // Older games often leave the retained visits unchanged. Reuse
       // these immutable groups rather than rebuilding every live snapshot.
       if (entry.group === undefined) entry.group = groupFor(key, entry.visits)
       if (entry.group) groups.push(entry.group)
     }
     groups.sort((a, b) => b.games.length - a.games.length)
-    return { positions: this.positions.size, encounters: this.encounters, groups }
+    return { limit: this.limit, positions: this.positions.size, encounters: this.encounters, groups }
   }
 }
 
@@ -80,7 +91,7 @@ export type FileOrder = 'oldest' | 'newest'
 /** Never mix an unknown date with an invented timestamp. If any game lacks
  * a usable day the player must identify the order of the whole file.
  * For days with incomplete timestamps, use the chosen order within that day. */
-export function recentPgn(games: CheckedGame[], order?: FileOrder) {
+export function recentPgn(games: CheckedGame[], order?: FileOrder, limit?: number) {
   const missing = games.some((game) => game.time == null)
   const daysWithoutTimes = new Set(games.filter((g) => g.date.length === 10).map((g) => g.date))
   const byDate = !missing
@@ -91,7 +102,7 @@ export function recentPgn(games: CheckedGame[], order?: FileOrder) {
   })
   const tied = new Set(times).size !== times.length
   if (missing && games.length > 1 && !order) return { missing, tied, summary: null }
-  const recent = new RecentEncounters()
+  const recent = new RecentEncounters(limit)
   games.forEach((game, i) => recent.add(game, times[i], order === 'newest' ? -game.number : game.number))
   return { missing, tied, summary: recent.summary() }
 }

@@ -3,6 +3,7 @@ import { START_FEN, type Color } from '../pgn/types'
 import { positionKey, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { Arrow, type BoardArrow } from '../ui/Board'
+import { NextButton, plainKey } from '../ui/NextButton'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Continuation, MoveEntry } from './Continuation'
 import { QuizTurn } from './GameQuiz'
@@ -13,6 +14,7 @@ import { unlockAudio } from './sound'
 
 interface Props {
   groups: DepartureGroup[]
+  encounterLimit?: number
   index: number
   anchor: DepartureGroup
   loading: boolean
@@ -48,7 +50,7 @@ function positionLabel(result: GameCheck, hideLine = false) {
 }
 
 export function DepartureBoard({
-  groups, index, anchor, loading, color, settings, practicing, quiz, partial, detail, score, children,
+  groups, encounterLimit, index, anchor, loading, color, settings, practicing, quiz, partial, detail, score, children,
   onSelect, onMatches, onView, onPractice,
 }: Props) {
   const panel = useRef<HTMLElement>(null)
@@ -88,7 +90,7 @@ export function DepartureBoard({
   }
 
   const navigate = useEffectEvent((event: KeyboardEvent) => {
-    if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.defaultPrevented) return
+    if (!plainKey(event) || event.repeat) return
     const target = event.target instanceof HTMLElement ? event.target : null
     const inList = !!target?.closest('.departure-groups')
     if (target?.closest('input, textarea, select, summary, .promote, .context, .game-score, .checked-games, details') || target?.isContentEditable) return
@@ -97,6 +99,9 @@ export function DepartureBoard({
       window.history.back()
       return
     }
+    // Only ranked rows use arrows to move focus. Elsewhere the visible
+    // position Next button owns forward navigation.
+    if (!inList && (event.key === 'ArrowRight' || event.key === 'ArrowDown')) return
     const positions = {
       ArrowUp: index - 1, ArrowLeft: index - 1, ArrowDown: index + 1, ArrowRight: index + 1,
       Home: 0, End: groups.length - 1,
@@ -148,7 +153,10 @@ export function DepartureBoard({
           </button>
         )}
       </div>
-      {retired && <p role="status" className="muted">No longer flagged. The latest five encounters are all in prep.</p>}
+      {retired && <p role="status" className="muted">
+        No longer flagged. {encounterLimit === 1 ? 'Your latest move here was in prep.'
+          : `Your last ${encounterLimit} moves here were in prep.`}
+      </p>}
     </>
   )
   function replay() {
@@ -199,7 +207,7 @@ export function DepartureBoard({
         </div>
         {!groups.length && <p>No positions are currently flagged.</p>}
         <p className="muted small">
-          {visits ? 'Departures in up to five encounters per position.' : 'First departures from your prep.'}
+          {encounterLimit ? `Departures in up to ${plural(encounterLimit, 'encounter')} per position.` : 'First departures from your prep.'}
         </p>
       </section>}
 
@@ -210,14 +218,15 @@ export function DepartureBoard({
               ← Prev
             </button>
             <strong aria-live="polite">{retired ? 'Unranked' : `Position ${index + 1} of ${groups.length}`}</strong>
-            <button
+            <NextButton
+              positionKey={group.key}
               className={last ? 'btn' : 'btn primary'}
               aria-label="Next position"
               aria-disabled={last}
               onClick={last ? undefined : () => select(index + 1)}
             >
               Next →
-            </button>
+            </NextButton>
           </div>
           {quiz ? (
             <QuizTurn
@@ -236,7 +245,7 @@ export function DepartureBoard({
               }}
             />
           ) : <AnalysisTurn
-            key={[group.key, detail?.number, detail && ply, practicing, attempt].join('/')}
+            key={[group.key, detail?.sourceId ?? detail?.number, detail && ply, practicing, attempt].join('/')}
             loading={loading}
             prepared={prepared}
             previous={moves[ply - 1]}

@@ -5,7 +5,7 @@ import { useMemo, useSyncExternalStore } from 'react'
 import type { Color } from './pgn/types'
 import { sideSlug, validId } from './storage/keys'
 
-export type Page = 'reduce' | 'practice' | 'games'
+export type Page = 'reduce' | 'practice' | 'games' | 'data'
 
 export interface Route {
   page: Page
@@ -21,6 +21,7 @@ export interface Route {
 
 export function parseRoute(hash: string): Route {
   const parts = hash.split('?')[0].replace(/^#\/?/, '').replace(/\/$/, '').split('/')
+  if (parts[0] === 'data') return { page: 'data', color: null }
   if (parts[0] === 'games') {
     const drill = parts.at(-1) === 'practice'
     if (drill) parts.pop()

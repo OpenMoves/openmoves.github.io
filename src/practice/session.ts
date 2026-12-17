@@ -1,5 +1,5 @@
-// A session owns a fixed set of targets. Due dates, alternatives, and warm-ups
-// still belong to the full repertoire. Nothing here is persisted.
+// A review or extra round has a fixed budget. Learning covers the selected
+// unseen moves and their retries. Only card progress is persisted.
 import { pathTo, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { plural } from '../ui/format'
@@ -7,7 +7,7 @@ import type { Exercise } from './deck'
 import { practiceLine } from './lines'
 import { pairedReview, type ReviewPick } from './pairedReview'
 import type { StartOverride } from './playback'
-import { pickNext, type Attempt, type Progress } from './srs'
+import { MAX_RETRY_GAP, pickNext, type Attempt, type Progress } from './srs'
 
 export interface Session {
   mode: 'review' | 'learn' | 'extra' | 'target'
@@ -40,7 +40,6 @@ export function positionSession(prepared: RNode[]): Session {
 }
 
 const REVIEW_SIZE = 10
-const LEARN_SIZE = 5
 
 /** Offer due and new material separately. Use the scheduler's priority for a
  * backlog and the deck's prerequisite-first order for new moves. */
@@ -50,7 +49,7 @@ export function sessionChoices(deck: Exercise[], progress: Progress, now: number
   for (const item of deck) {
     const card = progress[item.key]
     if (!card) {
-      if (fresh.length < LEARN_SIZE) fresh.push(item)
+      fresh.push(item)
     } else if (card.due <= now) due.push(item)
   }
 
@@ -113,7 +112,10 @@ export function nextInSession(
   const { remaining, retries } = sessionProgress(session, history)
   const eligible = (item: Exercise) => remaining.has(item.key) || retries.has(item.key)
   const available = deck.filter(eligible)
-  const next = pickNext(available, progress, now, history, session.mode === 'extra', settings)
+  // Longer drills still only need the latest gap's worth of attempts for
+  // spacing. Avoid scanning the full history for each unseen move.
+  const recent = history.slice(0, MAX_RETRY_GAP)
+  const next = pickNext(available, progress, now, recent, session.mode === 'extra', settings)
   // A targeted question may be early or have unseen prerequisites. A filter
   // change can also leave an eligible card without its original route.
   const target = next ?? available[0]
@@ -129,7 +131,7 @@ export function nextInSession(
     previous,
     Math.random() < 0.5,
     settings.compareSquares,
-    history,
+    recent,
     settings,
   )
   if (pick.item && !eligible(pick.item)) {

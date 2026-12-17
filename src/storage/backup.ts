@@ -1,18 +1,32 @@
-// Everything the site remembers, as one JSON file, and back. Browser storage belongs to one
-// web address, so this is also how to take your files and progress along when the site
-// moves (say from a github.io address to its own domain), or to another browser.
+// Everything OpenMoves keeps in this browser, as one JSON file, and back. Browser storage
+// belongs to one web address, so this is also how to take your files and progress along
+// when the site moves (say from a github.io address to its own domain), or to another browser.
+//
+// Version 3 holds every entry and preference (see registry.ts), including saved games,
+// usernames and Games choices, and restoring it replaces all of them. Versions 1 and 2 held
+// repertoires, progress and settings: restoring one of those leaves the rest alone.
 
-import { parseSlotKey, PRACTICE_DEFAULTS_KEY } from './keys'
-import type { KV } from './kv'
+import { providers } from '../practice/gameSources'
+import { newGeneration } from './generation'
+import { parseSlotKey, PRACTICE_DEFAULTS_KEY, type Part } from './keys'
+import { StaleDataError, type KV } from './kv'
+import { PreferenceError, replaceData } from './replace'
+import {
+  GENERATION_KEY,
+  isOwnedLocalKey,
+  isRepertoireEntry,
+  LEGACY_PREF_KEYS,
+  localCategory,
+  ownedLocalItems,
+  isStoredData,
+  parseHistoryKey,
+  type LocalStore,
+} from './registry'
 
 // Keep the original file identifier so both versions can read each other's backups.
 const APP = 'OpenUp'
 const KIND = 'backup'
-const VERSION = 2
-
-/** Small preferences kept in localStorage. */
-const PREF_KEYS = ['openup.prefs.v1', 'openup.engine.v1']
-const isBackupKey = (key: string) => key === PRACTICE_DEFAULTS_KEY || !!parseSlotKey(key)
+export const BACKUP_VERSION = 3
 
 export interface Backup {
   app: typeof APP
@@ -23,41 +37,167 @@ export interface Backup {
   prefs: Record<string, string>
 }
 
-type Prefs = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null
+/** A backup after `checkBackup`: only what restoring it would write. */
+export interface CheckedBackup extends Backup {
+  /** `all` replaces everything saved here; `repertoires` (versions 1–2) keeps games, usernames and Games choices. */
+  scope: 'all' | 'repertoires'
+  /** Items restoring will leave out, and why. */
+  skipped: string[]
+}
 
-export async function makeBackup(kv: KV, prefs: Prefs, now = new Date()): Promise<Backup> {
+export class BackupError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'BackupError'
+  }
+}
+
+/** A consistent copy of every OpenMoves entry and preference in this browser. */
+export async function makeBackup(kv: KV, ls: LocalStore | null, now = new Date()): Promise<Backup> {
   const data: Record<string, unknown> = {}
-  for (const k of (await kv.keys()).sort()) {
-    if (!isBackupKey(k)) continue
-    const v = await kv.get(k)
-    if (v !== undefined) data[k] = v
+  for (const [key, value] of await kv.entries()) {
+    if (isStoredData(key) && value !== undefined) data[key] = value
   }
-  const p: Record<string, string> = {}
-  for (const k of PREF_KEYS) {
-    const v = prefs?.getItem(k)
-    if (v != null) p[k] = v
+  const prefs = Object.fromEntries(ownedLocalItems(ls))
+  return { app: APP, kind: KIND, version: BACKUP_VERSION, exportedAt: now.toISOString(), data, prefs }
+}
+
+export const backupIsEmpty = (b: Backup) => !Object.keys(b.data).length && !Object.keys(b.prefs).length
+
+/** The file contents in pieces, so that large libraries never become one huge string. */
+export function backupParts({ app, kind, version, exportedAt, data, prefs }: Backup): string[] {
+  const parts = [JSON.stringify({ app, kind, version, exportedAt }).slice(0, -1), ',"data":{']
+  let first = true
+  for (const [key, value] of Object.entries(data)) {
+    parts.push((first ? '' : ',') + JSON.stringify(key) + ':', JSON.stringify(value) ?? 'null')
+    first = false
   }
-  return { app: APP, kind: KIND, version: VERSION, exportedAt: now.toISOString(), data, prefs: p }
+  parts.push('},"prefs":', JSON.stringify(prefs), '}')
+  return parts
+}
+
+export function backupFileName(b: Pick<Backup, 'exportedAt'>): string {
+  return `openmoves-backup-${b.exportedAt.slice(0, 10)}.json`
+}
+
+// ---- reading a file ------------------------------------------------------------------------
+
+const notBackup = 'This is not an OpenMoves backup file.'
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const PART_NAMES: Record<Part, string> = {
+  meta: 'name',
+  text: 'PGN',
+  original: 'original PGN',
+  state: 'Reduce review',
+  settings: 'settings',
+  progress: 'progress',
+  summary: 'progress counts',
+}
+
+const indexes = (v: unknown) => Array.isArray(v) && v.every(n => Number.isSafeInteger(n) && n >= 0)
+
+function validPart(part: Part, value: unknown): boolean {
+  if (part === 'text') return typeof value === 'string' && !!value.trim()
+  if (!isRecord(value)) return false
+  switch (part) {
+    case 'meta':
+      return typeof value.fileName === 'string' && typeof value.hash === 'string'
+    case 'original':
+      return typeof value.text === 'string' && !!value.text.trim() && (value.chapters == null || indexes(value.chapters))
+        && (value.hiddenSelections == null || indexes(value.hiddenSelections))
+    case 'state':
+      return indexes(value.disabled) && indexes(value.reviewed)
+    case 'progress':
+      return Object.values(value).every(card => isRecord(card) && Number.isFinite(card.due) && Number.isInteger(card.stage))
+    case 'summary':
+      return Array.isArray(value.moves) || Array.isArray(value.lines)
+    case 'settings':
+      return (value.chapters == null || indexes(value.chapters)) &&
+        (value.autoNext === undefined || typeof value.autoNext === 'boolean') &&
+        (value.advanceDelay === undefined || Number.isFinite(value.advanceDelay))
+  }
+}
+
+function validHistory(key: string, value: unknown): boolean {
+  const parsed = parseHistoryKey(key)!
+  if (!isRecord(value) || !isRecord(value.query)) return false
+  const { provider, username } = value.query
+  if (provider !== parsed.provider || typeof username !== 'string') return false
+  if (username.trim().toLowerCase() !== parsed.username) return false
+  if (!Number.isSafeInteger(value.count) || !Number.isSafeInteger(value.savedAt)) return false
+  return !parsed.games || (Array.isArray(value.games) && value.games.length === value.count &&
+    value.games.every(game => isRecord(game) && typeof game.id === 'string' && typeof game.pgn === 'string' &&
+      typeof game.white === 'string' && typeof game.black === 'string' && Number.isSafeInteger(game.time)))
+}
+
+/** Why an entry can't be restored, or null when it can. */
+function entryProblem(key: string, value: unknown, scope: CheckedBackup['scope']): string | null {
+  const slot = parseSlotKey(key)
+  if (slot) {
+    if (validPart(slot.part, value)) return null
+    const tool = slot.tool === 'practice' ? 'Practice' : 'Reduce'
+    return `${tool} ${slot.slot.color === 'w' ? 'White' : 'Black'}: damaged ${PART_NAMES[slot.part]}`
+  }
+  if (key === PRACTICE_DEFAULTS_KEY) return validPart('settings', value) ? null : 'Damaged settings for new repertoires'
+  const history = parseHistoryKey(key)
+  if (history && scope === 'all') {
+    if (validHistory(key, value)) return null
+    return `Damaged saved games: ${providers[history.provider]} · ${history.username}`
+  }
+  return `Unrecognized item: ${key.length > 60 ? key.slice(0, 57) + '…' : key}`
+}
+
+/** Checks a parsed backup without changing anything. Throws a BackupError with a readable message. */
+export function checkBackup(input: unknown): CheckedBackup {
+  if (!isRecord(input) || input.app !== APP || input.kind !== KIND || !isRecord(input.data)) {
+    throw new BackupError(notBackup)
+  }
+  const { version } = input
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) throw new BackupError(notBackup)
+  if (version > BACKUP_VERSION) {
+    throw new BackupError('This backup was made by a newer version of OpenMoves. Reload the page and try again.')
+  }
+  const scope = version >= 3 ? 'all' : 'repertoires'
+  if (scope === 'all' && !isRecord(input.prefs)) throw new BackupError(notBackup)
+  const exportedAt = typeof input.exportedAt === 'string' ? input.exportedAt : ''
+
+  const skipped: string[] = []
+  const data: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(input.data)) {
+    // Absent values and another browser's generation were never data.
+    if (value === null || value === undefined || key === GENERATION_KEY) continue
+    const problem = entryProblem(key, value, scope)
+    if (problem) skipped.push(problem)
+    else data[key] = value
+  }
+  const prefs: Record<string, string> = {}
+  for (const [key, value] of Object.entries(isRecord(input.prefs) ? input.prefs : {})) {
+    const allowed = scope === 'all' ? isOwnedLocalKey(key) : (LEGACY_PREF_KEYS as readonly string[]).includes(key)
+    if (allowed && typeof value === 'string') prefs[key] = value
+    else if (isOwnedLocalKey(key) || scope === 'all') skipped.push(`Unrecognized preference: ${key.slice(0, 60)}`)
+  }
+  if (!Object.keys(data).length && !Object.keys(prefs).length) {
+    throw new BackupError(
+      skipped.length ? 'This backup is damaged. Nothing in it can be restored.' : 'This backup contains no OpenMoves data.',
+    )
+  }
+  return { app: APP, kind: KIND, version, exportedAt, data, prefs, scope, skipped }
 }
 
 /** Reads a backup file; throws with a readable message when it isn't one. */
-export function parseBackup(text: string): Backup {
-  let b: Partial<Backup>
+export function parseBackup(text: string): CheckedBackup {
+  let parsed: unknown
   try {
-    b = JSON.parse(text) as Partial<Backup>
+    parsed = JSON.parse(text)
   } catch {
-    throw new Error('This is not an OpenMoves backup file.')
+    throw new BackupError(notBackup)
   }
-  if (!b || b.app !== APP || b.kind !== KIND || typeof b.data !== 'object' || b.data === null) {
-    throw new Error('This is not an OpenMoves backup file.')
-  }
-  if (typeof b.version !== 'number' || b.version > VERSION) {
-    throw new Error('This backup was made by a newer version of OpenMoves. Reload the page and try again.')
-  }
-  return { ...b, prefs: b.prefs ?? {} } as Backup
+  return checkBackup(parsed)
 }
 
-/** What a backup holds, for the question before restoring it. */
+/** Repertoires in a backup, for the question before restoring it. */
 export function describeBackup(b: Backup): string[] {
   const out: string[] = []
   for (const tool of ['reduce', 'practice'] as const) {
@@ -76,20 +216,58 @@ export function describeBackup(b: Backup): string[] {
   return out
 }
 
-/** Replaces everything saved in this browser with the backup. */
-export async function restoreBackup(kv: KV, prefs: Prefs, b: Backup): Promise<void> {
-  if (!kv.persistent) throw new Error('Restore requires browser storage.')
-  const entries: Record<string, unknown> = {}
-  for (const k of await kv.keys()) if (isBackupKey(k)) entries[k] = undefined
-  for (const [k, v] of Object.entries(b.data)) if (isBackupKey(k)) entries[k] = v
-  await kv.put(entries)
-  for (const k of PREF_KEYS) {
-    try {
-      const v = b.prefs[k]
-      if (typeof v === 'string') prefs?.setItem(k, v)
-      else prefs?.removeItem(k)
-    } catch {
-      // preferences are optional
-    }
+export interface BackupSummary {
+  repertoires: number
+  /** Accounts with saved games, as “Lichess · name”. */
+  games: string[]
+  usernames: string[]
+  settings: boolean
+}
+
+/** Everything else in a backup, by kind. */
+export function summarizeBackup(b: Backup): BackupSummary {
+  const accounts = new Set<string>()
+  let repertoires = 0
+  let settings = false
+  for (const key of Object.keys(b.data)) {
+    const slot = parseSlotKey(key)
+    if (slot?.part === 'meta') repertoires++
+    if (key === PRACTICE_DEFAULTS_KEY) settings = true
+    const history = parseHistoryKey(key)
+    if (history) accounts.add(`${providers[history.provider]} · ${history.username}`)
   }
+  const usernames: string[] = []
+  for (const [key, value] of Object.entries(b.prefs)) {
+    const category = localCategory(key)
+    if (category === 'username') {
+      const provider = key.slice(key.lastIndexOf('.') + 1) as keyof typeof providers
+      usernames.push(`${providers[provider]} · ${value}`)
+    } else if (category && category !== 'legacy') settings = true
+  }
+  return { repertoires, games: [...accounts].sort(), usernames: usernames.sort(), settings }
+}
+
+// ---- restoring -----------------------------------------------------------------------------
+
+export interface RestoreReport {
+  entries: number
+  prefs: number
+  /** Preferences in the backup that couldn't be written here (no localStorage). */
+  prefsNotRestored: number
+}
+
+/** Restore a checked backup. Older backups only replace repertoires and their two preferences. */
+export async function restoreBackup(kv: KV, ls: LocalStore | null, b: Backup): Promise<RestoreReport> {
+  if (!kv.persistent) throw new BackupError('Restore requires browser storage.')
+  const plan = checkBackup(b)
+  const legacy = plan.scope === 'repertoires'
+  try {
+    await replaceData(kv, { ...plan.data, [GENERATION_KEY]: newGeneration() },
+      legacy ? isRepertoireEntry : isStoredData, ls, plan.prefs, legacy)
+  } catch (error) {
+    if (error instanceof StaleDataError || error instanceof PreferenceError) throw error
+    throw new BackupError('Couldn’t restore the backup. Check available browser storage. Nothing was changed.')
+  }
+  const count = Object.keys(plan.prefs).length
+  return { entries: Object.keys(plan.data).length, prefs: ls ? count : 0, prefsNotRestored: ls ? 0 : count }
 }

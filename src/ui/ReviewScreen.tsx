@@ -7,6 +7,7 @@ import { loadPrefs, savePrefs } from '../prefs'
 import {
   arrival,
   chapterSurvival,
+  DEFAULT_FILTER,
   isLive,
   markChanged,
   orderRank,
@@ -29,6 +30,7 @@ import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
 import { moveText, repertoireName, sideName } from './format'
 import { Logo } from './Logo'
+import { NextButton } from './NextButton'
 import { Outline } from './Outline'
 import { Warnings } from './Warnings'
 
@@ -67,9 +69,8 @@ const ORDERS: { id: Order; label: string }[] = [
 ]
 
 function startId(rep: Repertoire, initial: ReviewPosition | null, color: Color, order: Order): number | null {
-  const saved = initial?.currentId != null ? rep.positions[initial.currentId] : undefined
-  if (saved && saved.moves.length > 1 && isLive(rep, saved)) return saved.id
-  return visibleBranches(rep, initial?.filter ?? 'all', color, order)[0]?.id ?? null
+  const list = visibleBranches(rep, initial?.filter ?? DEFAULT_FILTER, color, order)
+  return (list.find(p => p.id === initial?.currentId) ?? list[0])?.id ?? null
 }
 
 /** A playable line must reach our first turn without passing through a null move. */
@@ -83,7 +84,7 @@ function hasPracticeMove(rep: Repertoire, color: Color): boolean {
 export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const rep = doc.rep
   const [version, bump] = useReducer((v: number) => v + 1, 0)
-  const [filter, setFilter] = useState<SideFilter>(initial?.filter ?? 'all')
+  const [filter, setFilter] = useState<SideFilter>(initial?.filter ?? DEFAULT_FILTER)
   const [order, setOrder] = useState<Order>(() => initial?.order ?? loadPrefs().order)
   const [currentId, setCurrentId] = useState<number | null>(() => startId(rep, initial, color, order))
   const [atEnd, setAtEnd] = useState(!!initial?.atEnd && rep.original.branches > 0)
@@ -229,12 +230,21 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 
   /** After the filter or side changes, stay put if possible, else move to the nearest match. */
   const refocus = (list: PNode[]) => {
-    if (atEnd || (current && list.includes(current))) return
+    if (!list.length) {
+      setCurrentId(null)
+      setAtEnd(false)
+      setPreview(null)
+      setHoverChild(null)
+      return
+    }
+    if (current && list.includes(current)) return
     go(list.find((b) => keyOf(b) > keyOf(current)) ?? list[list.length - 1])
   }
 
   const changeFilter = (f: SideFilter) => {
+    if (f === filter) return
     setFilter(f)
+    setAtEnd(false)
     refocus(visibleBranches(rep, f, color, order))
   }
 
@@ -301,10 +311,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       return
     }
     switch (e.key) {
-      case 'ArrowRight':
-        e.preventDefault()
-        goNext()
-        break
       case 'ArrowLeft':
         e.preventDefault()
         goPrev()
@@ -438,9 +444,9 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
                   <button className="btn" onClick={goPrev} disabled={!canPrev} title="Previous position (←)">
                     ← Prev
                   </button>
-                  <button className="btn primary" onClick={goNext} disabled={atEnd || !current} title="Next position (→)">
+                  <NextButton className="btn primary" onClick={goNext} disabled={atEnd || !current} suspended={downloadOpen || saving}>
                     Next →
-                  </button>
+                  </NextButton>
                 </div>
               )}
             </div>

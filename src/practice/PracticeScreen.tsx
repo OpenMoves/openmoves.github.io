@@ -1,10 +1,11 @@
 // A practice file: its settings and progress, and the sessions played from it.
 
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
 import { navigate, useRoute } from '../router'
 import type { Color } from '../pgn/types'
-import { resetProgress, saveProgress, saveSettings, store, type PracticeSettings } from '../storage/slots'
+import type { Guard } from '../storage/generation'
+import { resetProgress, saveProgress, saveSettings, saveSummary, slotKey, type PracticeSettings } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
 import { confirm } from '../ui/dialogs'
 import { plural, repertoireName, sideName, timeAgo } from '../ui/format'
@@ -23,12 +24,14 @@ import { answer, countMoves, summarize, type Outcome, type Progress } from './sr
 import { Trainer } from './Trainer'
 
 interface Props {
+  guard: Guard
   color: Color
   doc: PracticeDoc
   onBack(): void
 }
 
-export function PracticeScreen({ color, doc, onBack }: Props) {
+export function PracticeScreen({ color, doc, onBack, guard }: Props) {
+  const { kv } = guard
   const { rep } = doc
   const { games: checking, drill } = useRoute()
   const fromSetup = useRef(!checking)
@@ -39,6 +42,7 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
   const [running, setRunning] = useState<{ session: Session; id: number } | null>(null)
   const [study, setStudy] = useState<StudyView | null>(null)
   const [saveFailed, setSaveFailed] = useState(false)
+  const [notice, setNotice] = useState<string>()
   // Changing depth only filters the existing deck. No parsing or rebuilding paths mid-session.
   const all = useMemo(() => {
     const lines = buildLines(rep, { color, maxMove: null, chapters: settings.chapters })
@@ -48,6 +52,7 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
   const deepest = useMemo(() => all.reduce((n, item) => Math.max(n, item.move.moveNo), 1), [all])
 
   const start = (session: Session) => {
+    setNotice(undefined)
     setStudy(null)
     if (settings.sound !== false) unlockAudio(settings.soundSet)
     setRunning((prev) => ({ session, id: (prev?.id ?? 0) + 1 }))
@@ -60,6 +65,7 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
   }, [drill, batch, doc.slot])
   useLayoutEffect(() => {
     setRunning(null)
+    setNotice(undefined)
     setStudy(null)
     if (checking) window.scrollTo(0, 0)
     else if (wasChecking.current) {
@@ -73,26 +79,68 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
     window.scrollTo(0, 0)
   }, [running])
 
+  // A write may still be in flight even when the debounce queue is empty.
+  const settingsWrite = useRef<Promise<boolean> | null>(null)
+  const progressWrite = useRef<Promise<boolean> | null>(null)
+  const track = useCallback((write: Promise<void>) => write.then(() => true, () => {
+    setSaveFailed(true)
+    return false
+  }), [])
   useEffect(() => {
-    void saveSettings(store(), doc.slot, settings).catch(() => setSaveFailed(true))
-  }, [doc.slot, settings])
+    if (settings !== doc.settings) settingsWrite.current = track(saveSettings(kv, doc.slot, settings))
+  }, [doc, kv, settings, track])
 
   // Progress (and the counts on the start page) are saved shortly after each answer, and
   // whatever is still waiting when the page is hidden or left.
+  // A remount can receive an older document. Opening it must never write
+  // that snapshot back over answers, settings or newer library counts.
+  // A refreshed memo can allocate a new deck for exactly the same selection.
+  // Only a user change to depth/chapters warrants replacing a saved summary.
+  const selectionEdited = useRef(false)
+  const changeSettings = (next: PracticeSettings) => {
+    if (next.maxMove !== settings.maxMove || next.chapters !== settings.chapters) selectionEdited.current = true
+    setNotice(undefined)
+    setSettings(next)
+  }
   const pending = useRef<{ progress: Progress; deck: Exercise[] } | null>(null)
-  const flush = useEffectEvent(() => {
+  const flush = useCallback(() => {
     const p = pending.current
     if (!p) return
     pending.current = null
-    void saveProgress(store(), doc.slot, p.progress, summarize(p.deck, p.progress, Date.now())).catch(() =>
-      setSaveFailed(true),
-    )
-  })
+    const summary = () => summarize(p.deck, p.progress, Date.now())
+    if (p.progress !== doc.progress) {
+      progressWrite.current = track(saveProgress(kv, doc.slot, p.progress, summary()))
+    } else if (selectionEdited.current) {
+      progressWrite.current = track(saveSummary(kv, doc.slot, summary()))
+    } else {
+      // A new import may not have a library count yet.
+      progressWrite.current = track(kv.get<{ moves?: unknown }>(slotKey('practice', doc.slot, 'summary')).then(cached => {
+        if (!Array.isArray(cached?.moves)) return saveSummary(kv, doc.slot, summary())
+      }))
+    }
+  }, [doc, kv, track])
+
+  async function saveBeforeLeaving() {
+    flush()
+    if (saveFailed) {
+      // Retry just the failed write, using the latest values.
+      if (await settingsWrite.current === false) settingsWrite.current = track(saveSettings(kv, doc.slot, settings))
+      if (await progressWrite.current === false) {
+        pending.current = { progress, deck }
+        flush()
+      }
+    }
+    const writes = await Promise.all([progressWrite.current, settingsWrite.current])
+    if (writes.includes(false) || !(await guard.check())) return false
+    setSaveFailed(false)
+    return true
+  }
+
   useEffect(() => {
     pending.current = { progress, deck }
     const t = setTimeout(() => flush(), 400)
     return () => clearTimeout(t)
-  }, [progress, deck])
+  }, [progress, deck, flush])
   useEffect(() => {
     const onHide = () => document.visibilityState === 'hidden' && flush()
     document.addEventListener('visibilitychange', onHide)
@@ -100,7 +148,7 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
       document.removeEventListener('visibilitychange', onHide)
       flush()
     }
-  }, [])
+  }, [flush])
 
   const record = (card: string, outcome: Outcome, confusedWith?: string) =>
     setProgress((p) => ({ ...p, [card]: answer(p[card], outcome, Date.now(), confusedWith, settings) }))
@@ -121,7 +169,8 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
     const queued = pending.current
     pending.current = null
     try {
-      await resetProgress(store(), doc.slot)
+      await resetProgress(kv, doc.slot)
+      setNotice(undefined)
       setProgress({})
     } catch {
       pending.current ??= queued
@@ -137,14 +186,20 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
         deck={deck}
         deepest={deepest}
         saveFailed={saveFailed}
-        onSettings={setSettings}
+        onSettings={changeSettings}
         progress={progress}
         settings={settings}
         key={running.id}
         session={running.session}
         onContinue={start}
         onAnswer={record}
-        onExit={() => setRunning(null)}
+        onSave={saveBeforeLeaving}
+        onExit={message => {
+          // Returning to setup keeps this document and its pending writes alive.
+          flush()
+          setNotice(message)
+          setRunning(null)
+        }}
       />
     )
   }
@@ -192,7 +247,9 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
         color={color}
         doc={doc}
         settings={settings}
-        onSettings={setSettings}
+        onSettings={changeSettings}
+        notice={notice}
+        onRetrySave={saveBeforeLeaving}
         deck={deck}
         deepest={deepest}
         saveFailed={saveFailed}
@@ -215,7 +272,7 @@ export function PracticeScreen({ color, doc, onBack }: Props) {
   )
 }
 
-function focusHeading(node: HTMLHeadingElement | null) {
+function focusHeading(node: HTMLElement | null) {
   // A reattached heading must not take focus from the current result or move input.
   if (document.activeElement === document.body) node?.focus({ preventScroll: true })
 }
@@ -229,6 +286,8 @@ interface SetupProps {
   deepest: number
   saveFailed: boolean
   progress: Progress
+  notice?: string
+  onRetrySave(): Promise<boolean>
   onStart(session: Session): void
   onStudy(view: StudyView): void
   onBack(): void
@@ -244,6 +303,8 @@ function Setup({
   deepest,
   saveFailed,
   progress,
+  notice,
+  onRetrySave,
   onStart,
   onStudy,
   onBack,
@@ -282,7 +343,12 @@ function Setup({
           </div>
         </section>
         <Warnings warnings={doc.warnings} />
-        {saveFailed && <p className="warn">Couldn’t save your progress. Check your browser’s storage settings.</p>}
+        {notice && <p role="status" tabIndex={-1} ref={focusHeading}>{notice}</p>}
+        {saveFailed && (
+          <p className="warn" role="alert">
+            Couldn’t save progress or settings. <button className="link" onClick={() => void onRetrySave()}>Retry</button>
+          </p>
+        )}
 
         <div className="setup-grid">
           <section className="card setup-card">

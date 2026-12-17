@@ -10,11 +10,18 @@ export function fullWindow(bounds: GameDates): ReviewWindow {
   return { dates: bounds, times: { from: '00:00', to: '23:59' } }
 }
 
-// Account histories are saved newest first. The bounds cover both sides.
+// Saved histories are sorted. Live batches can arrive in either order and
+// a late finish can be older than the existing cache.
 export function historyBounds(history: AccountHistory): GameDates | null {
   const { games } = history
   if (!games.length) return null
-  return { from: utcDay(games[games.length - 1].time), to: utcDay(games[0].time) }
+  let from = games[0].time
+  let to = from
+  for (const { time } of games) {
+    from = Math.min(from, time)
+    to = Math.max(to, time)
+  }
+  return { from: utcDay(from), to: utcDay(to) }
 }
 
 export function reviewInterval(query: GameQuery, times: GameDates, bounds: GameDates) {

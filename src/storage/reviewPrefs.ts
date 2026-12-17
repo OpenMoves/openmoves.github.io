@@ -3,8 +3,8 @@
 import type { Account } from '../practice/accountHistory'
 import type { GameDates } from '../practice/gameSources'
 import { fullWindow, reviewInterval, type ReviewWindow } from '../practice/reviewWindow'
-
-const prefix = 'openmoves.review.v1.'
+import { writePreference } from './generation'
+import { REVIEW_PREFIX as prefix } from './registry'
 
 export function preference(key: string) {
   try {
@@ -15,12 +15,10 @@ export function preference(key: string) {
 }
 
 export function remember(key: string, value: string | null) {
-  try {
+  return writePreference(() => {
     if (value === null) localStorage.removeItem(prefix + key)
     else localStorage.setItem(prefix + key, value)
-  } catch {
-    // The active view still has its own state.
-  }
+  })
 }
 
 export const windowKey = ({ provider, username }: Account) => 'dates.' + provider + '.' + username.toLowerCase().trim()

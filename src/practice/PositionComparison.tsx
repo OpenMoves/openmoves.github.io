@@ -1,6 +1,7 @@
 import { Chess, type Square } from 'chess.js'
 import type { Color } from '../pgn/types'
 import { Board } from '../ui/Board'
+import { NextButton } from '../ui/NextButton'
 import { lineText, moveText, sideName } from '../ui/format'
 import { changedSquares } from './confusion'
 import type { Exercise } from './deck'
@@ -62,9 +63,9 @@ export function PositionComparison({ a, b, color, coordinates, onNext }: Props) 
             </div>
           ))}
         </dl>
-        <button className="btn primary" onClick={onNext} title="Next position (Enter)">
+        <NextButton className="btn primary" onClick={onNext}>
           Next →
-        </button>
+        </NextButton>
       </section>
     </>
   )

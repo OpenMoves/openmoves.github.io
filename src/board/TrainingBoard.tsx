@@ -74,6 +74,7 @@ export function TrainingBoard({
   playBoth = false,
   onPlay,
 }: Props) {
+  const boardFocus = useRef<HTMLDivElement>(null)
   const el = useRef<HTMLDivElement>(null)
   const api = useRef<Api | null>(null)
   const [promotions, setPromotions] = useState<Move[] | null>(null)
@@ -82,6 +83,9 @@ export function TrainingBoard({
   const play = useEffectEvent((from: Key, to: Key) => {
     const options = legal.moves.get(from + to)
     if (!enabled || !options) return
+    // Chessground prevents native focus on drop. Don't leave Space or
+    // Enter aimed at a previously clicked ranking row or settings button.
+    boardFocus.current?.focus({ preventScroll: true })
     if (options.length > 1) setPromotions(options)
     else onPlay(options[0])
   })
@@ -158,7 +162,7 @@ export function TrainingBoard({
   }
 
   return (
-    <div className="training-board" data-coordinates={coordinates} role="group" aria-label="Practice board">
+    <div ref={boardFocus} tabIndex={-1} className="training-board" data-coordinates={coordinates} role="group" aria-label="Practice board">
       <style>{pieceStyles}</style>
       <div ref={el} className="cg-wrap" />
       {promotions && (

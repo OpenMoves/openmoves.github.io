@@ -77,15 +77,19 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
   const scored = evals.filter((e): e is MoveEval => !!e)
   const depthNow = scored.length < target.moves.length ? 0 : Math.min(...scored.map((e) => e.depth))
   const choice = engine.enabled ? engineChoice(node) : null
-  // Grade only once both searches are finished, against the best move in the position
-  // (Stockfish's own choice when the file doesn't have it), so labels don't flicker.
-  const settled = !!result?.movesDone && !!result.bestDone && scored.length === target.moves.length
-  const top = Math.max(
-    ...scored.map((e) => moverValue(e.score, node.turn)),
-    choice ? moverValue(choice.score, node.turn) : -Infinity,
-  )
+  // Wait for all displayed candidates at the selected depth. The open
+  // search may later find a stronger move that Only this cannot select.
+  const ranked = engine.status === 'ready' && !!result?.movesDone && result.fen === node.fen &&
+    evals.every((e, i) => e && e.uci === uciOf(node.moves[i]) && e.depth >= engine.depth &&
+      Number.isFinite(moverValue(e.score, node.turn)) && e.score.mate !== 0)
+  const settled = ranked && result.bestDone
+  const bestInFile = Math.max(...scored.map(e => moverValue(e.score, node.turn)))
+  const top = choice ? Math.max(bestInFile, moverValue(choice.score, node.turn)) : bestInFile
   const quality = (e: MoveEval | undefined): Quality | undefined =>
     e && settled ? grade(top - moverValue(e.score, node.turn)) : undefined
+
+  const preferred = evals.map(e => ranked && e && moverValue(e.score, node.turn) === bestInFile)
+  const grades = evals.map(quality)
 
   return (
     <div className="card branch">
@@ -141,11 +145,12 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
             </button>
             <div className="cand-side">
               {engine.enabled && engine.status !== 'failed' && uciOf(c) && (
-                <EvalChip ev={evals[i]} quality={quality(evals[i])} live={!result?.movesDone} />
+                <EvalChip ev={evals[i]} quality={grades[i]} live={!result?.movesDone} />
               )}
               {i === 0 && node.moves.length > 1 && <span className="badge">Main line</span>}
               <button
-                className="btn tiny"
+                className={preferred[i] ? 'btn tiny engine-best' : 'btn tiny'}
+                aria-description={preferred[i] ? 'Stockfish’s top choice among these moves' : undefined}
                 onClick={() => onOnly(c)}
                 disabled={c.enabled && kept === 1}
                 title={`Keep only ${moveText(c)}${i < 9 ? ` (Shift+${i + 1})` : ''}`}

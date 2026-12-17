@@ -1,7 +1,9 @@
 import type { Provider } from '../practice/gameSources'
+import { writePreference } from './generation'
+import { USERNAME_PREFIX } from './registry'
 
-// Local to this browser. Public usernames are separate from repertoire backups.
-const key = (provider: Provider) => 'openmoves.checkGames.username.' + provider
+// Local to this browser. Full backups from Your data include them.
+const key = (provider: Provider) => USERNAME_PREFIX + provider
 const unsaved = new Map<Provider, string>()
 
 export function readGameUsername(provider: Provider): string {
@@ -15,15 +17,20 @@ export function readGameUsername(provider: Provider): string {
   }
 }
 
-export function saveGameUsername(provider: Provider, input: string): boolean {
+export function saveGameUsername(provider: Provider, input: string, report?: (failed: boolean) => void) {
   const name = input.trim()
-  try {
+  unsaved.set(provider, name)
+  const write = writePreference(() => {
     if (name) localStorage.setItem(key(provider), name)
     else localStorage.removeItem(key(provider))
-    unsaved.delete(provider)
-    return true
-  } catch {
-    unsaved.set(provider, name)
-    return false
+  })
+  const finish = (ok: boolean) => {
+    // A newer edit or clear may already be queued.
+    if (unsaved.get(provider) === name) {
+      if (ok) unsaved.delete(provider)
+      report?.(!ok)
+    }
+    return ok
   }
+  return typeof write === 'boolean' ? finish(write) : write.then(finish)
 }

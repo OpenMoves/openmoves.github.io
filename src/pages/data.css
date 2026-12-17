@@ -1,0 +1,196 @@
+/* ---- Your data: header link ----------------------------------------------------------- */
+
+:is(.app-head, .trainer) .data-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.65rem;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+:is(.app-head, .trainer) .data-entry svg {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+:is(.app-head, .trainer) .data-entry:hover,
+:is(.app-head, .trainer) .data-entry[aria-current='page'] {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+/* ---- Your data: page ----------------------------------------------------------------- */
+
+.data-page {
+  max-width: 760px;
+}
+.data-card h2 {
+  font-size: 1.1rem;
+  margin-bottom: 0.5rem;
+}
+.data-card > p {
+  margin: 0 0 0.8rem;
+  color: var(--muted);
+}
+.data-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.data-list {
+  display: grid;
+  gap: 0.55rem;
+  margin: 0;
+}
+.data-list div {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: 0.1rem 1rem;
+}
+.data-list dt {
+  font-weight: 650;
+}
+.data-list dd {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.data-notice {
+  margin: 0;
+  padding: 0.6rem 0.85rem;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+.data-danger {
+  margin-top: 1.25rem;
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  box-shadow: none;
+}
+.data-danger h2 {
+  color: var(--danger);
+}
+.btn.danger-outline {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+  background: var(--surface);
+  color: var(--danger);
+}
+.btn.danger-outline:hover:not(:disabled) {
+  background: var(--danger-soft);
+}
+.backup-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+.backup-control p {
+  flex: 1 1 14rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.backup-control p:empty {
+  display: none;
+}
+
+/* ---- Your data: dialogs and banner ------------------------------------------------- */
+
+.data-dialog .ask-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-height: 0;
+  overflow-y: auto;
+}
+.data-dialog .ask-body p + p {
+  margin-top: 0;
+}
+.data-dialog .data-list div {
+  grid-template-columns: 7rem minmax(0, 1fr);
+}
+.data-dialog .warn {
+  margin: 0;
+}
+.data-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.data-callout p {
+  color: var(--text);
+}
+.data-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.data-confirm label {
+  font-weight: 600;
+}
+.data-confirm input {
+  font: inherit;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+.stale-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 1rem;
+  padding: 0.55rem 1rem;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 0.93rem;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .data-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .data-list div,
+  .data-dialog .data-list div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 520px) {
+  :is(.app-head, .trainer) .data-entry {
+    padding-inline: 0.5rem;
+  }
+}
+
+/* Keep the three tools in one row on phones and the session controls together. */
+@media (max-width: 670px) {
+  .app-head .tabs { order: 1; }
+  .app-head .data-entry { margin-left: auto; }
+}
+@media (max-width: 1170px) {
+  .trainer .data-entry span { display: none; }
+  .trainer .data-entry { min-width: 2.4rem; padding-inline: 0.45rem; justify-content: center; }
+}
+@media (max-width: 920px) {
+  .trainer .topbar { position: static; justify-content: space-between; }
+  .trainer .session-controls { flex-basis: 100%; }
+}
+@media (max-width: 520px) {
+  .trainer .tabs { flex: 1; }
+  .trainer .data-entry { min-height: 2.75rem; }
+}
+@media (max-width: 352px) {
+  .trainer .topbar { padding-inline: 0.35rem; gap: 0.2rem; }
+  .trainer .tabs a { padding-inline: 0.15rem; font-size: 0.86rem; }
+}

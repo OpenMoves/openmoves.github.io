@@ -12,6 +12,7 @@ import { GameResults, type GameBatch } from './GameResults'
 import { historyInfo, historyKey, removeHistory, type HistoryAction, type HistoryInfo } from './gameHistory'
 import { GameDateRange } from './GameDateRange'
 import { findGameHistory, gameRange, providers, type GameDates, type GameQuery, type Provider } from './gameSources'
+import { ComparisonMode, EncounterSettings, useEncounterSetting } from './ReviewOptions'
 import { gameLimit, loadPublicGames, type LoadProgress, type PublicSnapshot } from './publicGames'
 
 interface Props {
@@ -45,6 +46,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
     batch?.history,
   )
   const [recent, setRecent] = useState(batch?.recent ?? true)
+  const encounters = useEncounterSetting()
   const [finding, setFinding] = useState(false)
   const range = gameRange(query, history ?? undefined)
   const [manual, setManual] = useState(!!batch && !batch.source)
@@ -142,6 +144,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
         recent ? 'recent' : 'first',
         (snapshot) => publish(snapshot, stage),
         { kv: store(), action },
+        encounters.limit,
       )
       if (reading.current !== controller) return
       if (result.received) publish(result)
@@ -202,6 +205,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
     return (
       <GameResults
         batch={batch}
+        pgnSetting={manual && recent ? encounters : undefined}
         rep={rep}
         color={color}
         settings={settings}
@@ -253,29 +257,12 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
             PGN
           </button>
         </div>
-        <div className="comparison-mode" role="group" aria-label="Comparison">
-          {(['First departure', 'Last 5 encounters'] as const).map((label, i) => (
-            <button
-              type="button"
-              key={label}
-              aria-pressed={recent === (i === 1)}
-              disabled={busy || finding}
-              onClick={() => {
-                setRecent(i === 1)
-                setNotice('')
-                setError('')
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        {recent && (
-          <p>
-            See where you left your current prep at least once in your last five turns at each position.
-            If you played fewer, all of them count.
-          </p>
-        )}
+        <ComparisonMode recent={recent} disabled={busy || finding} onChange={next => {
+          setRecent(next)
+          setNotice('')
+          setError('')
+        }} />
+        {recent && <EncounterSettings {...encounters} disabled={busy} />}
         {manual ? (
           <>
             <p>
@@ -432,7 +419,7 @@ function GameUsername({ provider, inputRef, value, disabled, onChange }: {
   function editUsername(name: string) {
     // Keep malformed drafts (for example, a pasted PGN) out of browser storage.
     if (!name || !inputRef.current?.validity.patternMismatch) {
-      setUnsaved(!saveGameUsername(provider, name))
+      void saveGameUsername(provider, name, setUnsaved)
     }
     onChange(name)
   }

@@ -58,6 +58,9 @@ it('uses every eligible own turn across transpositions, including a departure la
   const transposed = groups.find((g) => g.moves[0].san === 'g3')!
   expect(transposed.encounters?.map((g) => g.result.kind)).toEqual(['prepared', 'own', 'own'])
   expect(transposed.moves).toEqual([{ san: 'g3', count: 1 }, { san: 'e3', count: 1 }])
+  const narrow = recentPgn(checked, undefined, 2).summary!.groups.find(g => g.key === transposed.key)!
+  expect(narrow.encounters?.map(g => g.result.kind)).toEqual(['prepared', 'own'])
+  expect(narrow.moves).toEqual([{ san: 'g3', count: 1 }])
   expect(rankedDepartures(checked)).toHaveLength(1)
 })
 
@@ -104,4 +107,37 @@ it('uses selectable file order only within tied dates when timestamps are incomp
   expect(recentPgn(checked)).toMatchObject({ tied: true, missing: false, summary: { groups: [] } })
   const group = recentPgn(checked, 'newest').summary!.groups[0]
   expect(group.encounters?.map((g) => g.number)).toEqual([2, 1, 3, 4, 5])
+})
+
+it.each([1, 2, 3, 5, 8, 20])('drops a departure precisely after %i newer prepared visits', async limit => {
+  const { checked } = await rows(dated(['1.d4', ...Array(limit).fill('1.e4')]))
+  const before = recentPgn(checked.slice(0, limit), undefined, limit).summary!
+  expect(before.groups[0].encounters).toHaveLength(limit)
+  expect(before.groups[0].games.map(g => g.number)).toEqual([1])
+  expect(recentPgn(checked, undefined, limit).summary!.groups).toEqual([])
+})
+
+it('re-ranks each position on its own window, including the moves and dates of retained departures', async () => {
+  const { checked } = await rows(dated([
+    '1.d4', '1.c4', '1.d4', '1.e4 e5 2.Bc4', '1.e4 e5 2.d4', '1.e4 c5', '1.Nf3',
+  ]))
+  const compare = (limit?: number) => recentPgn(checked, undefined, limit).summary!
+  expect(compare(5)).toEqual(compare())
+  const narrow = compare(3)
+  expect(narrow.groups.map(g => [g.games.length, g.encounters!.length])).toEqual([[2, 2], [1, 3]])
+  expect(narrow.groups[0].encounters!.map(g => g.number)).toEqual([5, 4])
+  expect(narrow.groups[1].moves).toEqual([{ san: 'Nf3', count: 1 }])
+  expect(narrow.groups[1].games[0].date).toBe('2024-01-07')
+  const wide = compare(10)
+  expect(wide.groups.map(g => [g.games.length, g.encounters!.length])).toEqual([[4, 7], [2, 2]])
+  expect(wide.groups[0].moves[0]).toEqual({ san: 'd4', count: 2 })
+  expect(recentPgn([], 'oldest', 1).summary).toMatchObject({ positions: 0, encounters: 0, groups: [] })
+})
+
+it('uses the default for invalid limits and counts repeated visits in a single game', async () => {
+  const { checked } = await rows(dated(['1.Nf3 Nf6 2.Ng1 Ng8 3.e4']))
+  expect(recentPgn(checked, undefined, 1).summary!.groups).toEqual([])
+  expect(recentPgn(checked, undefined, 2).summary!.groups[0].encounters).toHaveLength(2)
+  for (const limit of [0, -1, 2.5, 21, NaN, Infinity])
+    expect(recentPgn(checked, undefined, limit).summary!.limit).toBe(5)
 })

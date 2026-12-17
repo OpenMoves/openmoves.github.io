@@ -1,5 +1,5 @@
 import type { Move } from 'chess.js'
-import { useEffect, useEffectEvent, useState } from 'react'
+import { useState } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
 import { uciOf, type RNode } from '../repertoire'
@@ -7,6 +7,7 @@ import type { PracticeSettings } from '../storage/slots'
 import { sideName } from '../ui/format'
 import { MoveEntry } from './Continuation'
 import { playMove, unlockAudio } from './sound'
+import { useAutoAdvance } from './useAutoAdvance'
 import './gameQuiz.css'
 
 export function GameMode({ quiz, disabled, onChange }: {
@@ -54,12 +55,7 @@ interface Props {
 export function QuizTurn({ fen, color, prepared, settings, loading, last, onNext, onRestart, onTyped }: Props) {
   const [answer, setAnswer] = useState<{ move: Move; correct: boolean } | null>(null)
   const [typing, setTyping] = useState(false)
-  const advance = useEffectEvent(onNext)
-  useEffect(() => {
-    if (!answer?.correct || last) return
-    const timer = setTimeout(() => advance(), 3000)
-    return () => clearTimeout(timer)
-  }, [answer, last])
+  useAutoAdvance(answer?.correct && !last ? 3000 : null, onNext)
 
   function play(move: Move) {
     if (answer) return

@@ -1,0 +1,113 @@
+// Everything OpenMoves keeps in this browser. Backups, the Your data page and deleting
+// all data use these lists, and tests check them against every place that saves.
+//
+// IndexedDB, database `openup`, store `kv`:
+//   practice|reduce/white|black/[<id>/]<part>   repertoires, progress, settings, reductions
+//   practice/defaults                           settings for new repertoires
+//   game-history/v1/<site>/<username>/<scope>   saved public games (+ /games)
+//   openmoves/generation                        changes when data is restored or deleted
+//
+// localStorage, current keys and pre-rename compatibility keys:
+//   openup.prefs.v1 · openup.engine.v1          Reduce order, Stockfish settings
+//   openup.session.v1 · openup.pgn.v1           a review saved by the first version
+//   openmoves.checkGames.username.<site>        public usernames
+//   openmoves.review.v1.<…>                     side, books, providers, mode, encounter count and date windows
+
+import { providers, type Provider } from '../practice/gameSources'
+import { parseSlotKey, PRACTICE_DEFAULTS_KEY } from './keys'
+
+/** Internal: lets a tab notice that another one restored or deleted the data. Never backed up. */
+export const GENERATION_KEY = 'openmoves/generation'
+
+const HISTORY_KEY = new RegExp(
+  `^game-history/v1/(${Object.keys(providers).join('|')})/([a-z0-9_-]+)/(all|w|b|range-w|range-b)(/games)?$`,
+)
+
+export interface HistoryKey {
+  provider: Provider
+  username: string
+  scope: string
+  games: boolean
+}
+
+export function parseHistoryKey(key: string): HistoryKey | null {
+  const match = HISTORY_KEY.exec(key)
+  if (!match) return null
+  const [, provider, username, scope, games] = match
+  return { provider: provider as Provider, username, scope, games: !!games }
+}
+
+export type EntryCategory = 'repertoire' | 'defaults' | 'games' | 'internal' | 'unknown'
+
+export function entryCategory(key: string): EntryCategory {
+  if (key === GENERATION_KEY) return 'internal'
+  if (key === PRACTICE_DEFAULTS_KEY) return 'defaults'
+  if (parseSlotKey(key)) return 'repertoire'
+  if (parseHistoryKey(key)) return 'games'
+  return 'unknown'
+}
+
+/** What backups before version 3 contained: repertoires and the defaults for new ones. */
+export const isRepertoireEntry = (key: string) => key === PRACTICE_DEFAULTS_KEY || !!parseSlotKey(key)
+
+export const isStoredData = (key: string) => key !== GENERATION_KEY && entryCategory(key) !== 'unknown'
+
+export const LOCAL_PREFIXES = ['openmoves.', 'openup.'] as const
+export const ORDER_KEY = 'openup.prefs.v1'
+export const ENGINE_KEY = 'openup.engine.v1'
+export const LEGACY_KEYS = ['openup.session.v1', 'openup.pgn.v1'] as const
+export const USERNAME_PREFIX = 'openmoves.checkGames.username.'
+export const REVIEW_PREFIX = 'openmoves.review.v1.'
+/** The only preferences in backups before version 3. */
+export const LEGACY_PREF_KEYS = [ORDER_KEY, ENGINE_KEY] as const
+
+export const isOwnedLocalKey = (key: string) => localCategory(key) !== null
+
+export type LocalCategory = 'order' | 'engine' | 'legacy' | 'username' | 'review' | 'unknown'
+
+/** Null for keys that belong to something else on this web address. */
+export function localCategory(key: string): LocalCategory | null {
+  if (!LOCAL_PREFIXES.some(prefix => key.startsWith(prefix))) return null
+  if (key === ORDER_KEY) return 'order'
+  if (key === ENGINE_KEY) return 'engine'
+  if ((LEGACY_KEYS as readonly string[]).includes(key)) return 'legacy'
+  if (key.startsWith(USERNAME_PREFIX) && Object.hasOwn(providers, key.slice(USERNAME_PREFIX.length))) return 'username'
+  if (key.startsWith(REVIEW_PREFIX)) {
+    const name = key.slice(REVIEW_PREFIX.length)
+    if (['side', 'comparison', 'encounters', 'books.w', 'books.b'].includes(name) || Object.hasOwn(providers, name) ||
+        /^dates\.(lichess|chesscom)\.[a-z0-9_-]+$/i.test(name)) return 'review'
+  }
+  return null
+}
+
+export type LocalStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>
+
+/** The page's localStorage, or null where the browser blocks it. */
+export function browserLocalStore(): LocalStore | null {
+  try {
+    return typeof window === 'undefined' ? null : (window.localStorage ?? null)
+  } catch {
+    return null
+  }
+}
+
+/** Never interpret a read error during a backup or a replacement as an empty store. */
+export function ownedLocalKeys(ls: LocalStore | null): string[] {
+  const keys: string[] = []
+  if (!ls) return keys
+  for (let i = 0; i < ls.length; i++) {
+    const key = ls.key(i)
+    if (key !== null && isOwnedLocalKey(key)) keys.push(key)
+  }
+  return keys.sort()
+}
+
+export function ownedLocalItems(ls: LocalStore | null): [string, string][] {
+  const items: [string, string][] = []
+  if (!ls) return items
+  for (const key of ownedLocalKeys(ls)) {
+    const value = ls.getItem(key)
+    if (value !== null) items.push([key, value])
+  }
+  return items
+}

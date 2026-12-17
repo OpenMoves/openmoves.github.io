@@ -79,8 +79,11 @@ it('retries a rejected startup and shares one pending database open until it res
     expect(initStorage()).toBe(retry)
     expect(store).toThrow('Storage is not ready yet')
     finishOpen(durable)
-    expect(await retry).toBe(durable)
-    expect(store()).toBe(durable)
+    expect(await retry).toBe(store())
+    // Writes go through this tab's guard to the opened database.
+    await store().put({ 'practice/defaults': { maxMove: 4 } })
+    expect(await durable.get('practice/defaults')).toEqual({ maxMove: 4 })
+    expect(store().persistent).toBe(true)
     expect(open).toHaveBeenCalledTimes(2)
   } finally {
     open.mockRestore()
@@ -531,6 +534,10 @@ describe('backup', () => {
       getItem: (k: string) => map.get(k) ?? null,
       setItem: (k: string, v: string) => void map.set(k, v),
       removeItem: (k: string) => void map.delete(k),
+      key: (i: number) => [...map.keys()][i] ?? null,
+      get length() {
+        return map.size
+      },
     }
   }
 
@@ -555,7 +562,7 @@ describe('backup', () => {
     expect(await readText(kv, 'practice', slot)).toBe(PGN)
     expect(await readSettings(kv, slot)).toMatchObject({ maxMove: 6, showNew: false })
     expect((await readProgress(kv, slot)).k.stage).toBe(3)
-    expect(await makeBackup(kv, p, new Date(original.exportedAt))).toEqual(original)
+    expect(await makeBackup(kv, p, new Date(original.exportedAt))).toEqual({ ...original, version: 3 })
   })
 
   it('takes every file, progress and preference to another browser', async () => {
@@ -598,7 +605,7 @@ describe('backup', () => {
     await saveFile(kv, 'reduce', b, 'Untrimmed', PGN)
     await saveReduceState(kv, b, state(hashText(PGN)))
     const backup = parseBackup(JSON.stringify(await makeBackup(kv, null)))
-    expect(backup.version).toBe(2)
+    expect(backup.version).toBe(3)
     expect(describeBackup(backup).sort()).toEqual([
       'Practice, White: New book',
       'Practice, White: Old book',

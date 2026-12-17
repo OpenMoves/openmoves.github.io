@@ -3,6 +3,7 @@ import type { Color } from '../pgn/types'
 import { pathTo, sourceComments, type Repertoire, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { Board } from '../ui/Board'
+import { NextButton, plainKey } from '../ui/NextButton'
 import { moveText, sideName, splitNags } from '../ui/format'
 
 interface Cursor {
@@ -93,9 +94,10 @@ function Explorer({ initial, rep, color, settings }: Pick<Props, 'rep' | 'color'
     else if (next) visit(next)
   }
   const navigate = useEffectEvent((e: KeyboardEvent) => {
-    if (e.altKey || e.ctrlKey || e.metaKey || e.target instanceof HTMLSelectElement) return
-    if (e.key === 'ArrowRight') forward()
-    else if (e.key === 'ArrowLeft') setPly(Math.max(0, ply - 1))
+    if (!plainKey(e) || e.repeat) return
+    const target = e.target instanceof HTMLElement ? e.target : null
+    if (target?.isContentEditable || target?.closest('input, textarea, select, summary, .departure-groups, .review-filters, .checked-games')) return
+    if (e.key === 'ArrowLeft') setPly(Math.max(0, ply - 1))
     else if (e.key === 'Home') setPly(0)
     else return
     e.preventDefault()
@@ -148,9 +150,9 @@ function Explorer({ initial, rep, color, settings }: Pick<Props, 'rep' | 'color'
           <button className="btn small" disabled={!ply} onClick={() => setPly(ply - 1)}>
             ← Back
           </button>
-          <button className="btn small" disabled={!next} onClick={forward}>
+          <NextButton className="btn small" disabled={!next} onClick={forward} title="Next move">
             Next →
-          </button>
+          </NextButton>
         </div>
       </div>
       <div className="study-panel">

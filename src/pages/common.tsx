@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import type { Page } from '../router'
 import { routeHref } from '../router'
 import { store } from '../storage/slots'
-import { BackupLinks } from '../ui/BackupLinks'
 import { AppHeader, Footer } from '../ui/Chrome'
 
 export function useTitle(title: string): void {
@@ -62,22 +61,22 @@ export function LoadingScreen({
   )
 }
 
-/** Keep backups within reach before the first import and on return visits. */
+/** Backups live on the Your data page; this keeps a short way there on the start pages. */
 export function StorageNote() {
   const persistent = store().persistent
+  const yourData = <a href={routeHref({ page: 'data', color: null })}>Your data</a>
   return (
     <div className={persistent ? 'storage-note' : 'storage-note warn'} role={persistent ? undefined : 'alert'}>
       <p>
         {persistent ? (
-          'Files and progress stay in this browser only. Back up before clearing data or switching devices.'
+          <>Files and progress stay in this browser only. Before clearing browser data or switching devices, back up in {yourData}.</>
         ) : (
           <>
-            <strong>Temporary session.</strong> Files and progress disappear on reload or close. Create a backup now.
-            Restore requires browser storage.
+            <strong>Temporary session.</strong> Files and progress disappear on reload or close. Create a backup in{' '}
+            {yourData} now.
           </>
         )}
       </p>
-      <BackupLinks />
     </div>
   )
 }

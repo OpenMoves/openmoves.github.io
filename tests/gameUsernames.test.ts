@@ -8,6 +8,8 @@ function setup() {
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => { values.set(key, value) },
     removeItem: (key: string) => { values.delete(key) },
+    key: (i: number) => [...values.keys()][i] ?? null,
+    get length() { return values.size },
   }
   vi.stubGlobal('localStorage', storage)
   return { values, storage }
@@ -36,16 +38,24 @@ it('restores names independently after reload and removes just the cleared site'
   expect(values.size).toBe(0)
 })
 
-it('keeps names out of backups and leaves them alone during a restore', async () => {
+it('takes names along in a backup, while restoring an older backup leaves them alone', async () => {
   const { storage } = setup()
   const { saveGameUsername, readGameUsername } = await import('../src/storage/gameUsernames')
   const kv = memoryKV(true)
   saveGameUsername('lichess', 'LocalPlayer')
   const backup = await makeBackup(kv, storage)
-  expect(backup.prefs).toEqual({})
+  expect(backup.prefs).toEqual({ 'openmoves.checkGames.username.lichess': 'LocalPlayer' })
   saveGameUsername('lichess', 'NewPlayer')
+  saveGameUsername('chesscom', 'Other_1')
   await restoreBackup(kv, storage, backup)
+  expect(readGameUsername('lichess')).toBe('LocalPlayer')
+  expect(readGameUsername('chesscom')).toBe('')
+
+  // Version 2 files never held names: a restore keeps the ones saved here.
+  saveGameUsername('lichess', 'NewPlayer')
+  await restoreBackup(kv, storage, { ...backup, version: 2, prefs: { 'openup.engine.v1': '{"enabled":false}' } })
   expect(readGameUsername('lichess')).toBe('NewPlayer')
+  expect(storage.getItem('openup.engine.v1')).toBe('{"enabled":false}')
 })
 
 it('retains edits and clears in this tab when storage rejects writes, then recovers', async () => {

@@ -18,6 +18,14 @@ function button(label: string, scope: Element = document.querySelector('#root')!
   return found
 }
 
+const nextKeys = ['ArrowRight', 'ArrowDown', ' ', 'Enter']
+
+function sendKey(target: Element, key: string, options: KeyboardEventInit = {}) {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options })
+  target.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
 function press(key: string) {
   document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
 }
@@ -26,6 +34,13 @@ function checkWidth() {
   check(document.documentElement.scrollWidth <= window.innerWidth, 'Page scrolls horizontally')
   const dialog = document.querySelector('.study-dialog .dialog-inner')
   if (dialog) check(dialog.scrollWidth <= dialog.clientWidth, 'Dialog scrolls horizontally')
+}
+
+function checkTools(active: string) {
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Tools"] a'))
+  check(links.map(a => a.textContent?.trim()).join('|') === 'Practice|Review mistakes|Reduce', 'Wrong tool labels or order')
+  check(links.map(a => a.hash).join('|') === '#/practice|#/games|#/reduce', 'Wrong tool destinations')
+  check(links.every(a => a.ariaCurrent === (a.hash === active ? 'page' : null)), 'Wrong current tool')
 }
 
 async function run() {
@@ -51,10 +66,26 @@ async function run() {
   await waitFor(() => document.querySelector('.import-panel'), 'Temporary library did not open')
   check(document.querySelector('.brand[aria-label="OpenMoves, start page"] span')?.textContent === 'OpenMoves', 'Missing library brand')
   await waitFor(() => document.title === 'OpenMoves · Repertoires', 'Wrong library title')
+  checkTools('#/practice')
   checkWidth()
   const kv = store()
   check(!kv.persistent && document.querySelector('.storage-note[role="alert"]'), 'Missing temporary storage warning')
-  check(button('Restore backup').disabled && !button('Create backup').disabled, 'Unsafe temporary backup controls')
+  // Backups live on their own page, one small link from the tools.
+  const dataEntry = document.querySelector<HTMLAnchorElement>('.app-head nav.tabs + a.data-entry')
+  check(dataEntry?.offsetWidth && dataEntry.textContent?.trim() === 'Your data', 'Missing Your data link after the tools')
+  check(!Array.from(document.querySelectorAll('#root main button')).some((b) => /backup/i.test(b.textContent ?? '')), 'Backup controls are back on the overview')
+  dataEntry.click()
+  await waitFor(() => document.title === 'OpenMoves · Your data', 'Your data did not open')
+  check(document.querySelector('.data-entry[aria-current="page"]'), 'Your data is not marked current')
+  check(button('Restore backup…').disabled && !button('Create backup').disabled, 'Unsafe temporary backup controls')
+  check(document.querySelector('.data-page [role="alert"]')?.textContent?.includes('Temporary session'), 'Missing temporary warning')
+  checkWidth()
+  // No shared write lock in temporary mode. A tab with memory-only data
+  // must not erase preferences that belong to a persistent tab.
+  check(button('Delete all data…').disabled, 'Unsafe temporary deletion')
+  check(document.body.innerText.includes('Deletion needs access to saved data'), 'Missing explanation for unavailable deletion')
+  history.back()
+  await waitFor(() => document.querySelector('.import-panel'), 'Library did not come back')
 
   // Browse the local index only. Each color has an independent picker.
   function sideCard(side: string) {
@@ -99,6 +130,7 @@ async function run() {
   kv.keys = () => pending
   document.querySelector<HTMLAnchorElement>('nav a[href="#/reduce"]')!.click()
   await waitFor(() => document.querySelector('.slot-loading[role="status"]'), 'Missing library loading state')
+  checkTools('#/reduce')
   rejectRead(new Error('Simulated read failure'))
   await waitFor(() => document.querySelector('.read-error[role="alert"]'), 'Missing library read error')
   check(!document.querySelector('.import-panel'), 'Failed read presented as an empty library')
@@ -165,6 +197,14 @@ async function run() {
   await waitFor(() => visible().includes('1…e5'), 'Missing opponent move')
   press('ArrowLeft')
   await waitFor(() => visible().includes('Source note.'), 'Did not return to the annotated move')
+  const explorer = study()!.querySelector('.study-grid')!
+  for (const key of nextKeys) {
+    check(sendKey(explorer, key), 'Study did not handle Next ' + key)
+    await waitFor(() => visible().includes('1…e5'), 'Study failed to advance')
+    check(button('Next →', explorer).disabled && !sendKey(explorer, key), 'Study skipped the end of the line')
+    press('ArrowLeft')
+    await waitFor(() => visible().includes('Source note.'), 'Lost study Back')
+  }
   checkWidth()
   study()!.close()
   await waitFor(() => !study(), 'Explorer did not close')
@@ -178,13 +218,15 @@ async function run() {
   const sources = Array.from(analysis()!.querySelectorAll('[aria-label="Game source"] button'), (b) => b.textContent)
   check(sources.join('|') === 'Lichess|Chess.com|PGN', 'Wrong source order')
   check(button('Lichess').getAttribute('aria-pressed') === 'true', 'Lichess was not selected by default')
-  check(button('Last 5 encounters').getAttribute('aria-pressed') === 'true', 'Missing default last-five comparison')
+  check(button('Last few encounters').getAttribute('aria-pressed') === 'true', 'Missing default last-five comparison')
+  const recentLimit = () => document.querySelector<HTMLSelectElement>('.encounter-settings select')!
+  check(recentLimit().value === '5' && recentLimit().options.length === 20, 'Wrong default encounter limit')
   check(button('Load all games').disabled && !analysis()?.querySelector('textarea'), 'Should wait for a username')
   async function choosePgn(recent = false) {
     button('PGN').click()
     await waitFor(() => analysis()?.querySelector('textarea'), 'Missing PGN input')
     if (!recent) button('First departure').click()
-    await waitFor(() => button(recent ? 'Last 5 encounters' : 'First departure').getAttribute('aria-pressed') === 'true',
+    await waitFor(() => button(recent ? 'Last few encounters' : 'First departure').getAttribute('aria-pressed') === 'true',
       'Wrong PGN comparison mode')
   }
   async function leaveGames() {
@@ -247,6 +289,7 @@ async function run() {
   }
   button('Learn 1 new move →').click()
   await waitFor(() => document.querySelector('cg-board'), 'Trainer did not start')
+  checkTools('#/practice')
   check(document.querySelector('.trainer .brand span')?.textContent === 'OpenMoves', 'Missing trainer brand')
   check(document.title === 'OpenMoves · Practice · White', 'Wrong practice title')
   check(document.querySelector('.live-settings:not([open])'), 'Practice settings started expanded')
@@ -254,8 +297,42 @@ async function run() {
   check(document.querySelector('.temporary-banner'), 'Missing in-session storage warning')
   checkWidth()
 
+  const timing = Array.from(document.querySelectorAll('.live-settings label'))
+    .find(label => label.textContent?.includes('Advance automatically'))?.querySelector('input')
+  check(timing && !timing.checked, 'Practice should wait for Next by default')
+  for (const key of nextKeys) check(!sendKey(document.body, key), 'Unanswered exercise consumed Next')
   const originalUrl = location.hash
+  const activeBoard = document.querySelector('.trainer cg-board')
+  const practiceNav = document.querySelector<HTMLAnchorElement>('.trainer nav a[href="#/games"]')!
+  practiceNav.focus()
+  practiceNav.click()
+  const leavePrompt = () => document.querySelector('.trainer dialog[open]')?.textContent ?? ''
+  await waitFor(() => leavePrompt().includes('until reload'), 'Missing temporary progress prompt')
+  check(document.activeElement === button('Keep practicing'), 'Leaving should require an explicit choice')
+  button('Keep practicing').click()
+  await waitFor(() => !document.querySelector('dialog[open]'), 'Could not keep practicing')
+  check(location.hash === originalUrl && document.querySelector('cg-board') === activeBoard, 'Cancel reset the board')
+  check(document.activeElement === practiceNav, 'Cancel lost the navigation focus')
+
+  // Delay and then fail a settings transaction that was already in progress when leaving.
+  const write = kv.put
+  let failWrite!: () => void
+  kv.put = entries => Object.keys(entries).some(key => key.endsWith('/settings'))
+    ? new Promise<void>((_, reject) => { failWrite = () => reject(new Error('Synthetic storage failure')) })
+    : write(entries)
+  const sounds = document.querySelector<HTMLButtonElement>('.trainer .sound-toggle')!
+  sounds.click()
+  await waitFor(() => failWrite, 'Expected the sound preference to be saved')
   button('Reduce this repertoire').click()
+  await waitFor(() => document.querySelector('.trainer dialog[open]'), 'Missing leave prompt')
+  check(button('End and leave').disabled && location.hash === originalUrl, 'Left before saving')
+  kv.put = write
+  failWrite()
+  await waitFor(() => leavePrompt().includes('Leave without saving'), 'Failed save was hidden')
+  check(location.hash === originalUrl && document.querySelector('cg-board') === activeBoard, 'Save failure closed practice')
+  button('Retry').click()
+  await waitFor(() => leavePrompt().includes('End and leave') && !button('End and leave').disabled, 'Could not retry save')
+  button('End and leave').click()
   await waitFor(() => document.querySelector('.review .top-actions'), 'Could not reduce from an active session')
   button('Add to my repertoire').click()
   await waitFor(() => document.querySelector('.session-actions'), 'Could not return from Reduce')
@@ -271,10 +348,24 @@ async function run() {
   const source = '1.e4 (1.Nf3 d5 2.d4 Nf6 3.c4) e5 *'
   const saved = { [positionKey(START_FEN) + '|e4']: answer(undefined, 'right', Date.now()) }
   await saveFile(kv, 'practice', slot, 'Batch.pgn', source)
-  await kv.put({ [slotKey('practice', slot, 'progress')]: saved })
+  await kv.put({
+    [slotKey('practice', slot, 'progress')]: saved,
+    [slotKey('practice', slot, 'settings')]: { autoNext: true, advanceDelay: 500 },
+  })
   const settings = await readSettings(kv, slot)
+  const writes: string[] = []
+  kv.put = entries => {
+    writes.push(...Object.keys(entries))
+    return write(entries)
+  }
   location.hash = '#/practice/white/' + slot.id
   await waitFor(() => document.querySelector('.setup-title h1')?.textContent === 'Batch', 'Missing test repertoire')
+  // A remount with an old document must not republish progress or preferences.
+  const summaryKey = slotKey('practice', slot, 'summary')
+  await waitFor(() => writes.includes(summaryKey), 'Missing initial library counts')
+  await new Promise(resolve => setTimeout(resolve, 450))
+  kv.put = write
+  check(writes.filter(key => key.includes(slot.id)).every(key => key === summaryKey), 'Viewing a file rewrote saved answers or settings')
   const tagged = (moves: string) => `[White "Robin"]\n[Black "Pat"]\n${moves} *`
   const historyPgn = [
     tagged('1.d4'),
@@ -341,14 +432,39 @@ async function run() {
     if (mode === 'paste') {
       play('Qz9')
       await waitFor(() => visible().includes('Enter a legal move'), 'Accepted invalid keyboard input')
-      press('ArrowRight')
-      check(selected() === groups()[0], 'Position shortcut hijacked the move field')
+      const field = document.activeElement!
+      const next = button('Next →', analysis()!)
+      check(next.getAttribute('aria-keyshortcuts') === 'ArrowRight ArrowDown Space Enter', 'Missing Next shortcuts')
+      for (const key of nextKeys) {
+        check(!sendKey(field, key), 'Position shortcut hijacked the move field')
+        for (const option of ['altKey', 'shiftKey', 'metaKey', 'ctrlKey', 'isComposing'])
+          check(!sendKey(document.body, key, { [option]: true }), 'Consumed modified shortcut ' + option)
+      }
+      let clicks = 0
+      next.addEventListener('click', () => clicks++)
+      for (const [i, key] of nextKeys.entries()) {
+        play('c4')
+        await waitFor(() => visible().includes('In prep · 3.c4'), 'Lost move before shortcut')
+        sendKey(document.body, key, { repeat: true })
+        check(clicks === i, 'Repeat advanced a position')
+        check(sendKey(document.body, key), 'Missing position shortcut ' + key)
+        await waitFor(() => selected() === groups()[1], 'Did not advance to the next position')
+        check(sendKey(document.body, key, { repeat: true }), 'Held Next leaked into the following position')
+        document.body.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true }))
+        check(clicks === i + 1 && !sendKey(document.body, key), 'Double activation or enabled last Next')
+        check(!study() && !document.querySelector('.trainer'), 'Left analysis when advancing')
+        groups()[0].click()
+        await waitFor(() => selected() === groups()[0] && analysis()?.querySelector('.analysis-move'), 'Could not switch back')
+        if (i === 0) {
+          // Leave the next board before the old 500 ms timer would fire.
+          await new Promise(resolve => setTimeout(resolve, 650))
+          check(selected() === groups()[0], 'Old timer moved the new board')
+        }
+      }
       play('c4')
-      await waitFor(() => visible().includes('In prep · 3.c4'), 'Could not play directly on the analysis board')
-      await waitFor(() => selected() === groups()[1], 'Did not advance to the next position')
-      check(!study() && !document.querySelector('.trainer'), 'Left analysis when advancing')
+      await waitFor(() => selected() === groups()[1], 'Explicit auto-advance ignored')
       groups()[0].click()
-      await waitFor(() => selected() === groups()[0], 'Could not switch back after playing')
+      await waitFor(() => selected() === groups()[0], 'Could not return after auto-advance')
     }
     button('All checked games').click()
     await waitFor(() => results().length === 6, 'Incorrect number of games as White')
@@ -404,10 +520,16 @@ async function run() {
   choose(analysis()!.querySelector('select')!, 'Robin')
   await waitFor(() => visible().includes('Some dates are missing'), 'Missing chronology warning')
   check(!groups().length, 'Guessed order of undated games')
-  const order = analysis()!.querySelectorAll('select')[1]
+  const order = analysis()!.querySelectorAll<HTMLSelectElement>('.game-player select')[1]
   choose(order, 'oldest')
   await waitFor(() => visible().includes('No departures in the latest'), 'Five matches did not clear departure')
+  choose(recentLimit(), '6')
+  await waitFor(() => results().length === 6 && visible().includes('1 departure in 6 encounters'), 'Lost the sixth encounter')
+  choose(recentLimit(), '1')
+  await waitFor(() => !groups().length && visible().includes('No departures in the latest encounter'), 'Old PGN result persisted')
   choose(order, 'newest')
+  await waitFor(() => results().length === 1 && visible().includes('1 departure in 1 encounter'), 'Wrong latest encounter')
+  choose(recentLimit(), '5')
   await waitFor(() => results().length === 5, 'Could not reverse file order')
   check(visible().includes('1 departure in 5 encounters') && visible().includes('Date unknown'), 'Incorrect undated visits')
   checkWidth()
@@ -417,7 +539,7 @@ async function run() {
   button('Check PGN').click()
   await waitFor(() => analysis()?.querySelector('.game-player select'), 'Missing recent player')
   choose(analysis()!.querySelector('select')!, 'Robin')
-  await waitFor(() => analysis()?.querySelectorAll('select').length === 2, 'Missing recent file order')
+  await waitFor(() => analysis()?.querySelectorAll('.game-player select').length === 2, 'Missing recent file order')
   choose(analysis()!.querySelectorAll('select')[1], 'oldest')
   await waitFor(() => groups().length === 2, 'Missing recent positions')
   check(groups()[0].innerText.includes('2 of 3') && groups()[1].innerText.includes('1 of 1'), 'Wrong recent counts')
@@ -432,7 +554,7 @@ async function run() {
   play('Nf3')
   await waitFor(() => visible().includes('In prep · 1.Nf3'), 'Prepared alternative was rejected')
   await waitFor(() => analysis()?.querySelector('.continuation')?.textContent?.includes('1…d5'), 'Missing next reply')
-  button('Next →').click()
+  check(sendKey(analysis()!.querySelector('.analysis-panel')!, ' '), 'Space did not leave the continuation')
   await waitFor(() => selected() === groups()[1] && visible().includes('Show move'), 'Practice did not continue inline')
   history.back()
   await waitFor(() => results().length === 1 && selected() === groups()[1], 'Back lost recent position')
@@ -803,7 +925,7 @@ async function run() {
       check(Number(requests.length) === preLoad + (site === 'Lichess' ? 1 : 3), 'Unrequested fetch')
 
       const beforeScan = requests.length
-      button('Last 5 encounters').click()
+      button('Last few encounters').click()
       await waitFor(() => visible().includes('Load all games'), 'Missing whole history scan')
       check(fields().length === 1 && !sliders().length, 'Old date filter still shown')
       fields()[0].focus()
@@ -921,6 +1043,28 @@ async function run() {
   check(!button('Reduce', card).classList.contains('primary'), 'Reduce should be secondary')
   button('Reduce', card).click()
   const alternative = () => document.querySelector<HTMLButtonElement>('.cand-toggle[title*="Nf3"]')
+  await waitFor(() => alternative(), 'Missing first branch')
+  check(document.querySelector('[aria-label="Filter by side"] [aria-checked="true"]')?.textContent === 'My moves',
+    'New Reduce review must start at my moves')
+  const reduceNext = button('Next →')
+  const editable = document.createElement('div')
+  editable.contentEditable = 'true'
+  document.body.append(editable)
+  for (const key of nextKeys) {
+    check(!sendKey(editable, key), 'Shortcut took over editable content')
+    check(!sendKey(alternative()!, key), 'Shortcut took over a candidate switch')
+    const handled = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+    handled.preventDefault()
+    document.body.dispatchEvent(handled)
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    check(!reduceNext.disabled && alternative(), 'Previously handled key advanced Reduce')
+    check(sendKey(document.body, key), 'Missing Reduce Next ' + key)
+    await waitFor(() => reduceNext.disabled, 'Reduce Next did not reach summary')
+    check(!sendKey(document.body, key), 'Disabled Reduce Next consumed key')
+    sendKey(document.body, 'ArrowLeft')
+    await waitFor(() => alternative(), 'Lost Reduce Back')
+  }
+  editable.remove()
   for (const enabled of [false, true]) {
     await waitFor(() => alternative(), 'Missing original alternative')
     check(alternative()!.ariaChecked === String(!enabled), 'Lost switch state')
@@ -963,21 +1107,66 @@ async function run() {
     const otherBook = () => Array.from(document.querySelectorAll('.book-list label'))
       .find((label) => label.textContent === 'Second')?.querySelector('input')
     await waitFor(() => provider() && !button('Load all games', provider()).disabled, 'Missing saved game setup')
+    checkTools('#/games')
     check(!otherBook()?.checked && !downloads, 'Shortcut used the wrong books or downloaded automatically')
+    const phone = window.matchMedia('(max-width: 800px)').matches
+    const filterPanel = () => document.querySelector<HTMLElement>('.review-filters')!
+    const initial = document.querySelector<SVGSVGElement>('.review-placeholder .board')?.getBoundingClientRect()
+    check(initial && initial.width > 200, 'Show an oriented board before the first import')
+    function checkOrder() {
+      const items = Array.from(filterPanel().querySelectorAll('.comparison-mode, .review-books, .account-card, .review-sources > button, .encounter-settings'))
+      check(items.length === 6 && items[0].classList.contains('comparison-mode') &&
+        items[1].classList.contains('review-books') && items[2] === provider() &&
+        items[3].getAttribute('data-provider') === 'chesscom' && items[4].textContent === 'PGN or custom search' &&
+        items[5].classList.contains('encounter-settings'), 'Review filters moved')
+      check(items[0].querySelector('button')?.textContent === 'Last few encounters', 'Recent mode must be first')
+    }
+    checkOrder()
+    const setup = filterPanel().getBoundingClientRect()
+    check(phone ? setup.top >= initial.bottom : setup.right <= initial.left, 'Setup pushed the initial board down')
+    if (phone) check(button('Set up games').getAttribute('aria-controls') === filterPanel().id, 'Missing account setup shortcut')
     button('Load all games', provider()).click()
     await waitFor(() => visible().includes('2 of 2') && groups().length === 1, 'Missing first repertoire departures')
+    checkOrder()
+    const diagram = () => document.querySelector<HTMLElement>('.review-stage .analysis-board')!
+    const boardBox = diagram().getBoundingClientRect()
+    check(boardBox.width > 200 && boardBox.bottom <= window.innerHeight, 'Board is not visible on entry')
+    check(document.querySelector('.game-summary-card')!.getBoundingClientRect().top >= boardBox.bottom,
+      'Summary should follow the board')
+    if (phone) {
+      check(filterPanel().hidden && button('Filters').getAttribute('aria-expanded') === 'false', 'Filters should start closed')
+      button('Filters').click()
+      await waitFor(() => document.activeElement === filterPanel(), 'Opening filters lost focus')
+      press('Escape')
+      await waitFor(() => filterPanel().hidden && document.activeElement === button('Filters'), 'Escape should return focus')
+      button('Filters').click()
+      await waitFor(() => !filterPanel().hidden, 'Cannot reopen filters')
+    } else {
+      check(filterPanel().getBoundingClientRect().right <= boardBox.left, 'Filters should sit beside the board')
+      button('Hide filters').click()
+      await waitFor(() => filterPanel().hidden, 'Cannot hide the filters')
+      button('Show filters').click()
+      await waitFor(() => !filterPanel().hidden, 'Cannot restore sidebar')
+    }
     otherBook()!.click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Second repertoire did not cover d4')
     button('First departure').click()
     await waitFor(() => document.querySelector('.comparison-mode button[aria-pressed=true]')?.textContent === 'First departure'
       && groups().length === 1, 'Local first departure filter did not finish')
-    button('Last 5 encounters').click()
+    button('Last few encounters').click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Missing local recent encounters')
     const sourceToggle = provider().querySelector<HTMLInputElement>('input[type=checkbox]')!
     sourceToggle.click()
     await waitFor(() => !document.querySelector('.game-results'), 'Deselected source still visible')
     sourceToggle.click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Could not restore local source')
+    check(recentLimit().value === '5', 'Recent limit missing after changing modes')
+    choose(recentLimit(), '1')
+    await waitFor(() => groups()[0]?.innerText.includes('1 of 1'), 'Cached comparison kept older moves')
+    choose(recentLimit(), '20')
+    await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Short history used the limit as the denominator')
+    choose(recentLimit(), '5')
+    await waitFor(() => visible().includes('Last 5 · 1 flagged'), 'Did not restore five encounters')
     check(downloads === 1, 'Local comparison triggered another download')
     checkWidth()
     button('Update games', provider()).click()
@@ -985,17 +1174,46 @@ async function run() {
     button('Cancel', provider()).click()
     await waitFor(() => provider().textContent?.includes('Cancelled.'), 'Cancel submitted another update')
     check(Number(downloads) === 2 && groups().length === 1, 'Cancel cleared saved results or retried')
+    if (phone) {
+      button('View board').click()
+      await waitFor(() => filterPanel().hidden && document.activeElement?.classList.contains('review-stage'),
+        'View board should focus the review')
+      check(diagram().getBoundingClientRect().top >= 0, 'View board scrolled past the position')
+    }
     document.querySelector<HTMLAnchorElement>('nav a[href="#/practice"]')!.click()
     await waitFor(() => document.querySelector('article[aria-label="Batch.pgn"]'), 'Missing review shortcut')
     button('Review deviations', document.querySelector('article[aria-label="Batch.pgn"]')!).click()
     await waitFor(() => analysis() && groups()[0]?.innerText.includes('2 of 2'), 'Card did not reuse the right local history')
     document.querySelector<HTMLAnchorElement>('nav a[href="#/games"]')!.click()
-    await waitFor(() => otherBook()?.checked && groups()[0]?.innerText.includes('1 of 2'), 'Games did not use all books')
+    await waitFor(() => otherBook()?.checked && groups()[0]?.innerText.includes('1 of 2'), 'Review did not use all books')
+    check(location.hash === '#/games' && document.querySelector('h1')?.textContent === 'Review deviations',
+      'Review should show opening departures at the existing route')
     check(Number(downloads) === 2, 'Navigation caused a download')
     check(JSON.stringify(await readProgress(kv, slot)) === JSON.stringify(saved), 'Comparison changed review data')
   } finally {
     window.fetch = fetchBefore
   }
+
+  // Learn spans all selected new moves. Emptying the chapter selection must
+  // leave the drill without starting an unrelated round or trapping focus.
+  const book = { color: 'w', id: '1ea0000000000001' } as const
+  await saveFile(kv, 'practice', book, 'Continuous.pgn',
+    '[Event "Line A"]\n1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 *\n\n[Event "Line B"]\n1.d4 *')
+  location.hash = '#/practice/white/' + book.id
+  await waitFor(() => document.querySelector('.setup-title h1')?.textContent === 'Continuous', 'Missing learning fixture')
+  button('Learn 7 new moves →').click()
+  await waitFor(() => document.querySelector('.drill-stats h2')?.textContent?.includes('0 of 7 new moves'), 'Learning was capped')
+  const chapters = document.querySelector<HTMLElement>('.live-settings .chapter-bulk')!
+  button('None', chapters).click()
+  await waitFor(() => document.querySelector('.practice-setup [role="status"][tabindex="-1"]'), 'Learning did not exit to setup')
+  check(document.activeElement?.textContent === 'No more new moves in this selection.', 'Missing focused exhaustion notice')
+  check(!document.querySelector('.trainer') && !document.body.innerText.includes('Session complete'), 'Unexpected completion page')
+  check(!document.querySelector('.session-actions button'), 'Offered a drill for an empty selection')
+  button('All', document.querySelector('.chapter-bulk')!).click()
+  await waitFor(() => document.querySelector('.session-actions button'), 'Could not expand the selection again')
+  check(!document.querySelector('.practice-setup [role="status"][tabindex="-1"]'), 'Stale exhaustion notice')
+  check(!Object.keys(await readProgress(kv, book)).length, 'Changing selection recorded an answer')
+  checkWidth()
 }
 
 const result = document.querySelector('#result')!

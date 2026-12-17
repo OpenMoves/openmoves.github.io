@@ -1434,6 +1434,14 @@ kbd {
 .eval.live {
   font-weight: 500;
 }
+.btn.engine-best {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.btn.engine-best:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.btn.engine-best,
 .eval.q-best {
   background: var(--accent-soft);
   border-color: var(--accent);
@@ -2315,8 +2323,15 @@ button.game-row[aria-pressed='true'] {
   display: flex;
   flex-direction: column;
 }
-.trainer .top-actions {
+.session-controls {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex: 1 1 auto;
+}
+.session-controls .top-actions {
   margin-left: auto;
+  flex-wrap: nowrap;
 }
 .trainer .topbar {
   z-index: 15;
@@ -2655,9 +2670,30 @@ button.game-row[aria-pressed='true'] {
 .session-tally span:first-child strong {
   color: var(--accent);
 }
+@media (max-width: 1060px) {
+  .trainer .brand span, .trainer .sound-toggle span {
+    display: none;
+  }
+  .trainer .tabs a {
+    padding-inline: 0.6rem;
+  }
+  .trainer .topbar, .session-controls {
+    gap: 0.6rem;
+  }
+}
 @media (max-width: 810px) {
   .trainer .topbar {
     position: static;
+    justify-content: space-between;
+  }
+  .session-controls {
+    flex-basis: 100%;
+  }
+  .trainer .tabs a, .session-controls button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
   }
   .drill-grid {
     grid-template-columns: minmax(0, 560px);
@@ -2691,14 +2727,34 @@ button.game-row[aria-pressed='true'] {
     padding: 0.5rem;
     min-height: 2.75rem;
   }
-  .trainer .topbar {
+  .trainer .topbar, .session-controls {
     gap: 0.35rem;
   }
-  .trainer .sound-toggle span, .trainer .brand span {
-    display: none;
+  .trainer .tabs {
+    flex: 1;
+  }
+  .trainer .tabs a {
+    flex: 1 0 auto;
+    padding-inline: 0.25rem;
+  }
+  .session-controls .link {
+    text-align: center;
   }
   .trainer .top-actions .btn {
     padding: 0.4rem 0.65rem;
+  }
+}
+
+@media (max-width: 380px) {
+  .session-controls .side-chip {
+    padding-inline: 0.4rem;
+  }
+  .session-controls .side-chip svg {
+    display: none;
+  }
+  .trainer .top-actions .btn {
+    padding-inline: 0.4rem;
+    font-size: 0.9rem;
   }
 }
 
@@ -3066,15 +3122,6 @@ button.game-row[aria-pressed='true'] {
   align-items: center;
   gap: 0.75rem;
   color: var(--danger);
-}
-.backup-links .link:disabled {
-  cursor: default;
-  color: var(--muted);
-  text-decoration: none;
-}
-.backup-links .error {
-  display: block;
-  margin: 0;
 }
 .ask-list {
   overflow-wrap: anywhere;

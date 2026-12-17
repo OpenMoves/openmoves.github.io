@@ -3,7 +3,7 @@ import { parsePgn } from '../src/pgn/parse'
 import { rankedDepartures } from '../src/practice/departures'
 import { readGameLine } from '../src/practice/gameCheck'
 import type { HistoryGame } from '../src/practice/gameHistory'
-import { combineBooks, reviewGames, type ReviewSource } from '../src/practice/reviewGames'
+import { combineBooks, createReview, reviewGames, type ReviewSource } from '../src/practice/reviewGames'
 import { buildRepertoire, moveComments, setMove } from '../src/repertoire'
 
 const start = Date.parse('2024-02-29T00:00:00Z')
@@ -114,6 +114,11 @@ it('uses the latest five encounters across providers, with on-prep alternatives 
   const prep = combineBooks([book('1.e4 *'), book('1.d4 *')])
   const all = await reviewGames([a, b], prep, 'w', true, signal)
   expect(all).toMatchObject({ checked: 6, recent: { positions: 1, encounters: 6, groups: [] } })
+  const wide = await reviewGames([a, b], prep, 'w', true, signal, undefined, 6)
+  expect(wide.recent!.groups[0].encounters).toHaveLength(6)
+  expect(wide.recent!.groups[0].games[0].provider).toBe('lichess')
+  const short = await reviewGames([a, { ...b, end: start + 5 }], prep, 'w', true, signal, undefined, 4)
+  expect(short.recent!.groups).toEqual([])
   const narrowed = await reviewGames([a, { ...b, end: start + 5 }], prep, 'w', true, signal)
   const group = narrowed.recent!.groups[0]
   expect(group.moves).toEqual([{ san: 'g3', count: 1 }])
@@ -147,4 +152,27 @@ it('compares all saved lines without the online range limit and honours cancella
   const controller = new AbortController()
   await expect(reviewGames([games], rep, 'w', false, controller.signal, () => controller.abort()))
     .rejects.toMatchObject({ name: 'AbortError' })
+})
+
+it.each([true, false])('extends simultaneous sources, discarding changed prefixes and resetting filters (recent=%s)', async recent => {
+  const rep = book('1.e4 e5 2.Nf3 *')
+  const compare = createReview(rep, 'w', recent, 2)
+  const a = game('1', 'd4', start + 1)
+  const b = game('1', 'e4 e5 Nc3', start + 2, 'Robin')
+  const c = game('2', 'e4 e5 Nf3', start + 3, 'Robin')
+  const d = game('3', 'e4 e5 d4', start + 4)
+  const other = (...games: HistoryGame[]) => ({ account: chesscom, start, end, games })
+  const first = await compare([source(a), other(b)], signal)
+  const progress = vi.fn()
+  const batch = [source(a, d, d), other(b, c)]
+  const updated = await compare(batch, signal, progress)
+  expect(progress).toHaveBeenNthCalledWith(1, 2, 5)
+  expect(updated).toMatchObject({ received: 5, checked: 4, skipped: { 'Duplicate games': 1 } })
+  expect(first.checked).toBe(2)
+  expect(first.skipped).toEqual({})
+  const replacement = [source(a), { ...other(b, c), start: start + 3 }]
+  expect(await compare(replacement, signal)).toEqual(await reviewGames(replacement, rep, 'w', recent, signal, undefined, 2))
+  const ctrl = new AbortController()
+  await expect(compare([source(d)], ctrl.signal, () => ctrl.abort())).rejects.toMatchObject({ name: 'AbortError' })
+  expect(await compare(batch, signal)).toEqual(await reviewGames(batch, rep, 'w', recent, signal, undefined, 2))
 })

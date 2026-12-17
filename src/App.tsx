@@ -1,28 +1,31 @@
 import { useEffect, useState } from 'react'
+import { DataPage, StaleBanner } from './pages/DataPage'
 import { GamesPage } from './pages/GamesPage'
 import { PracticePage } from './pages/PracticePage'
 import { ReducePage } from './pages/ReducePage'
 import { useRoute } from './router'
-import { initStorage, store } from './storage/slots'
+import type { KV } from './storage/kv'
+import { initStorage, currentStore } from './storage/slots'
 import { AppHeader } from './ui/Chrome'
 import { DialogHost } from './ui/dialogs'
 import { PieceSprite } from './ui/Logo'
 
 export function App() {
   const route = useRoute()
-  const [status, setStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [opened, setOpened] = useState<KV | 'failed' | null>(null)
+  const loading = opened !== 'failed' && (!opened || opened !== currentStore())
 
   useEffect(() => {
-    if (status !== 'loading') return
+    if (!loading) return
     let active = true
     void initStorage().then(
-      () => active && setStatus('ready'),
-      () => active && setStatus('failed'),
+      kv => active && setOpened(kv),
+      () => active && setOpened('failed'),
     )
     return () => {
       active = false
     }
-  }, [status])
+  }, [loading])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -31,16 +34,16 @@ export function App() {
   return (
     <>
       <PieceSprite />
-      {status !== 'ready' ? (
+      {!opened || opened === 'failed' || loading ? (
         <>
           <AppHeader page={route.page} />
           <main className="start-main">
-            {status === 'loading' ? (
+            {loading ? (
               <p role="status">Opening your repertoires…</p>
             ) : (
               <div className="read-error" role="alert">
                 Couldn’t open browser storage.
-                <button className="btn" onClick={() => setStatus('loading')}>
+                <button className="btn" onClick={() => setOpened(null)}>
                   Retry
                 </button>
               </div>
@@ -49,12 +52,15 @@ export function App() {
         </>
       ) : (
         <>
-          {(route.color || route.page === 'games') && !store().persistent && (
+          <StaleBanner page={route.page} />
+          {(route.color || route.page === 'games') && !opened.persistent && (
             <div className="temporary-banner" role="alert">
-              <strong>Temporary session.</strong> Changes disappear on reload or close. Back up from All repertoires.
+              <strong>Temporary session.</strong> Changes disappear on reload or close. Create a backup in Your data.
             </div>
           )}
-          {route.page === 'games' ? (
+          {route.page === 'data' ? (
+            <DataPage />
+          ) : route.page === 'games' ? (
             <GamesPage key={[route.color, route.id].join('/')} route={route} />
           ) : route.page === 'practice' ? (
             <PracticePage color={route.color} id={route.id} />

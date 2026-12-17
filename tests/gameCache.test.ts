@@ -3,7 +3,7 @@ import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
 import type { GameQuery } from '../src/practice/gameSources'
 import { historyInfo, historyKey, removeHistory } from '../src/practice/gameHistory'
-import { makeBackup } from '../src/storage/backup'
+import { makeBackup, parseBackup, restoreBackup } from '../src/storage/backup'
 import { loadPublicGames, type LoadProgress } from '../src/practice/publicGames'
 import { buildRepertoire } from '../src/repertoire'
 import { memoryKV, type KV } from '../src/storage/kv'
@@ -256,7 +256,7 @@ it('reports damaged copies and read errors without fetching or overwriting, and 
   expect(requests).toHaveLength(2)
 })
 
-it('isolates saved games from backups, removal and temporary sessions', async () => {
+it('isolates saved games from removal and temporary sessions, and takes them along in backups', async () => {
   const kv = memoryKV(true)
   const key = historyKey(lichess, 'w', true)
   lichessExport(game(1, latest, 'e4'))
@@ -266,7 +266,13 @@ it('isolates saved games from backups, removal and temporary sessions', async ()
   expect(await temp.keys()).toEqual([])
   chessArchives({ '2024/02': [game(1, latest, 'd4')] })
   await scan(kv, chesscom, 'update')
-  expect((await makeBackup(kv, null)).data).toEqual({})
+  const backup = parseBackup(JSON.stringify(await makeBackup(kv, null)))
+  const chesscomKey = historyKey(chesscom, 'w', true)
+  expect(Object.keys(backup.data).sort()).toEqual([chesscomKey, chesscomKey + '/games', key, key + '/games'])
+  const copy = memoryKV(true)
+  await restoreBackup(copy, null, backup)
+  expect((await scan(copy, lichess, 'saved')).checked).toBe(1)
+  expect((await scan(copy, chesscom, 'saved')).checked).toBe(1)
   await removeHistory(kv, key)
   expect(await historyInfo(kv, key, 'w', true)).toBeUndefined()
   await expect(scan(kv, lichess, 'saved')).rejects.toThrow(/no saved/i)
@@ -282,4 +288,28 @@ it('preserves completed Chess.com data on a failed archive index or an unexpecte
   chessArchives({ '2024/02': [] })
   await expect(scan(kv, chesscom, 'update')).rejects.toThrow(/empty month/i)
   expect((await scan(kv, chesscom, 'saved')).checked).toBe(2)
+})
+
+it.each([lichess, chesscom])('streams the chosen limit and reuses every cached game with a new limit ($provider)', async query => {
+  const kv = memoryKV(true)
+  const games = ['d4', 'e4', 'c4', 'e4'].map((moves, i) => game(i + 1, latest + i * 1000, moves))
+  if (query.provider === 'lichess') lichessExport(...games.slice().reverse())
+  else chessArchives({ '2024/02': games })
+  const signal = new AbortController().signal
+  const limits: number[] = []
+  const scan = (limit: number, action: 'update' | 'saved') =>
+    loadPublicGames(query, rep, 'w', signal, undefined, 'recent', s => limits.push(s.recent!.limit), { kv, action }, limit)
+  const initial = await scan(2, 'update')
+  expect(limits.length).toBeGreaterThan(0)
+  expect(limits.every(limit => limit === 2)).toBe(true)
+  expect(initial.recent!.groups[0].encounters).toHaveLength(2)
+  expect(initial.recent!.groups[0].moves).toEqual([{ san: 'c4', count: 1 }])
+  const offline = vi.fn()
+  vi.stubGlobal('fetch', offline)
+  expect((await scan(1, 'saved')).recent!.groups).toEqual([])
+  const expanded = await scan(10, 'saved')
+  expect(expanded.checked).toBe(4)
+  expect(expanded.recent!.groups[0].encounters).toHaveLength(4)
+  expect(expanded.recent!.groups[0].games).toHaveLength(2)
+  expect(offline).not.toHaveBeenCalled()
 })

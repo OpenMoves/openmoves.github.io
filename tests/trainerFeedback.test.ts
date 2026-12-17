@@ -39,9 +39,11 @@ it.each(['review', 'warm-up', 'unguided new'])('hides titles, notes and alternat
       onAnswer() {},
       onContinue() {},
       onSettings() {},
+      onSave: async () => true,
       onExit() {},
     }),
   )
+  expect(html).toMatch(/<nav class="tabs" aria-label="Tools">.*?href="#\/practice" aria-current="page">Practice.*?href="#\/games">Review mistakes.*?href="#\/reduce">Reduce/s)
   // Named chapters are still available in the player's settings.
   const question = html.match(/<section class="card drill-task".*?<\/section>/s)?.[0]
   expect(question).toContain('White to move')

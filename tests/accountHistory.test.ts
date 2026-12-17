@@ -435,3 +435,61 @@ it.each([lichess, chesscom])('allows an explicit full recheck for older provider
   expect(urls().at(-1)!.searchParams.has('since')).toBe(false)
   if (account === chesscom) expect(urls().at(-1)!.pathname.endsWith('2024/01')).toBe(true)
 })
+
+it('delivers distinct games before the Lichess response ends and never saves a cancelled stream', async () => {
+  const kv = memoryKV(true)
+  const controller = new AbortController()
+  let input!: ReadableStreamDefaultController<Uint8Array>
+  fetcher.mockResolvedValue(new Response(new ReadableStream({ start(c) { input = c } })))
+  const batches: string[][] = []
+  const running = syncAccount(kv, lichess, controller.signal, () => {}, false,
+    games => batches.push(games.map(g => g.id)))
+  const send = (...items: Sample[]) => input.enqueue(new TextEncoder().encode(
+    items.map(item => JSON.stringify(item.li) + '\n').join('')))
+  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+  send(old, old, latest, newer)
+  await vi.waitFor(() => expect(batches).toEqual([['1'], ['3', '2']]))
+  expect(await kv.keys()).toEqual([])
+  send(game(4, jan))
+  controller.abort()
+  await expect(running).rejects.toMatchObject({ name: 'AbortError' })
+  expect(await kv.keys()).toEqual([])
+  expect(batches).toHaveLength(2)
+})
+
+it('publishes Chess.com months while loading, guarding a prior cache on late failure', async () => {
+  const kv = memoryKV(true)
+  archives({ '2024/01': [old] })
+  await sync(kv, chesscom)
+  const before = await kv.entries()
+  const batches: number[] = []
+  let finish!: (r: Response) => void
+  fetcher.mockImplementation(async url => {
+    if (url.endsWith('archives')) return Response.json({ archives: [api + '2024/01', api + '2024/03'] })
+    if (url.endsWith('03')) return Response.json({ games: [latest.cc, latest.cc] })
+    return new Promise(r => { finish = r })
+  })
+  const scan = syncAccount(kv, chesscom, new AbortController().signal, () => {}, false,
+    games => batches.push(...games.map(g => g.time)))
+  await vi.waitFor(() => expect(finish).toBeDefined())
+  expect(batches).toEqual([mar])
+  expect(await kv.entries()).toEqual(before)
+  finish(new Response(null, { status: 429 }))
+  await expect(scan).rejects.toThrow('rate limit')
+  expect(await kv.entries()).toEqual(before)
+})
+
+it.each([lichess, chesscom])('delivers fresh games once during an update for $provider', async account => {
+  const kv = memoryKV(true)
+  if (account === lichess) fetcher.mockResolvedValue(exportGames(old))
+  else archives({ '2024/01': [old] })
+  await sync(kv, account)
+  if (account === lichess) fetcher.mockResolvedValue(exportGames(latest, latest, newer, old))
+  else archives({ '2024/01': [old], '2024/02': [newer], '2024/03': [latest, latest] })
+  const fresh: number[] = []
+  const result = await syncAccount(kv, account, new AbortController().signal, () => {}, false,
+    games => fresh.push(...games.map(g => g.time)))
+  expect(fresh).toEqual([mar, feb])
+  expect(result.games.map(g => g.time)).toEqual([mar, feb, jan])
+  expect(await readAccount(kv, account)).toEqual(result)
+})

@@ -10,6 +10,8 @@ import { useSyncExternalStore } from 'react'
 import stockfishPackage from 'stockfish/package.json'
 import type { Color } from '../pgn/types'
 import { uciOf, type PNode } from '../repertoire'
+import { writePreference } from '../storage/generation'
+import { ENGINE_KEY as SETTINGS_KEY } from '../storage/registry'
 import { moverValue } from './score'
 import { toWhite, UciEngine, type Score } from './uci'
 
@@ -45,7 +47,7 @@ export { uciOf }
 
 export const DEPTHS = [14, 18, 22] as const
 const DEFAULT_DEPTH = 18
-const SETTINGS_KEY = 'openup.engine.v1'
+
 
 export function targetOf(p: PNode): Target {
   return { fen: p.fen, moves: p.moves.map(uciOf).filter((m): m is string => m !== null) }
@@ -152,11 +154,8 @@ class Analysis {
   }
 
   private save(): void {
-    try {
-      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ enabled: this.enabled, depth: this.depth }))
-    } catch {
-      // storage unavailable: the setting just won't stick
-    }
+    const value = JSON.stringify({ enabled: this.enabled, depth: this.depth })
+    void writePreference(() => localStorage.setItem(SETTINGS_KEY, value))
   }
 
   private notify(): void {

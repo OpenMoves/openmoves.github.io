@@ -81,6 +81,7 @@ export interface Repertoire {
 }
 
 export type SideFilter = 'all' | 'mine' | 'theirs'
+export const DEFAULT_FILTER: SideFilter = 'mine'
 
 /** Review order: every move-1 choice, then every move-2 choice… or one line at a time. */
 export type Order = 'depth' | 'line'
