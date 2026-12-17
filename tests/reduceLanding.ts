@@ -3,9 +3,11 @@
 // temporary (IndexedDB is refused, localStorage is absent), as in tests/deviations.ts, so nothing
 // here reads or writes real browser data.
 //
-// The Reduce landing page keeps its import options and lists the Study repertoires of each side
-// below them. Each one opens the same Reduce view as the Reduce button on its Study card. Listing
-// and opening never add a repertoire or change saved data.
+// The Reduce landing page lists the Study repertoires of each side above its import options (Lichess
+// openings and the other ways to import), after the side's own Reduce files. A side without Study
+// repertoires shows its import options first, as before. Each one opens the same Reduce view as the
+// Reduce button on its Study card. Listing and opening never add a repertoire or change saved data,
+// and the import options below the list still search and import.
 
 import { routeHref } from '../src/router'
 
@@ -85,6 +87,33 @@ function options(side: Side) {
   return hashText(panel.innerText.replace(/\s+/g, ' ') + '\n' + controls.join('\n'))
 }
 
+/** The blocks of a side's column below its heading, in document order. */
+function blocks(side: Side) {
+  return Array.from(column(side)?.children ?? []).flatMap((el) =>
+    el.matches('header.slot-head') ? [] :
+    el.matches('.study-list') ? ['study'] :
+    el.matches('.import-panel, .import-progress') ? ['options'] :
+    el.matches('article.saved-repertoire') ? ['file'] :
+    el.matches('.slot-loading') ? ['loading'] : [el.tagName.toLowerCase() + '.' + el.className])
+}
+
+/** The side's column shows these blocks in this order, from top to bottom on screen too. */
+function checkOrder(phase: string, side: Side, want: string[]) {
+  const got = blocks(side)
+  check(got.join(',') === want.join(','), `${phase}: ${side} shows ${got.join(', ') || 'nothing'}, expected ${want.join(', ')}`)
+  const shown = Array.from(column(side)!.children).filter((el) => !el.matches('header.slot-head'))
+  for (let i = 1; i < shown.length; i++) {
+    const above = shown[i - 1].getBoundingClientRect()
+    const below = shown[i].getBoundingClientRect()
+    check(above.bottom <= below.top + 1, `${phase}: ${side} draws ${got[i]} (top ${Math.round(below.top)}) above ${got[i - 1]} (bottom ${Math.round(above.bottom)})`)
+  }
+  if (want.includes('options')) {
+    const label = column(side)!.querySelector('.import-panel .opening-filters strong')?.textContent?.trim()
+    check(label === 'Lichess openings', `${phase}: ${side} import options show "${label}", not Lichess openings`)
+  }
+  metrics.push({ phase: 'order', at: phase, side, blocks: got })
+}
+
 function checkWidth(phase: string) {
   const over = document.documentElement.scrollWidth - innerWidth
   check(over <= 1, `${phase}: the page scrolls sideways by ${over}px`)
@@ -149,6 +178,8 @@ async function run() {
   const zero = { white: options('White'), black: options('Black') }
   check(zero.white && zero.black, 'zero: the import options are missing')
   check(!document.querySelector('.study-list'), 'zero: a Study list is shown without Study repertoires')
+  checkOrder('zero', 'White', ['options'])
+  checkOrder('zero', 'Black', ['options'])
   metrics.push({ phase: 'zero', options: zero, text: column('White')!.innerText.replace(/\s+/g, ' ').slice(0, 160) })
   checkWidth('zero')
   await snap('zero')
@@ -165,8 +196,49 @@ async function run() {
   check(studyNames('White').join('|') === 'Alpha White', 'one: wrong name ' + studyNames('White').join('|'))
   check(!studyList('Black'), 'one: Black lists Study repertoires it does not have')
   check(options('White') === zero.white && options('Black') === zero.black, 'one: the import options changed')
+  checkOrder('one', 'White', ['study', 'options'])
+  checkOrder('one', 'Black', ['options'])
   checkWidth('one')
   await snap('one-white')
+
+  // The Study list is read separately from the Reduce files: when it comes late, the import options
+  // wait for it instead of showing first and then moving down.
+  {
+    await studyLanding('late')
+    const late = new Set([slots.slotKey('practice', white1, 'meta'), slots.slotKey('practice', white1, 'summary')])
+    const get = kv.get
+    let delayed = 0
+    kv.get = async function <T>(key: string) {
+      if (late.has(key)) {
+        delayed++
+        await new Promise((resolve) => setTimeout(resolve, 400))
+      }
+      return get.call(kv, key) as Promise<T | undefined>
+    }
+    const seen: string[] = []
+    // Only the Reduce landing: the Study landing has columns with the same names.
+    const record = () => {
+      if (document.querySelector('.hero h1')?.textContent !== 'Choose lines to keep' || !column('White')) return
+      const state = blocks('White').join(',') || 'nothing'
+      if (seen[seen.length - 1] !== state) seen.push(state)
+    }
+    const watch = new MutationObserver(record)
+    watch.observe(document.body, { childList: true, subtree: true })
+    try {
+      location.hash = '#/reduce'
+      await waitFor(() => blocks('White').join(',') === 'study,options' && blocks('Black').join(',') === 'options',
+        () => 'late: Reduce landing shows White ' + blocks('White').join(', ') + '; Black ' + blocks('Black').join(', '))
+      record()
+    } finally {
+      watch.disconnect()
+      kv.get = get
+    }
+    metrics.push({ phase: 'late', delayed, seen })
+    check(delayed > 0, 'late: the Study list was not read late')
+    check(seen.every((state) => ['nothing', 'loading', 'study,options'].includes(state)),
+      'late: White showed ' + seen.join(' → '))
+    check(seen.includes('loading'), 'late: White never waited for the Study list: ' + seen.join(' → '))
+  }
 
   // Two White and one Black repertoire, and a file imported in Reduce itself.
   await new Promise((resolve) => setTimeout(resolve, 5))
@@ -205,14 +277,14 @@ async function run() {
   const add = Array.from(column('White')!.querySelectorAll('button')).find((b) => b.textContent?.trim() === '+ Add repertoire')
   check(add, 'multiple: + Add repertoire missing')
   check(options('Black') === zero.black, 'multiple: Black import options changed')
-  // The list sits below the options, in its own side's column.
+  // The list sits above the options, after the side's own Reduce file, in its own side's column.
+  checkOrder('multiple', 'White', ['file', 'study'])
+  checkOrder('multiple', 'Black', ['study', 'options'])
   for (const side of ['White', 'Black'] as const) {
     const list = studyList(side)!
     const col = column(side)!.getBoundingClientRect()
     const box = list.getBoundingClientRect()
     check(box.left >= col.left - 1 && box.right <= col.right + 1, `multiple: ${side} list outside its column`)
-    const above = column(side)!.querySelector(side === 'White' ? 'article.saved-repertoire:not(.study-list *)' : '.import-panel')!
-    check(above.getBoundingClientRect().bottom <= box.top + 1, `multiple: ${side} list is not below the options`)
     const heading = list.querySelector('h3')
     check(heading && list.getAttribute('aria-labelledby') === heading.id, `multiple: ${side} list has no heading label`)
     for (const item of studyItems(side)) {
@@ -238,8 +310,8 @@ async function run() {
   add.click()
   await waitFor(() => column('White')!.querySelector('.import-panel'), 'multiple: + Add repertoire shows no import options')
   metrics.push({ phase: 'adding', options: options('White') })
-  check(studyList('White')!.getBoundingClientRect().top >= column('White')!.querySelector('.import-panel')!.getBoundingClientRect().bottom - 1,
-    'multiple: White list is not below the open import options')
+  // Opened by + Add repertoire, the import options come after the Study list too.
+  checkOrder('adding', 'White', ['file', 'study', 'options'])
   await snap('multiple-adding')
 
   // Opening: the same view as the Study card's Reduce button, and nothing is written.
@@ -308,6 +380,60 @@ async function run() {
     `data: opening changed storage (added ${added.join(', ')}; removed ${removed.join(', ')}; changed ${changed.join(', ')})`)
   const listed = (await slots.listSlots(kv, 'practice')).length + (await slots.listSlots(kv, 'reduce')).length
   check(listed === 4, `data: ${listed} repertoires stored, expected 4`)
+
+  // Search: the options below Black's list still filter the openings, and the list stays as it was.
+  await landing('search')
+  checkOrder('search', 'Black', ['study', 'options'])
+  const black = column('Black')!
+  const status = () => black.querySelector('.import-panel .opening-filters [role=status]')?.textContent?.trim() ?? ''
+  const items = () => Array.from(black.querySelectorAll('.import-panel .opening-list li:not(.no-openings)'))
+  const all = items().length
+  const firstName = items()[0]?.querySelector('h3')?.textContent?.trim() ?? ''
+  check(all > 1 && firstName, `search: Black lists ${all} openings, first "${firstName}"`)
+  const allStatus = status()
+  const search = black.querySelector<HTMLInputElement>('.import-panel input[type=search]')!
+  const typeInto = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  typeInto(search, firstName)
+  await waitFor(() => status() !== allStatus && items().length >= 1 && items().length < all,
+    () => `search: "${firstName}" shows ${items().length} of ${all} (${status()})`)
+  check(items().some((li) => li.textContent?.includes(firstName)), `search: "${firstName}" is not among the results`)
+  check(studyNames('Black').join('|') === expected.Black, 'search: the Study list changed while searching')
+  checkOrder('search', 'Black', ['study', 'options'])
+  metrics.push({ phase: 'search', query: firstName, all, found: items().length, status: status() })
+  await snap('search')
+  typeInto(search, '')
+  await waitFor(() => items().length === all, 'search: clearing the search does not list every opening again')
+
+  // Import: Paste PGN below Black's list adds a Reduce file for Black, which then comes first.
+  const paste = Array.from(black.querySelectorAll<HTMLButtonElement>('.import-panel button')).find((b) => b.textContent?.trim() === 'Paste PGN')
+  check(paste, 'import: Paste PGN missing')
+  await tap(paste)
+  const text = await waitFor(() => black.querySelector<HTMLTextAreaElement>('.import-panel textarea[aria-label="PGN text"]'), 'import: no PGN text box')
+  typeInto(text, '[Event "Echo"]\n\n1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 *\n')
+  const name = black.querySelector<HTMLInputElement>('.import-panel input[aria-label="Repertoire name"]')!
+  typeInto(name, 'Echo Black')
+  const submit = Array.from(black.querySelectorAll<HTMLButtonElement>('.import-panel button')).find((b) => b.textContent?.trim() === 'Import PGN')
+  check(submit && !submit.disabled, 'import: Import PGN is not available')
+  await tap(submit)
+  const imported = await openedView('import')
+  check(imported.file?.includes('Echo Black') && imported.side?.includes('Black'), 'import: opened ' + JSON.stringify(imported))
+  metrics.push({ phase: 'import', imported })
+  await leaveView()
+  await landing('imported')
+  await waitFor(() => blocks('Black').join(',') === 'file,study', () => 'imported: Black shows ' + blocks('Black').join(', '))
+  checkOrder('imported', 'Black', ['file', 'study'])
+  check(studyNames('Black').join('|') === expected.Black, 'imported: the Study list changed')
+  const reduceFiles = (await slots.listSlots(kv, 'reduce')).map((info) => info.meta.fileName).sort()
+  const studyFiles = (await slots.listSlots(kv, 'practice')).map((info) => info.meta.fileName).sort()
+  check(reduceFiles.join('|') === 'Delta Reduce.pgn|Echo Black.pgn' || reduceFiles.join('|') === 'Delta Reduce.pgn|Echo Black',
+    'imported: Reduce files are ' + reduceFiles.join(', '))
+  check(studyFiles.join('|') === 'Alpha White.pgn|Beta White.pgn|Gamma Black.pgn', 'imported: Study files are ' + studyFiles.join(', '))
+  metrics.push({ phase: 'imported', reduceFiles, studyFiles })
+  await snap('imported')
 
   await landing('final')
   checkWidth('final')

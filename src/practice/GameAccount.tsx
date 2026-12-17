@@ -30,6 +30,29 @@ function view(history: AccountHistory | null, previous?: Loaded | null): Loaded 
   return { history, bounds, window }
 }
 
+/** A load belongs to this tab, not to the Review page that started it. Leaving the page keeps it
+ * running (it still saves when it ends), and opening the page again shows it, or how it ended.
+ * Only Cancel or another username stops it. A reload still does: nothing of a first load is
+ * saved before it ends, and an update keeps the games saved before it. One load per account. */
+interface Run {
+  controller: AbortController
+  progress: string
+  loaded: Loaded | null
+  saved: Loaded | null
+  /** Set when it ends. Kept for the next page if none was open then. */
+  outcome?: { message: string; error: string; stale: boolean }
+  /** The open page showing this load. */
+  show?: (run: Run) => void
+}
+
+const runs = new Map<string, Run>()
+const runKey = (provider: Provider, name: string) => provider + '/' + name.toLowerCase()
+
+function update(run: Run, patch: Partial<Run>) {
+  Object.assign(run, patch)
+  run.show?.(run)
+}
+
 export function useAccount(provider: Provider) {
   const site = providers[provider]
   const [username, setUsername] = useState(() => readGameUsername(provider))
@@ -44,11 +67,22 @@ export function useAccount(provider: Provider) {
   const [error, setError] = useState('')
   /** The error is that another tab restored or deleted the data: this tab can't save any more. */
   const [stale, setStale] = useState(false)
-  const task = useRef<AbortController | null>(null)
   const name = username.trim()
   const valid = /^[a-z0-9_-]+$/i.test(name)
   const busy = !!progress
   const account = { provider, username: name }
+  const key = runKey(provider, name)
+  // How this page shows a load as it goes and when it ends.
+  const show = useRef((run: Run) => {
+    saved.current = run.saved
+    setLoaded(run.loaded)
+    setProgress(run.outcome ? '' : run.progress)
+    if (!run.outcome) return
+    setMessage(run.outcome.message)
+    setError(run.outcome.error)
+    setStale(run.outcome.stale)
+    setIssueVersion((version) => version + 1)
+  }).current
 
   function include(on: boolean) {
     setIncluded(on)
@@ -59,6 +93,12 @@ export function useAccount(provider: Provider) {
     const next = value.trim()
     if (!next || /^[a-z0-9_-]+$/i.test(next)) void saveGameUsername(provider, next, setUnsaved)
     if (next !== name) {
+      const run = runs.get(key)
+      if (run && !run.outcome) {
+        runs.delete(key)
+        run.show = undefined
+        run.controller.abort()
+      }
       saved.current = null
       setLoaded(null)
       setReading(!!next && /^[a-z0-9_-]+$/i.test(next))
@@ -70,9 +110,32 @@ export function useAccount(provider: Provider) {
     setUsername(value)
   }
 
+  // Leaving the page never stops a load: the page only stops showing it.
+  useEffect(() => () => {
+    for (const run of runs.values()) if (run.show === show) run.show = undefined
+  }, [show])
+
   // Changing the username reads only the corresponding local cache.
   useEffect(() => {
     if (!valid) return
+    const run = runs.get(key)
+    if (run && !run.outcome) {
+      // Started before this page opened: show it as it goes. Leaving again doesn't stop it.
+      run.show = show
+      setReading(false)
+      show(run)
+      return () => {
+        if (run.show === show) run.show = undefined
+      }
+    }
+    if (run?.outcome) {
+      // It ended while the page was closed: say how, over the saved games read below.
+      runs.delete(key)
+      setMessage(run.outcome.message)
+      setError(run.outcome.error)
+      setStale(run.outcome.stale)
+      setIssueVersion((version) => version + 1)
+    }
     let active = true
     const timer = setTimeout(() => {
       void readAccount(store(), { provider, username: name }).then((history) => {
@@ -89,55 +152,51 @@ export function useAccount(provider: Provider) {
     return () => {
       active = false
       clearTimeout(timer)
-      task.current?.abort()
-      task.current = null
     }
   }, [name, provider, valid])
 
   async function load(recheckAll = false) {
-    if (task.current || reading || !valid) return
+    if (runs.has(key) || reading || !valid) return
     setError('')
     setStale(false)
     setMessage('')
-    const controller = new AbortController()
-    task.current = controller
-    setProgress('Loading games…')
     // A previous unsaved preview is never a cursor or the base for a retry.
     const prior = saved.current
     // Keep the previous unsaved preview available if this retry fails.
     const fallback = prior ?? loaded
-    if (!prior && loaded) setLoaded(null)
+    const run: Run = { controller: new AbortController(), progress: 'Loading games…', loaded: prior ? loaded : null, saved: prior, show }
+    runs.set(key, run)
+    const set = (patch: Partial<Run>) => update(run, patch)
+    const { signal } = run.controller
+    const outcome = { message: '', error: '', stale: false }
+    set({})
     const games = [...(prior?.history.games ?? [])]
     try {
-      const result = await syncAccount(store(), account, controller.signal, (text) => {
-        if (task.current === controller) setProgress(text)
-      }, recheckAll, batch => {
-        if (task.current !== controller || controller.signal.aborted) return
+      const result = await syncAccount(store(), account, signal, (text) => set({ progress: text }), recheckAll, batch => {
+        if (signal.aborted) return
         for (const game of batch) games.push(game)
         const snapshot = { account, games: games.slice(), savedAt: 0, partial: '' }
-        setLoaded(current => view(snapshot, current))
+        set({ loaded: view(snapshot, run.loaded) })
       })
-      if (task.current !== controller) return
       if (!result.games.length) {
-        setLoaded(fallback)
-        setMessage((result.partial || 'No public games found on ' + site + '.') + (fallback ? ' Previous games kept.' : ''))
+        set({ loaded: fallback })
+        outcome.message = (result.partial || 'No public games found on ' + site + '.') + (fallback ? ' Previous games kept.' : '')
       } else {
         const added = result.games.length - (prior?.history.games.length ?? 0)
-        if (result.savedAt) saved.current = view(result, prior)
-        setLoaded(current => view(result, current))
-        if (prior && !result.partial) setMessage(added > 0 ? plural(added, 'new game') : 'No new games returned.')
+        if (result.savedAt) run.saved = view(result, prior)
+        set({ loaded: view(result, run.loaded) })
+        if (prior && !result.partial) outcome.message = added > 0 ? plural(added, 'new game') : 'No new games returned.'
       }
     } catch (err) {
-      if (task.current !== controller) return
       // The scan stopped after saving its valid games. They are the new saved copy.
       // Its warning, shown with the Review notices, already names the reason.
       if (err instanceof PartialSyncError) {
-        setMessage('Loading stopped. Valid games saved.')
-        saved.current = view(err.saved, prior)
-        setLoaded(current => view(err.saved, current))
+        outcome.message = 'Loading stopped. Valid games saved.'
+        run.saved = view(err.saved, prior)
+        set({ loaded: view(err.saved, run.loaded) })
         return
       }
-      const cancelled = controller.signal.aborted
+      const cancelled = signal.aborted
       // Another tab restored a backup or deleted all data: this tab saves nothing any more, and
       // the saved games it shows may be gone. Never call that a storage problem or "kept".
       const outdated = !cancelled && err instanceof StaleDataError
@@ -147,22 +206,22 @@ export function useAccount(provider: Provider) {
       // Another tab's save or removal replaces this tab's copy: nothing earlier is "kept".
       const changed = err instanceof SavedGamesChangedError
       const kept = fallback && !changed && !outdated && !reason.includes('unchanged') ? ' Previous games kept.' : ''
-      if (cancelled) setMessage(reason + kept)
-      else setError(reason + kept)
-      setStale(outdated)
+      if (cancelled) outcome.message = reason + kept
+      else outcome.error = reason + kept
+      outcome.stale = outdated
       if (changed) {
         // Show what the other tab saved (or that it removed them) rather than this tab's older copy.
         const latest = await readAccount(store(), account).catch(() => undefined)
-        if (task.current !== controller) return
         if (latest !== undefined) {
-          saved.current = view(latest, prior)
-          setLoaded(saved.current)
+          run.saved = view(latest, prior)
+          set({ loaded: run.saved })
           return
         }
       }
       // An unsuccessful update restores the committed result. An interrupted
       // first load can still be reviewed in this tab, with an explicit warning.
-      setLoaded(current => {
+      const current = run.loaded
+      set({ loaded: (() => {
         if (prior) {
           if (!current || full(current)) return prior
           const { dates, times } = current.window
@@ -172,13 +231,11 @@ export function useAccount(provider: Provider) {
         if (fallback) return fallback
         if (!current) return null
         return { ...current, history: { ...current.history, partial: 'Partial results were not saved.' } }
-      })
+      })() })
     } finally {
-      if (task.current === controller) {
-        task.current = null
-        setIssueVersion(version => version + 1)
-        setProgress('')
-      }
+      // An open page shows how it ended now; otherwise the next one does.
+      if (runs.get(key) === run && run.show) runs.delete(key)
+      set({ outcome, progress: '' })
     }
   }
 
@@ -206,7 +263,10 @@ export function useAccount(provider: Provider) {
   }
 
   function change(patch: Partial<ReviewWindow>) {
-    setLoaded((current) => current && { ...current, window: { ...current.window, ...patch } })
+    const next = (current: Loaded | null) => current && { ...current, window: { ...current.window, ...patch } }
+    const run = runs.get(key)
+    if (run && !run.outcome) update(run, { loaded: next(run.loaded) })
+    else setLoaded(next)
   }
 
   useEffect(() => {
@@ -228,7 +288,7 @@ export function useAccount(provider: Provider) {
   }, [loaded])
   return {
     site, provider, included, username, edit, include, valid, unsaved, reading, busy, progress,
-    loaded, selection, change, load, remove, error, stale, message, issueVersion, cancel: () => task.current?.abort(),
+    loaded, selection, change, load, remove, error, stale, message, issueVersion, cancel: () => runs.get(key)?.controller.abort(),
   }
 }
 

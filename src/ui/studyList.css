@@ -1,4 +1,4 @@
-/* Study repertoires listed on the Reduce page, below each side's import options (SlotCard). */
+/* Study repertoires listed on the Reduce page, above each side's import options (SlotCard). */
 .study-list {
   display: flex;
   flex-direction: column;
@@ -6,4 +6,9 @@
 }
 .study-list > h3 {
   font-size: 1rem;
+}
+/* The import options after the list start their own section, divided as the list's items are. */
+.study-list + .import-panel {
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
 }

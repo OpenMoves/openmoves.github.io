@@ -14,6 +14,8 @@ export function RepertoireLibrary({ tool, library }: { tool: Tool; library: Retu
   const reduced = useSlotInfos(tool === 'practice' ? 'reduce' : null)
   // Reduce also lists the repertoires saved in Study, each opening its Reduce view.
   const study = useSlotInfos(tool === 'reduce' ? 'practice' : null)
+  // That list comes before the import options: wait for it, so the options never move down once shown.
+  const waiting = tool === 'reduce' && !study.infos && !study.failed
   if (failed)
     return (
       <LibraryError
@@ -34,7 +36,7 @@ export function RepertoireLibrary({ tool, library }: { tool: Tool; library: Retu
             key={color}
             tool={tool}
             color={color}
-            files={infos?.filter((i) => i.slot.color === color)}
+            files={waiting ? undefined : infos?.filter((i) => i.slot.color === color)}
             reduced={reduced.infos?.filter((i) => i.slot.color === color) ?? []}
             study={study.infos?.filter((i) => i.slot.color === color)}
             refresh={refresh}
@@ -107,6 +109,10 @@ function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
       clearError={clearError}
     />
   )
+  const showPanel = files?.length === 0 || adding
+  // On the Reduce page a side's Study repertoires come before its import options (Lichess openings and
+  // the rest), after its own saved files. A side without any keeps the options first, as on Study.
+  const studyList = !!study?.length && <StudyList files={study} disabled={!!busy || !!replace} />
   return (
     <section
       className={`card slot${dragging ? ' dragging' : ''}`}
@@ -130,7 +136,7 @@ function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
           Loading…
         </p>
       )}
-      {(files?.length === 0 || adding) && panel}
+      {showPanel && !studyList && panel}
       {files?.map((info) => (
         <article key={info.slot.id ?? 'legacy'} className="saved-repertoire" aria-label={info.meta.fileName}>
           {replace && replace.slot.id === info.slot.id ? (
@@ -159,7 +165,8 @@ function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
           )}
         </article>
       ))}
-      {!!study?.length && <StudyList files={study} disabled={!!busy || !!replace} />}
+      {studyList}
+      {showPanel && studyList && panel}
     </section>
   )
 }
