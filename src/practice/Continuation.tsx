@@ -4,7 +4,7 @@ import { TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
 import { moveComments, uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { EvalFrame, EvalLine, ReviewEngine } from '../ui/Evaluation'
+import { BoardEngine, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, sideName } from '../ui/format'
 import { playMove, unlockAudio } from './sound'
 
@@ -17,10 +17,8 @@ interface Props {
   color: Color
   settings: PracticeSettings
   practicing: boolean
-  /** Where wide layouts show the analysis, beside the board. */
+  /** Where wide layouts show the analysis: the top of the list right of the board. */
   engineSlot?: HTMLElement | null
-  /** That place, when it is the top of this position's details. */
-  slot?: ReactNode
   keyboard: boolean
   toolbar: ReactNode
   feedback: ReactNode
@@ -31,7 +29,7 @@ interface Props {
 /** Follow the repertoire graph one move at a time. Transposed branches can
  * come from other chapters, so carry forward the game's move number. */
 export function Continuation({
-  start, moveNo, color, settings, practicing, engineSlot, slot, keyboard, entry, toolbar, feedback, onReplay, onPractice,
+  start, moveNo, color, settings, practicing, engineSlot, keyboard, entry, toolbar, feedback, onReplay, onPractice,
 }: Props) {
   const [path, setPath] = useState([start])
   const [typing, setTyping] = useState(keyboard)
@@ -98,7 +96,7 @@ export function Continuation({
             />
           </div>
         </EvalFrame>
-        {practicing ? <EvalLine area={area} fen={fen} /> : <ReviewEngine fen={fen} slot={engineSlot} />}
+        <BoardEngine area={area} fen={fen} slot={engineSlot} />
         <div className="drill-path">
           <span>{line}</span>
           {path.length > 1 && (
@@ -107,7 +105,6 @@ export function Continuation({
         </div>
       </div>
       <section className="card study-panel departure-info">
-        {slot}
         {toolbar}
         <div className="analysis-feedback" aria-live="polite">
           {path.length === 1 ? feedback : <h2>In prep · {moveText(notation(current, path.length - 1))}</h2>}

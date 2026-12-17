@@ -2,14 +2,12 @@ import { useMemo, useState, type ReactNode } from 'react'
 import type { Color } from '../pgn/types'
 import {
   arrival,
-  decisions,
   mainContinuation,
   moveChapters,
   moveComments,
   moveNags,
   positionComments,
   routeTo,
-  similarDecisions,
   subtreeStats,
   type PNode,
   type Repertoire,
@@ -28,6 +26,10 @@ interface Props {
   /** Changes whenever the tree is edited. */
   version: number
   hoverChild: number | null
+  /** Your settled choices in positions like this one (see ReviewScreen). */
+  similar: SimilarDecision[]
+  /** List them here too. Wide layouts list them left of the board instead. */
+  similarHere: boolean
   onHoverChild(id: number | null): void
   onPreview(n: RNode | null): void
   onToggle(c: RNode): void
@@ -35,7 +37,9 @@ interface Props {
   onAll(on: boolean): void
 }
 
-export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChild, onPreview, onToggle, onOnly, onAll }: Props) {
+export function BranchPanel({
+  rep, node, color, version, hoverChild, similar, similarHere, onHoverChild, onPreview, onToggle, onOnly, onAll,
+}: Props) {
   const mine = node.turn === color
   const multiChapter = rep.games.length > 1
 
@@ -55,12 +59,6 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
   const kept = node.moves.filter((c) => c.enabled).length
   const came = arrival(rep, node)
 
-  // Your settled choices in positions that look like this one (only at your own moves).
-  const similar = useMemo(
-    () => (mine ? similarDecisions(node, decisions(rep, color)) : []),
-    // `version` changes whenever a move is switched on or off.
-    [rep, node, color, mine, version],
-  )
   const similarFor = (c: RNode) => {
     const uci = uciOf(c)
     return uci ? similar.filter((d) => uciOf(d.move) === uci) : []
@@ -103,7 +101,7 @@ export function BranchPanel({ rep, node, color, version, hoverChild, onHoverChil
         <Context key={`${node.id}:${i}`} text={text} />
       ))}
 
-      {similar.length > 0 && (
+      {similarHere && similar.length > 0 && (
         <SimilarBox key={node.id} rep={rep} node={node} similar={similar} onPreview={onPreview} onUse={onOnly} />
       )}
 
@@ -298,18 +296,18 @@ function EngineBar({ depthNow, done }: { depthNow: number; done: boolean }) {
         role="switch"
         aria-checked={engine.enabled}
         onClick={() => engine.setEnabled(!engine.enabled)}
-        title="Show Stockfish's score for each move"
+        title="Score each move with Stockfish, and show its choice when it isn’t one of them"
       >
         <span className="switch" aria-hidden="true">
           <span />
         </span>
-        Stockfish
+        Move scores
       </button>
       <span className="engine-status" aria-live="polite">
         {status}
       </span>
       {engine.enabled && engine.status !== 'failed' && (
-        <label className="engine-depth">
+        <label className="engine-depth" title="How deep Stockfish searches, for these scores and the Evaluation">
           Depth
           <select value={engine.depth} onChange={(e) => engine.setDepth(Number(e.target.value))}>
             {DEPTHS.map((d) => (
@@ -329,7 +327,7 @@ function EngineBar({ depthNow, done }: { depthNow: number; done: boolean }) {
 const SIMILAR_SHOWN = 3
 
 /** Reminder of what you play in positions that look like this one. */
-function SimilarBox({
+export function SimilarBox({
   rep,
   node,
   similar,

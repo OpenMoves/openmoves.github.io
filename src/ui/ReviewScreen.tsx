@@ -7,12 +7,14 @@ import { loadPrefs, savePrefs } from '../prefs'
 import {
   arrival,
   chapterSurvival,
+  decisions,
   DEFAULT_FILTER,
   isLive,
   markChanged,
   orderRank,
   routeTo,
   setMove,
+  similarDecisions,
   totals,
   visibleBranches,
   type Order,
@@ -23,8 +25,9 @@ import {
 } from '../repertoire'
 import { RepertoireChangedError, saveReduceState, store, type ReduceState } from '../storage/slots'
 import { Board, type BoardArrow } from './Board'
-import { EvalFrame, EvalLine } from './Evaluation'
-import { BranchPanel } from './BranchPanel'
+import { EngineArea, EvalFrame } from './Evaluation'
+import { BranchPanel, SimilarBox } from './BranchPanel'
+import { useStickyHeight, useWideLayout } from './boardColumns'
 import { AppHeader, Footer } from './Chrome'
 import { ask, confirm } from './dialogs'
 import { DonePanel } from './DonePanel'
@@ -372,6 +375,22 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     return () => window.removeEventListener('keydown', handler)
   }, [])
 
+  // ---- columns ----------------------------------------------------------------------
+
+  // Your settled choices in positions that look like this one (only at your own moves). Wide
+  // layouts list them left of the board, others with the moves.
+  const mine = !!current && current.turn === color
+  const similar = useMemo(
+    () => (current && mine ? similarDecisions(current, decisions(rep, color)) : []),
+    // `version` changes whenever a move is switched on or off.
+    [rep, current, color, mine, version],
+  )
+  const wide = useWideLayout()
+  const leftCol = useRef<HTMLDivElement>(null)
+  const boardCol = useRef<HTMLElement>(null)
+  useStickyHeight(leftCol, wide)
+  useStickyHeight(boardCol)
+
   // ---- board ------------------------------------------------------------------------
 
   const here = current ?? rep.roots[0].pos
@@ -410,60 +429,155 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     void leaving().then((ok) => ok && location.assign(href))
   }
 
+  const showing = !atEnd && !!current && branches.length > 0
+  const similarBox = showing && similar.length > 0 && (
+    <SimilarBox key={current.id} rep={rep} node={current} similar={similar} onPreview={setPreview} onUse={keepOnly} />
+  )
+  const side = (
+    <aside className="reduce-side" aria-label="Repertoire">
+      {originalOff && (
+        <button className="link small" onClick={() => void leaving().then((ok) => ok && onBack())}>
+          ← Back to Study
+        </button>
+      )}
+      <h1 className="file-chip" title={doc.fileName}>
+        {repertoireName(doc.fileName)}
+      </h1>
+      <span className="side-chip" title={`Board viewed from ${sideName(color)}’s side`}>
+        <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
+          <use href={`#op-${color}k`} />
+        </svg>
+        {sideName(color)}
+      </span>
+      <div className="stats" aria-label="Lines and moves kept">
+        {unsaved && <span role="status">Unsaved changes</span>}
+        <Stat now={stats.lines} was={rep.original.lines} label="lines" />
+        <Stat now={stats.moves} was={rep.original.moves} label="moves" />
+        {rep.games.length > 1 && <Stat now={keptChapters} was={rep.games.length} label="chapters" />}
+      </div>
+      <div className="top-actions">
+        <button
+          className="btn ghost"
+          onClick={undo}
+          disabled={!undoStack.current.length}
+          title="Undo the last change (U or Ctrl/⌘+Z)"
+        >
+          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path
+              d="M7.5 5 3.5 9l4 4M4 9h7.5a4.5 4.5 0 0 1 0 9H9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Undo
+        </button>
+        <button className="btn" onClick={() => setDownloadOpen(true)}>
+          Download PGN
+        </button>
+        <button className="btn primary" disabled={!!practiceIssue || saving} onClick={() => practice()}>
+          {saving ? 'Saving…' : 'Add to my repertoire'}
+        </button>
+      </div>
+    </aside>
+  )
+  const nav = (
+    <div className="card nav">
+      <div className="nav-top">
+        <div className="nav-pos" aria-live="polite">
+          {atEnd ? (
+            'Summary'
+          ) : index >= 0 ? (
+            <>
+              Position <strong>{index + 1}</strong> / {branches.length}
+            </>
+          ) : branches.length ? (
+            'Position'
+          ) : stats.branches ? (
+            'No alternatives for this side'
+          ) : (
+            'No alternatives'
+          )}
+        </div>
+        {branches.length > 0 && (
+          <div className="nav-btns">
+            <button className="btn" onClick={goPrev} disabled={!canPrev} title="Previous position (←)">
+              ← Prev
+            </button>
+            <NextButton className="btn primary" onClick={goNext} disabled={atEnd || !current} suspended={downloadOpen || saving}>
+              Next →
+            </NextButton>
+          </div>
+        )}
+      </div>
+      {branches.length > 0 && (
+        <div
+          className="progress"
+          role="progressbar"
+          aria-label="Positions viewed"
+          aria-valuemin={0}
+          aria-valuemax={branches.length}
+          aria-valuenow={reviewed}
+        >
+          <div style={{ width: `${(reviewed / branches.length) * 100}%` }} />
+        </div>
+      )}
+      <div className="nav-bottom">
+        {branches.length > 0 && <span className="muted">{reviewed} viewed</span>}
+        {!atEnd && unreviewed > 0 && (!next || next.reviewed) && (
+          <button className="link" onClick={goNextUnreviewed} title="Next unreviewed position (N)">
+            Next unreviewed ({unreviewed})
+          </button>
+        )}
+      </div>
+      {practiceIssue && <div className="warn" role="alert">{practiceIssue}</div>}
+      {stats.branches > 0 && (
+        <div className="nav-options">
+          <div className="segmented" role="radiogroup" aria-label="Filter by side">
+            {FILTERS.map((f) => (
+              <button key={f.id} role="radio" aria-checked={filter === f.id} onClick={() => changeFilter(f.id)}>
+                {f.label}
+              </button>
+            ))}
+          </div>
+          {branches.length > 1 && (
+            <div className="segmented" role="radiogroup" aria-label="Review order">
+              {ORDERS.map((o) => (
+                <button
+                  key={o.id}
+                  role="radio"
+                  aria-checked={order === o.id}
+                  onClick={() => changeOrder(o.id)}
+                  title={
+                    o.id === 'depth'
+                      ? 'Review earlier moves first across all lines'
+                      : 'Finish one line before starting the next'
+                  }
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+
   return (
     <div className="review" inert={saving} aria-busy={saving}>
       <AppHeader page="reduce" onNavigate={follow} />
       <main className="review-main">
-        <aside className="reduce-side" aria-label="Repertoire">
-          {originalOff && (
-            <button className="link small" onClick={() => void leaving().then((ok) => ok && onBack())}>
-              ← Back to Study
-            </button>
-          )}
-          <h1 className="file-chip" title={doc.fileName}>
-            {repertoireName(doc.fileName)}
-          </h1>
-          <span className="side-chip" title={`Board viewed from ${sideName(color)}’s side`}>
-            <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
-              <use href={`#op-${color}k`} />
-            </svg>
-            {sideName(color)}
-          </span>
-          <div className="stats" aria-label="Lines and moves kept">
-            {unsaved && <span role="status">Unsaved changes</span>}
-            <Stat now={stats.lines} was={rep.original.lines} label="lines" />
-            <Stat now={stats.moves} was={rep.original.moves} label="moves" />
-            {rep.games.length > 1 && <Stat now={keptChapters} was={rep.games.length} label="chapters" />}
+        {wide ? (
+          <div className="reduce-left" ref={leftCol}>
+            {side}
+            {similarBox}
           </div>
-          <div className="top-actions">
-            <button
-              className="btn ghost"
-              onClick={undo}
-              disabled={!undoStack.current.length}
-              title="Undo the last change (U or Ctrl/⌘+Z)"
-            >
-              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-                <path
-                  d="M7.5 5 3.5 9l4 4M4 9h7.5a4.5 4.5 0 0 1 0 9H9"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              Undo
-            </button>
-            <button className="btn" onClick={() => setDownloadOpen(true)}>
-              Download PGN
-            </button>
-            <button className="btn primary" disabled={!!practiceIssue || saving} onClick={() => practice()}>
-              {saving ? 'Saving…' : 'Add to my repertoire'}
-            </button>
-          </div>
-        </aside>
+        ) : side}
 
-        <section className="board-col">
+        <section className="board-col" ref={boardCol}>
           <div className="board-wrap">
             <EvalFrame area="reduce" fen={preview ? preview.fen : here.fen} orientation={color}>
               <Board
@@ -475,95 +589,17 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
                 label={preview ? `Position after ${moveText(preview)}` : 'Current position'}
               />
             </EvalFrame>
-            <EvalLine area="reduce" fen={preview ? preview.fen : here.fen} />
           </div>
           <PathBar rep={rep} route={route} preview={preview} onPreview={setPreview} onJump={go} />
+          {nav}
           {!autosave && <p className="warn">{conflict || 'Couldn’t save your edits.'} Download the PGN before leaving.</p>}
           <Warnings warnings={doc.warnings} />
         </section>
 
         <section className="panel-col">
-          <div className="card nav">
-            <div className="nav-top">
-              <div className="nav-pos" aria-live="polite">
-                {atEnd ? (
-                  'Summary'
-                ) : index >= 0 ? (
-                  <>
-                    Position <strong>{index + 1}</strong> / {branches.length}
-                  </>
-                ) : branches.length ? (
-                  'Position'
-                ) : stats.branches ? (
-                  'No alternatives for this side'
-                ) : (
-                  'No alternatives'
-                )}
-              </div>
-              {branches.length > 0 && (
-                <div className="nav-btns">
-                  <button className="btn" onClick={goPrev} disabled={!canPrev} title="Previous position (←)">
-                    ← Prev
-                  </button>
-                  <NextButton className="btn primary" onClick={goNext} disabled={atEnd || !current} suspended={downloadOpen || saving}>
-                    Next →
-                  </NextButton>
-                </div>
-              )}
-            </div>
-            {branches.length > 0 && (
-              <div
-                className="progress"
-                role="progressbar"
-                aria-label="Positions viewed"
-                aria-valuemin={0}
-                aria-valuemax={branches.length}
-                aria-valuenow={reviewed}
-              >
-                <div style={{ width: `${(reviewed / branches.length) * 100}%` }} />
-              </div>
-            )}
-            <div className="nav-bottom">
-              {branches.length > 0 && <span className="muted">{reviewed} viewed</span>}
-              {!atEnd && unreviewed > 0 && (!next || next.reviewed) && (
-                <button className="link" onClick={goNextUnreviewed} title="Next unreviewed position (N)">
-                  Next unreviewed ({unreviewed})
-                </button>
-              )}
-            </div>
-            {practiceIssue && <div className="warn" role="alert">{practiceIssue}</div>}
-            {stats.branches > 0 && (
-              <div className="nav-options">
-                <div className="segmented" role="radiogroup" aria-label="Filter by side">
-                  {FILTERS.map((f) => (
-                    <button key={f.id} role="radio" aria-checked={filter === f.id} onClick={() => changeFilter(f.id)}>
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-                {branches.length > 1 && (
-                  <div className="segmented" role="radiogroup" aria-label="Review order">
-                    {ORDERS.map((o) => (
-                      <button
-                        key={o.id}
-                        role="radio"
-                        aria-checked={order === o.id}
-                        onClick={() => changeOrder(o.id)}
-                        title={
-                          o.id === 'depth'
-                            ? 'Review earlier moves first across all lines'
-                            : 'Finish one line before starting the next'
-                        }
-                      >
-                        {o.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
+          <section className="card engine-card">
+            <EngineArea area="reduce" fen={preview ? preview.fen : here.fen} place="top" />
+          </section>
           {atEnd ? (
             <DonePanel
               rep={rep}
@@ -574,13 +610,15 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
               onNextUnreviewed={goNextUnreviewed}
               onJump={go}
             />
-          ) : current && branches.length ? (
+          ) : showing ? (
             <BranchPanel
               rep={rep}
               node={current}
               color={color}
               version={version}
               hoverChild={hoverChild}
+              similar={similar}
+              similarHere={!wide}
               onHoverChild={setHoverChild}
               onPreview={setPreview}
               onToggle={toggle}

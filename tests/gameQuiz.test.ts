@@ -61,7 +61,7 @@ it('does not fall back to a revealing single-game score when there is nothing to
   const batch = { rows, player: '', includeUnnamed: false }
   expect(render(batch)).toContain('Your opponent played 1…c5')
   const quiz = render({ ...batch, quiz: true })
-  expect(quiz).toContain('No departures by you')
+  expect(quiz).toContain('No deviations by you')
   expect(quiz).not.toMatch(/c5|e4|e5|analysis-board|game-score|listed below/)
 })
 

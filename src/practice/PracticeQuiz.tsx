@@ -11,7 +11,7 @@ import type { RNode } from '../repertoire'
 import { routeHref } from '../router'
 import type { PracticeSettings } from '../storage/slots'
 import { Footer, ToolNav } from '../ui/Chrome'
-import { EvalFrame, EvalLine } from '../ui/Evaluation'
+import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, plural, sideName } from '../ui/format'
 import { Logo } from '../ui/Logo'
 import { NextButton } from '../ui/NextButton'
@@ -285,12 +285,12 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
             onPlay={(move) => play(move, false)}
           />
         </EvalFrame>
-        <EvalLine area="quiz" fen={board.fen} />
         <div className="drill-path">
           <span>{before.length ? lineText(before) : 'Starting position'}</span>
         </div>
       </section>
       <section className="card drill-task" aria-labelledby="quiz-heading">
+        <EngineArea area="quiz" fen={board.fen} place="top" />
         <div className="drill-context">
           <span className="badge reason-recall">Practice</span>
           {chapter && <span title={chapter}>{chapter}</span>}

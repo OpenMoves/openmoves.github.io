@@ -12,10 +12,11 @@
   height: 100%;
 }
 .training-board cg-board {
+  /* The same corners and shadow as the static board (styles.css .board). */
   border-radius: 4px;
   background: conic-gradient(var(--sq-dark) 25%, var(--sq-light) 0 50%, var(--sq-dark) 0 75%, var(--sq-light) 0) 0 0 /
     25% 25%;
-  box-shadow: 0 2px 10px #0002;
+  box-shadow: var(--shadow);
   touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }

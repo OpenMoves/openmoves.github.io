@@ -1,4 +1,4 @@
-/* Evaluation bar beside a board, and its switch and score below it. */
+/* Evaluation bar at a board's right edge, and the switch, score and best lines beside the board. */
 
 .eval-frame {
   position: relative;
@@ -6,12 +6,12 @@
 /* Room for the bar. The bar takes no part in the layout, so matching it to the
    drawn board can never change the board's size. */
 .eval-frame[data-bar] {
-  padding-inline-start: 1rem;
+  padding-inline-end: 1rem;
 }
 .eval-bar {
   position: absolute;
   top: 0;
-  inset-inline-start: 0;
+  inset-inline-end: 0;
   width: 0.7rem;
   /* The drawn board's height when known; otherwise the frame's. */
   height: var(--eval-height, 100%);
@@ -148,7 +148,7 @@
 
 /* Small boards with a switch of their own: a thinner bar, so the board keeps most of its width. */
 .eval-frame[data-compact][data-bar] {
-  padding-inline-start: 0.5rem;
+  padding-inline-end: 0.5rem;
 }
 .eval-frame[data-compact] .eval-bar {
   width: 0.3rem;
@@ -219,11 +219,11 @@
   margin-top: 0;
 }
 
-/* A Review board's analysis, like Lichess's: the switch, score and depth, then Stockfish's
-   best lines. Wide layouts show it at the top of the panel right of the board (the position's
-   details, or the list of positions where that is beside the board); narrow ones, where the
-   panels stack under the board (the same rules that stack the board), show it right under the
-   board instead. Off, only the switch remains and what follows moves up. */
+/* A board's analysis, like Lichess's: the switch, score and depth, then Stockfish's best lines.
+   Every board page shows it at the top of the panel right of the board, which follows the board
+   when the page stacks. Review's list can stack away from its board, so narrow Review layouts
+   (the same rules that stack the board) show a copy right under the board instead. Off, only
+   the switch remains and what follows moves up. */
 .engine-area {
   display: grid;
   gap: 0.45rem;
@@ -294,6 +294,20 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+}
+/* First in the panel right of the board, ruled off from the rest of its card. */
+.engine-area[data-place='top'] {
+  align-self: stretch;
+  padding-bottom: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+/* A card of its own where the panel has no card to head. */
+.engine-card {
+  padding-block: 0.55rem;
+}
+.engine-card > .engine-area[data-place='top']:only-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .engine-slot:empty {
   display: none;

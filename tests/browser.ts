@@ -501,7 +501,7 @@ async function run() {
     const select = analysis()!.querySelector('select')!
     select.value = 'Robin'
     select.dispatchEvent(new Event('change', { bubbles: true }))
-    await waitFor(() => visible().includes('No departures by you'), 'Missing no-departure state')
+    await waitFor(() => visible().includes('No deviations by you'), 'Missing no-departure state')
     check(!groups().length && results().length === 3 && !analysis()?.querySelector('.board'), 'Incorrect empty analysis')
     button('Check another PGN').click()
     await waitFor(() => analysis()?.querySelector('textarea'), 'Cannot reset PGN')
@@ -524,16 +524,16 @@ async function run() {
   check(!groups().length, 'Guessed order of undated games')
   const order = analysis()!.querySelectorAll<HTMLSelectElement>('.game-player select')[1]
   choose(order, 'oldest')
-  await waitFor(() => visible().includes('No departures in the latest'), 'Five matches did not clear departure')
+  await waitFor(() => visible().includes('No deviations in the latest'), 'Five matches did not clear departure')
   choose(recentLimit(), '6')
-  await waitFor(() => results().length === 6 && visible().includes('1 departure in 6 encounters'), 'Lost the sixth encounter')
+  await waitFor(() => results().length === 6 && visible().includes('1 deviation in 6 encounters'), 'Lost the sixth encounter')
   choose(recentLimit(), '1')
-  await waitFor(() => !groups().length && visible().includes('No departures in the latest encounter'), 'Old PGN result persisted')
+  await waitFor(() => !groups().length && visible().includes('No deviations in the latest encounter'), 'Old PGN result persisted')
   choose(order, 'newest')
-  await waitFor(() => results().length === 1 && visible().includes('1 departure in 1 encounter'), 'Wrong latest encounter')
+  await waitFor(() => results().length === 1 && visible().includes('1 deviation in 1 encounter'), 'Wrong latest encounter')
   choose(recentLimit(), '5')
   await waitFor(() => results().length === 5, 'Could not reverse file order')
-  check(visible().includes('1 departure in 5 encounters') && visible().includes('Date unknown'), 'Incorrect undated visits')
+  check(visible().includes('1 deviation in 5 encounters') && visible().includes('Date unknown'), 'Incorrect undated visits')
   checkWidth()
   button('Check another PGN').click()
   await waitFor(() => analysis()?.querySelector('textarea'), 'Cannot reset recent PGN')
@@ -936,7 +936,7 @@ async function run() {
       button('Load all games').click()
       await waitFor(() => finished() && results().length === 2, 'Missing complete encounters from ' + site)
       check(visible().includes('Partial results') === (site === 'Chess.com'), 'Incorrect full-history status')
-      check(visible().includes('9 checked') && visible().includes('1 departure in 2 encounters'), 'Incorrect full counts')
+      check(visible().includes('9 checked') && visible().includes('1 deviation in 2 encounters'), 'Incorrect full counts')
       check(groups().length === 1 && groups()[0].innerText.includes('2024-02-29'), 'Clean position or wrong date')
       check(results()[0].innerText.includes('In prep') && results()[0].innerText.includes('2024-03-02'), 'Date filter leaked into history')
       check(results()[1].innerText.includes('You left prep'), 'Missing recent departure')
@@ -1008,7 +1008,7 @@ async function run() {
     await waitFor(() => loads === 2, 'No fresh import')
     sendGame('e4 e5')
     stream.close()
-    await waitFor(() => finished() && visible().includes('No departures in the latest'), 'Missing clean result')
+    await waitFor(() => finished() && visible().includes('No deviations in the latest'), 'Missing clean result')
     check(!analysis()?.querySelector('cg-board') && visible().includes('1 checked'), 'Stale line from a previous scan')
   } finally {
     window.fetch = fetchBefore

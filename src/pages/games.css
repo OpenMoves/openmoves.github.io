@@ -137,6 +137,10 @@
 .review-placeholder > .review-notices {
   text-align: start;
 }
+.review-placeholder > .engine-card {
+  margin-top: 0.65rem;
+  text-align: start;
+}
 .review-choices, .review-sources, .review-filters:not([hidden]) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

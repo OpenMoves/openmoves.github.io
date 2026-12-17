@@ -389,10 +389,10 @@ async function run() {
       head: Math.round(head().getBoundingClientRect().height) })
     check(offGap >= 0 && offGap <= 40, `${offGap}px between the switch and what follows while off (${nextBelow().className})`)
     if (!stacked()) {
-      // The panel right of the board: the position's details where the page's layout puts them
-      // there (from 1000px), otherwise the Deviations list.
+      // The panel right of the board: the Deviations list, with the position's details under
+      // the board.
       const panel = engineSlot().parentElement!
-      const expected = innerWidth >= 1000 ? 'departure-info' : 'position-ranking'
+      const expected = 'position-ranking'
       const board = document.querySelector('.departure-board .position-diagram')!.getBoundingClientRect()
       const box = panel.getBoundingClientRect()
       metrics.push({ phase: 'engine-panel', panel: panel.className, board: [Math.round(board.left), Math.round(board.right)],
@@ -513,7 +513,12 @@ async function run() {
     quiz.click()
     await waitFor(() => document.querySelector('.game-results[data-quiz]'), 'Quiz did not start')
     await pause(400)
-    check(!document.querySelector('.engine-area') && !document.querySelector('.engine-lines') && !document.querySelector('.engine-slot'),
+    // The quiz has the same Evaluation, first in its card, with a switch of its own: off, so no
+    // lines and no searches until you turn it on.
+    const quizArea = document.querySelector<HTMLElement>('.game-quiz .departure-info > .engine-area[data-place=top]')
+    check(quizArea && visible(quizArea) && quizArea.querySelector('.eval-toggle')!.getAttribute('aria-checked') === 'false',
+      'The quiz has no Evaluation, or it is on')
+    check(!document.querySelector('.engine-lines') && !document.querySelector('.engine-slot') && !document.querySelector('.eval-frame[data-bar]'),
       'Stockfish lines in the quiz')
     const quizSearches = engine.searches.length
     await pause(300)
@@ -554,8 +559,12 @@ async function run() {
     button('Opponent deviations', filters()).click()
     await waitFor(() => modes()[2].ariaPressed === 'true', 'Mode did not switch')
     await closeFilters()
-    await waitFor(() => !document.querySelector('.engine-area'), 'Stockfish area left in Opponent deviations')
-    await waitFor(() => inside.watchedLines.size === 0, 'Lines still watched in Opponent deviations')
+    // The same Evaluation heads the column right of the board, and it is still on (the shared
+    // switch): the bar and the lines follow this board.
+    await waitFor(() => document.querySelector('.deviation-side > .engine-card:first-child > .engine-area'), 'No Evaluation in Opponent deviations')
+    await waitFor(() => toggle().getAttribute('aria-checked') === 'true' && document.querySelector('.deviation-board .eval-frame[data-bar] .eval-bar'),
+      'The Evaluation did not stay on in Opponent deviations')
+    await waitFor(() => inside.watchedLines.size === 1 && shownLines().length > 0, 'No lines for the deviation board', 8000)
     const summary = () => document.querySelector<HTMLElement>('.deviation-summary')!
     const text = () => summary()?.innerText.replace(/\s+/g, ' ') ?? ''
     await waitFor(() => text().includes('6 games where your opponent left your repertoire first · 6 deviations at 3 positions'),

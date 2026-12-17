@@ -12,6 +12,7 @@ import { StaleDataError } from '../storage/kv'
 import { store, type PracticeSettings, type Slot } from '../storage/slots'
 import { Board, type BoardArrow } from '../ui/Board'
 import { ask } from '../ui/dialogs'
+import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, plural, shortLineText, sideName } from '../ui/format'
 import { NextButton } from '../ui/NextButton'
 import { AdditionError, applyAddition, planAddition, type AdditionPlan, type Note } from './addResponse'
@@ -472,9 +473,11 @@ function GroupDetail({ group, color, settings, window, verdicts, judge, stat, mi
   return (
     <>
       <div className="position-diagram">
-        <Board fen={group.fen} orientation={color} coordinates={settings?.coordinates}
-          lastMove={{ from: entry.played.from, to: entry.played.to }} arrows={arrows}
-          label={`After ${moveText(entry.played)}, ${sideName(color)} to move · ${shortLineText(path)}`} />
+        <EvalFrame area="analysis" fen={group.fen} orientation={color}>
+          <Board fen={group.fen} orientation={color} coordinates={settings?.coordinates}
+            lastMove={{ from: entry.played.from, to: entry.played.to }} arrows={arrows}
+            label={`After ${moveText(entry.played)}, ${sideName(color)} to move · ${shortLineText(path)}`} />
+        </EvalFrame>
         <p className="muted small dev-legend">
           <span className="legend-played">Dashed: your replies</span>
           {best && !firstReplies.some((r) => r.uci === best.uci) && <span className="legend-engine"> · Solid: Stockfish</span>}
@@ -482,6 +485,9 @@ function GroupDetail({ group, color, settings, window, verdicts, judge, stat, mi
       </div>
       {/* One column beside the board: the board's height never opens a gap between these. */}
       <div className="deviation-side">
+        <section className="card engine-card">
+          <EngineArea area="analysis" fen={group.fen} place="top" />
+        </section>
         {children}
         <section className="card study-panel departure-info deviation-info">
           <h3>{shortLineText(path)}</h3>
@@ -631,15 +637,20 @@ function MistakeFocus({ group, color, settings, window, verdicts, stat, mistakes
   return (
     <>
       <div className="position-diagram">
-        <Board fen={item.fen} orientation={color} coordinates={settings?.coordinates}
-          lastMove={before ? { from: before.from, to: before.to } : null} arrows={arrows}
-          label={`Your mistake ${yours}, ${nthText(game.nth)} ${moveText(group.entries[0].value.played)} · ${shortLineText(path)}`} />
+        <EvalFrame area="analysis" fen={item.fen} orientation={color}>
+          <Board fen={item.fen} orientation={color} coordinates={settings?.coordinates}
+            lastMove={before ? { from: before.from, to: before.to } : null} arrows={arrows}
+            label={`Your mistake ${yours}, ${nthText(game.nth)} ${moveText(group.entries[0].value.played)} · ${shortLineText(path)}`} />
+        </EvalFrame>
         <p className="muted small dev-legend">
           <span className="legend-mistake">Red: your move</span>
           <span className="legend-engine"> · Blue: Stockfish’s {best.san}</span>
         </p>
       </div>
       <div className="deviation-side">
+        <section className="card engine-card">
+          <EngineArea area="analysis" fen={item.fen} place="top" />
+        </section>
         {children}
         <section className="card study-panel departure-info deviation-info mistake-focus">
           <h3>{shortLineText(path)}</h3>

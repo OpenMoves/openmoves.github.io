@@ -1,4 +1,5 @@
-// Lichess-style evaluation: a switch with the score next to it, and a thin bar beside the board.
+// Lichess-style evaluation: a thin bar at the board's right edge, and at the top of the panel
+// right of the board a switch with the score, depth and Stockfish's best lines.
 import { Chess } from 'chess.js'
 import { useId, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -194,13 +195,18 @@ export function lineMoves(fen: string, pv: readonly string[], max = PV_PLIES): s
 }
 
 /**
- * A Review board's analysis, like Lichess's: the switch, the score and depth, then
- * Stockfish's best lines while it's on. Off by default. It shares its area's switch with the
- * bar beside the board, so one switch shows both. While off, only the switch is left.
- * `place`: Review keeps one copy under the board and one beside the list, and its layout
- * shows one of them; `only` is always shown.
+ * A board's analysis, like Lichess's: the switch, the score and depth, then Stockfish's best
+ * lines while it's on. Off by default. It shares its area's switch with the bar beside the
+ * board, so one switch shows both. While off, only the switch is left. Every page shows it at
+ * the top of the panel right of the board, which follows the board when the page stacks.
+ * `place`: `top`, first in that panel and always shown; `side` and `under`, the two copies of a
+ * board whose panel can sit away from it (see BoardEngine); `only`, under a board without one.
  */
-export function EngineArea({ area, fen, place }: { area: EvalArea; fen: string; place: 'side' | 'under' | 'only' }) {
+export function EngineArea({ area, fen, place }: {
+  area: EvalArea
+  fen: string
+  place: 'top' | 'side' | 'under' | 'only'
+}) {
   const on = useEvaluationSwitch(area)
   const view = usePositionEval(fen, on)
   const result = useEngineLines(fen, on)
@@ -212,7 +218,8 @@ export function EngineArea({ area, fen, place }: { area: EvalArea; fen: string; 
   }), [fen, lines])
   const searching = on && view.kind !== 'over' && view.kind !== 'none' && view.kind !== 'failed'
   return (
-    <section className="engine-area" data-place={place} data-on={on ? '' : undefined} aria-label="Stockfish analysis">
+    // Never announced: some panels it heads are live regions, and the score changes constantly.
+    <div className="engine-area" role="region" data-place={place} data-on={on ? '' : undefined} aria-label="Stockfish analysis" aria-live="off">
       <div className="engine-head">
         <EvalSwitch area={area} on={on} describedBy={on ? id : undefined} />
         {on ? (
@@ -233,19 +240,20 @@ export function EngineArea({ area, fen, place }: { area: EvalArea; fen: string; 
           ))}
         </ol>
       )}
-    </section>
+    </div>
   )
 }
 
 /**
- * A Review board's analysis in both places: under the board on narrow layouts, and at the
- * top of the list beside the board on wide ones (`slot`). CSS shows one of the two.
+ * The analysis of a board whose panel on the right isn't next to it in the page: at the top of
+ * that panel on wide layouts (`slot`), and under the board on narrow ones, where the panels
+ * stack below other parts. CSS shows one of the two.
  */
-export function ReviewEngine({ fen, slot }: { fen: string; slot?: HTMLElement | null }) {
+export function BoardEngine({ area, fen, slot }: { area: EvalArea; fen: string; slot?: HTMLElement | null }) {
   return (
     <>
-      <EngineArea area="analysis" fen={fen} place={slot ? 'under' : 'only'} />
-      {slot && createPortal(<EngineArea area="analysis" fen={fen} place="side" />, slot)}
+      <EngineArea area={area} fen={fen} place={slot ? 'under' : 'only'} />
+      {slot && createPortal(<EngineArea area={area} fen={fen} place="side" />, slot)}
     </>
   )
 }

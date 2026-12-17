@@ -4,7 +4,7 @@ import type { Repertoire, RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { lineText, moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Board } from '../ui/Board'
-import { EvalFrame, EvalLine } from '../ui/Evaluation'
+import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { ExploreLines } from './StudyDialog'
 import { GameMode } from './GameQuiz'
 import { DepartureBoard } from './DepartureBoard'
@@ -79,7 +79,9 @@ export function StartingBoard({ color, settings, notices, children }: {
         <Board fen={START_FEN} orientation={color} coordinates={settings?.coordinates}
           label={`Starting position · ${sideName(color)} at bottom`} />
       </EvalFrame>
-      <EvalLine area="analysis" fen={START_FEN} />
+      <section className="card engine-card">
+        <EngineArea area="analysis" fen={START_FEN} place="top" />
+      </section>
       {children && <div className="muted" role="status">{children}</div>}
       {notices}
     </div>
@@ -268,10 +270,10 @@ export function GameResults({
   const issues = waiting ? skipped.filter(({ game }) => gameIssue(game)) : skipped
   const excluded = source ? source.received - count : issues.length
   const noPosition = !count ? `No games could be checked as ${sideName(color)}${!recent ? ' for these dates' : ''}.`
-    : !recent ? 'No departures by you in the checked games.' + (quiz ? '' : ' Opponent replies and line endings are listed below.')
+    : !recent ? 'No deviations by you in the checked games.' + (quiz ? '' : ' Opponent replies and line endings are listed below.')
     : summary?.encounters ? summary.limit === 1
-      ? 'No departures in the latest encounter at each position.'
-      : `No departures in the latest encounters (up to ${summary.limit} per position).`
+      ? 'No deviations in the latest encounter at each position.'
+      : `No deviations in the latest encounters (up to ${summary.limit} per position).`
     : 'No turns with a prepared move were found in the checked games.'
   const summaryCard = (
     <div className="card study-panel game-summary-card">
@@ -457,9 +459,9 @@ export function GameResults({
             {extra}
           </DepartureBoard>
         ) : extra ?? (local ? (
-          <StartingBoard color={color} settings={settings} notices={notices}>{loading ? 'No departures found so far. Still checking games…' : noPosition}</StartingBoard>
+          <StartingBoard color={color} settings={settings} notices={notices}>{loading ? 'No deviations found so far. Still checking games…' : noPosition}</StartingBoard>
         ) : loading ? (
-          <p role="status">No departures found so far. Still checking games…</p>
+          <p role="status">No deviations found so far. Still checking games…</p>
         ) : count > 0 && (!recent || summary) && <p role="status">{noPosition}</p>)}
       </div>
       {/* Without a board here, the notices still show, after the results. */}
@@ -580,13 +582,13 @@ function GameDetail({ game, color, settings, onView, onClose }: {
               label={`Position before ${moveText(played)}`}
             />
           </EvalFrame>
-          <EvalLine area="analysis" fen={result.position.fen} />
           <p className="muted">
             Before {moveText(played)}
             {ply > 0 && ' · ' + shortLineText(moves.slice(0, ply))}
           </p>
         </div>
         <div className="study-panel">
+          <EngineArea area="analysis" fen={result.position.fen} place="top" />
           {description}
           {prepared.length > 0 && (
             <details>

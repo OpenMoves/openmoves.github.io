@@ -1,9 +1,10 @@
 /* Full-board pages: Study, Review (every mode) and a Reduce view share one board.
    On a desktop screen each puts a square board of the same size in the same place:
    centred under a one-row header, with a column on each side, much like Lichess.
-   Notices, positions and controls sit beside or below it, so nothing that appears,
-   closes or changes moves it. Smaller screens keep their own layouts.
-   This file loads after styles.css and the page styles. */
+   The evaluation bar sits at the board's right edge, and the panel right of the board starts
+   with the same Evaluation (switch, score, best lines). Notices, positions and controls sit
+   beside or below it, so nothing that appears, closes or changes moves it. Smaller screens
+   keep their own layouts. This file loads after styles.css and the page styles. */
 
 :root {
   --page-head: 3.5rem;
@@ -40,6 +41,22 @@
 }
 .reduce-side .stats {
   margin-left: 0;
+}
+/* Reduce: the positions, their count and the settings, under the board and as wide. */
+.board-col > .nav {
+  width: min(100%, calc(100vh - 12rem));
+  min-width: 280px;
+}
+/* A sticky column taller than the window stops early, so its last row stays on screen
+   (--sticky-height: see boardColumns.ts). */
+.review-main > .board-col {
+  top: min(4.25rem, calc(100svh - var(--sticky-height, 0px) - 0.75rem));
+}
+@media (max-width: 920px) {
+  .board-col > .nav {
+    width: min(100%, 560px);
+    min-width: 0;
+  }
 }
 
 @media (min-width: 1000px) {
@@ -84,12 +101,12 @@
     padding: var(--board-top) 1rem 1.5rem;
   }
 
-  /* An evaluation bar sits in the gap left of the board, so turning it on never shrinks it. */
+  /* An evaluation bar sits in the gap right of the board, so turning it on never shrinks it. */
   :is(.review-stage, .games-hub > .game-results > .analysis-panel, .drill-board, .board-col) .eval-frame[data-bar]:not([data-compact]) {
-    padding-inline-start: 0;
+    padding-inline-end: 0;
   }
   :is(.review-stage, .games-hub > .game-results > .analysis-panel, .drill-board, .board-col) .eval-frame:not([data-compact]) > .eval-bar {
-    inset-inline-start: -1rem;
+    inset-inline-end: -1rem;
   }
 
   /* ---- Study: the session's counts and settings left, the question right. */
@@ -115,8 +132,8 @@
     grid-row: 2;
   }
 
-  /* ---- Review: heading, modes and filters left; board, notices and positions centred;
-     the position's details right. */
+  /* ---- Review: heading, modes and filters left; the board with its notices and the position's
+     details centred; the Evaluation and the list of positions right. */
   .games-hub > .review-workspace > .review-side {
     grid-column: 1;
     display: grid;
@@ -146,7 +163,7 @@
   :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board {
     display: grid;
     grid-template-columns: var(--board-size) minmax(0, 1fr);
-    grid-template-areas: "diagram info" "nav info" "notices info" "ranking info";
+    grid-template-areas: "diagram ranking" "nav ranking" "notices ranking" "info ranking";
     grid-template-rows: auto auto auto 1fr;
     justify-content: stretch;
     align-items: start;
@@ -188,9 +205,22 @@
     grid-template-areas: "detail ranking" "notices ranking";
     grid-template-rows: auto 1fr;
   }
+  /* No position yet: the starting position, with the Evaluation right of it. */
   :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .review-placeholder {
-    width: var(--board-size);
+    display: grid;
+    grid-template-columns: var(--board-size) minmax(0, 1fr);
+    align-items: start;
+    gap: 0.65rem var(--board-gap);
+    width: auto;
     margin: 0;
+  }
+  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .review-placeholder > * {
+    grid-column: 1;
+    margin-top: 0;
+  }
+  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .review-placeholder > .engine-card {
+    grid-column: 2;
+    grid-row: 1;
   }
 
   /* ---- A custom search: its heading and counts left, the results as in saved games. */
@@ -229,26 +259,72 @@
     grid-column: 2 / 4;
   }
 
-  /* ---- Reduce: the repertoire and its actions left, the positions right. */
-  .review > .review-main > .reduce-side {
+  /* ---- Reduce: the repertoire, its actions and similar positions left; the board with the
+     positions' count, navigation and settings under it; the Evaluation, then the moves, right. */
+  .review > .review-main > .reduce-left {
     grid-column: 1;
     grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    min-width: 0;
+    position: sticky;
+    top: min(var(--board-top), calc(100svh - var(--sticky-height, 0px) - var(--board-top)));
+  }
+  .review > .review-main > .reduce-left > .reduce-side {
     flex-direction: column;
     flex-wrap: nowrap;
     align-items: flex-start;
     gap: 0.75rem;
-    position: sticky;
-    top: var(--board-top);
   }
-  .review > .review-main > .reduce-side .stats {
+  .review > .review-main > .reduce-left > .reduce-side .stats {
     flex-direction: column;
     gap: 0.35rem;
+  }
+  .review > .review-main > .reduce-left > .similar {
+    margin-top: 0;
+  }
+  /* The column is narrow: the move and its action on one row, where it is played below. */
+  .review > .review-main > .reduce-left > .similar li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.1rem 0.6rem;
+  }
+  .review > .review-main > .reduce-left > .similar li > :is(.similar-tag, .btn) {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .review > .review-main > .reduce-left > .similar .similar-where {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    white-space: normal;
   }
   .review > .review-main > .board-col {
     grid-column: 2;
     grid-row: 1;
     align-items: stretch;
-    top: var(--board-top);
+    gap: 0.5rem;
+    top: min(var(--board-top), calc(100svh - var(--sticky-height, 0px) - var(--board-top)));
+  }
+  /* Plain rows under the board, like Review's, compact enough for a laptop's window: the
+     count and buttons, the progress with what has been viewed, then the settings. */
+  .review > .review-main > .board-col > .nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.45rem 0.75rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .review > .review-main > .board-col > .nav > :not(.progress, .nav-bottom) {
+    grid-column: 1 / -1;
+  }
+  .review > .review-main > .board-col > .nav > .nav-bottom {
+    grid-column: 2;
+    justify-content: flex-end;
   }
   .review > .review-main > .board-col > .board-wrap {
     width: 100%;

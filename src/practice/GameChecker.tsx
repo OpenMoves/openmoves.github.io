@@ -5,7 +5,7 @@ import type { Repertoire } from '../repertoire'
 import { readGameUsername, saveGameUsername } from '../storage/gameUsernames'
 import { store, type PracticeSettings } from '../storage/slots'
 import { Board } from '../ui/Board'
-import { EvalFrame, EvalLine } from '../ui/Evaluation'
+import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
 import type { BookPart } from './DeviationReview'
 import { checkGames, recheckDeviations, singleGame } from './gameCheck'
@@ -272,7 +272,6 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
         <EvalFrame area="analysis" fen={rep.roots[0].fen} orientation={color}>
           <Board fen={rep.roots[0].fen} orientation={color} coordinates={settings.coordinates} label="Repertoire starting position" />
         </EvalFrame>
-        <EvalLine area="analysis" fen={rep.roots[0].fen} />
       </div>
       <form
         className="card study-panel game-input"
@@ -286,6 +285,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
           if (manual && !busy) void check(text)
         }}
       >
+        <EngineArea area="analysis" fen={rep.roots[0].fen} place="top" />
         <div className="alt-sources import-choices" role="group" aria-label="Game source">
           {(['lichess', 'chesscom'] as const).map((provider) => (
             <button

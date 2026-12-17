@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Analysis, analysis, type Target } from '../src/engine/analysis'
 import { engineView, setEvaluation } from '../src/engine/evaluation'
-import { EngineArea, lineMoves, ReviewEngine } from '../src/ui/Evaluation'
+import { BoardEngine, EngineArea, lineMoves } from '../src/ui/Evaluation'
 
 vi.hoisted(() => vi.stubGlobal('localStorage', undefined))
 
@@ -325,7 +325,7 @@ describe('line text', () => {
 })
 
 describe('the analysis area', () => {
-  const html = (on: boolean, place: 'side' | 'under' | 'only' = 'only') => {
+  const html = (on: boolean, place: 'top' | 'side' | 'under' | 'only' = 'only') => {
     setEvaluation('analysis', on)
     return renderToStaticMarkup(createElement(EngineArea, { area: 'analysis', fen: E4, place }))
   }
@@ -338,7 +338,10 @@ describe('the analysis area', () => {
     expect(off).toContain('Score and best lines')
     expect(off).not.toContain('engine-lines')
     expect(off).not.toContain('eval-readout')
-    expect(renderToStaticMarkup(createElement(ReviewEngine, { fen: E4 }))).toContain('data-place="only"')
+    expect(renderToStaticMarkup(createElement(BoardEngine, { area: 'analysis', fen: E4 }))).toContain('data-place="only"')
+    // At the top of a live panel (Study's question), the constantly changing score is never announced.
+    expect(html(false, 'top')).toContain('data-place="top"')
+    expect(html(true, 'top')).toContain('aria-live="off"')
   })
 
   it('shows the score and depth, then this position’s lines, while on', async () => {

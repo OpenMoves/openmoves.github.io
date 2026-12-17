@@ -1,4 +1,4 @@
-import { PIECE_SPRITE } from '../board/pieceSprite'
+import { BOARD_SPRITE } from '../board/pieceFit'
 
 /** A trunk that forks in two; one branch kept, one pruned. */
 export function Logo({ size = 28 }: { size?: number }) {
@@ -26,7 +26,7 @@ export function Logo({ size = 28 }: { size?: number }) {
 export function PieceSprite() {
   return (
     <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false">
-      <defs dangerouslySetInnerHTML={{ __html: PIECE_SPRITE }} />
+      <defs dangerouslySetInnerHTML={{ __html: BOARD_SPRITE }} />
     </svg>
   )
 }

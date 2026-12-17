@@ -750,7 +750,8 @@ kbd {
   display: block;
   width: 100%;
   height: auto;
-  border-radius: 6px;
+  /* The same corners and shadow as the interactive board (training-board.css). */
+  border-radius: 4px;
   box-shadow: var(--shadow);
   user-select: none;
 }

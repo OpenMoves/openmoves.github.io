@@ -5,17 +5,18 @@ import '@lichess-org/chessground/assets/chessground.base.css'
 import { Chess, type Move } from 'chess.js'
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
-import { PIECE_SPRITE } from './pieceSprite'
+import { BOARD_SPRITE } from './pieceFit'
 import './training-board.css'
 
 const roles: Record<string, string> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
 const team = (c: Color): 'white' | 'black' => (c === 'w' ? 'white' : 'black')
 
-// Use the project's existing, trusted Cburnett sprite for Chessground's CSS pieces.
+// Use the project's existing, trusted Cburnett sprite for Chessground's CSS pieces, drawn across
+// the whole square like the static board's, at Lichess's scale.
 const pieceStyles = Array.from(
-  PIECE_SPRITE.matchAll(/<symbol id="op-([wb])([kqrbnp])"[^>]*>(.*?)<\/symbol>/g),
+  BOARD_SPRITE.matchAll(/<symbol id="op-([wb])([kqrbnp])"[^>]*>(.*?)<\/symbol>/g),
   ([, color, role, body]) => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 2 36 36">${body}</svg>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${body}</svg>`
     return `.training-board piece.${team(color as Color)}.${roles[role]}{background-image:url("data:image/svg+xml,${encodeURIComponent(svg)}")}`
   },
 ).join('\n')

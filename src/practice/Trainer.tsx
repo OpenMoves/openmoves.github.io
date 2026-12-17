@@ -7,7 +7,7 @@ import { uciOf, type RNode } from '../repertoire'
 import { routeHref } from '../router'
 import { store, type PracticeSettings } from '../storage/slots'
 import { Footer, ToolNav } from '../ui/Chrome'
-import { EvalFrame, EvalLine } from '../ui/Evaluation'
+import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, plural, sideName, timeAgo } from '../ui/format'
 import { Logo } from '../ui/Logo'
 import { NextButton } from '../ui/NextButton'
@@ -747,10 +747,10 @@ function Question({
         <EvalFrame area="practice" fen={fen} orientation={color}>
           {board}
         </EvalFrame>
-        <EvalLine area="practice" fen={fen} />
         {route}
       </section>
       <section className="card drill-task" aria-live="polite">
+        <EngineArea area="practice" fen={fen} place="top" />
         <div className="drill-context">
           <span className={`badge reason-${reason}`}>
             {replies

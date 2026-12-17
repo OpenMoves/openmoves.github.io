@@ -4,7 +4,7 @@ import { TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
 import { uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { EvalFrame, EvalLine } from '../ui/Evaluation'
+import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
 import { MoveEntry, type KeyboardEntry } from './Continuation'
 import { playMove, unlockAudio } from './sound'
@@ -89,9 +89,9 @@ export function QuizTurn({ fen, color, prepared, settings, loading, last, onNext
             />
           </div>
         </EvalFrame>
-        <EvalLine area="drill" fen={shown} />
       </div>
       <section className="card study-panel departure-info">
+        <EngineArea area="drill" fen={shown} place="top" />
         <div className="game-summary">
           <span className="badge reason-new">Unscored</span>
           {loading && <span className="live-label small">In progress</span>}

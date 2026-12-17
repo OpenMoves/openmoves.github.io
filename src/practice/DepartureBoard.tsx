@@ -1,9 +1,9 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { START_FEN, type Color } from '../pgn/types'
 import { positionKey, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { Arrow, type BoardArrow } from '../ui/Board'
-import { EvalFrame, EvalLine, ReviewEngine } from '../ui/Evaluation'
+import { BoardEngine, EvalFrame } from '../ui/Evaluation'
 import { NextButton, plainKey } from '../ui/NextButton'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Continuation, MoveEntry } from './Continuation'
@@ -35,25 +35,6 @@ interface Props {
   onPractice(): void
 }
 
-/**
- * Whether the page's layout puts the position's details right of the board (boardLayout.css
- * does on a wide Review page) rather than the list of positions. The analysis goes at the top of
- * whichever it is. Read from the board's grid, so the stylesheet alone decides.
- */
-function useDetailsBeside(board: RefObject<HTMLElement | null>, layout: string): boolean {
-  const [beside, setBeside] = useState(false)
-  useLayoutEffect(() => {
-    const check = () => {
-      const el = board.current
-      setBeside(!!el && /^"diagram\s+info"/.test(getComputedStyle(el).gridTemplateAreas))
-    }
-    check()
-    addEventListener('resize', check)
-    return () => removeEventListener('resize', check)
-  }, [board, layout])
-  return beside
-}
-
 function day(game: CheckedGame) {
   return game.time == null ? 'Date unknown' : game.date.slice(0, 10)
 }
@@ -81,10 +62,8 @@ export function DepartureBoard({
   const [typed, setTyped] = useState(false)
   const [arrowsVisible, setArrowsVisible] = useState(true)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
-  // Where wide layouts show the analysis: the top of the panel right of the board.
+  // Where wide layouts show the analysis: the top of the list right of the board.
   const [engineSlot, setEngineSlot] = useState<HTMLDivElement | null>(null)
-  const detailsBeside = useDetailsBeside(panel, (quiz ? 'quiz' : '') + (children ? 'extra' : ''))
-  const slot = !practicing && <div className="engine-slot" ref={setEngineSlot} />
   const entry = practicing ? undefined : { open: keyboardOpen, setOpen: setKeyboardOpen }
   const retired = index < 0
   const group = groups[index] ?? anchor
@@ -173,11 +152,11 @@ export function DepartureBoard({
             className="link"
             onClick={onMatches}
             aria-label={visits
-              ? 'Show ' + plural(visits.length, 'encounter') + ', ' + plural(group.games.length, 'departure')
+              ? 'Show ' + plural(visits.length, 'encounter') + ', ' + plural(group.games.length, 'deviation')
               : 'Show ' + plural(group.games.length, 'matching game')}
           >
             {visits
-              ? plural(group.games.length, 'departure') + ' in ' + plural(visits.length, 'encounter')
+              ? plural(group.games.length, 'deviation') + ' in ' + plural(visits.length, 'encounter')
               : plural(group.games.length, 'game')} ↓
           </button>
         )}
@@ -197,7 +176,7 @@ export function DepartureBoard({
     <section
       ref={panel}
       className={quiz ? 'departure-board game-quiz' : 'departure-board'}
-      aria-label={quiz ? 'Repertoire quiz' : 'Your repertoire departures'}
+      aria-label={quiz ? 'Repertoire quiz' : 'Your repertoire deviations'}
     >
       {children || (
         <>
@@ -254,7 +233,6 @@ export function DepartureBoard({
                 settings={settings}
                 practicing={practicing}
                 engineSlot={engineSlot}
-                slot={detailsBeside && slot}
                 toolbar={toolbar}
                 keyboard={typed}
                 entry={entry}
@@ -279,11 +257,10 @@ export function DepartureBoard({
                       )}
                     </div>
                   </EvalFrame>
-                  {practicing ? <EvalLine area="drill" fen={fen} /> : <ReviewEngine fen={fen} slot={engineSlot} />}
+                  <BoardEngine area={practicing ? 'drill' : 'analysis'} fen={fen} slot={engineSlot} />
                   {practicing && path}
                 </div>
                 <section className="card study-panel departure-info">
-                  {detailsBeside && slot}
                   <div className="position-tools">
                     {toolbar}
                     {!practicing && !busy && (
@@ -344,12 +321,12 @@ export function DepartureBoard({
       {notices && <div className="board-notices">{notices}</div>}
 
       {!quiz && <section className="card position-ranking">
-        {!detailsBeside && slot}
+        <div className="engine-slot" ref={setEngineSlot} />
         <div className="game-summary">
           <h2>Deviations</h2>
           {loading ? <span className="live-label small">In progress</span> : partial
             ? <span className="partial-label small" title={partial}>Partial</span>
-            : <span className="muted small">{visits ? 'Most departures first' : 'Most games first'}</span>}
+            : <span className="muted small">{visits ? 'Most deviations first' : 'Most games first'}</span>}
         </div>
         <div
           className="game-rows departure-groups"
@@ -371,7 +348,7 @@ export function DepartureBoard({
                 <span className="position-label">{positionLabel(games[0].result, practicing)}</span>
                 {encounters && (
                   <span className="position-dates muted small">
-                    <span>Last departure · </span><span>{day(games[0])}</span>
+                    <span>Last deviation · </span><span>{day(games[0])}</span>
                   </span>
                 )}
               </span>
@@ -381,7 +358,7 @@ export function DepartureBoard({
         </div>
         {!groups.length && <p>No positions are currently flagged.</p>}
         <p className="muted small">
-          {encounterLimit ? `Departures in up to ${plural(encounterLimit, 'encounter')} per position.` : 'First departures from your prep.'}
+          {encounterLimit ? `Deviations in up to ${plural(encounterLimit, 'encounter')} per position.` : 'First deviations from your prep.'}
         </p>
       </section>}
     </section>
