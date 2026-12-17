@@ -245,7 +245,9 @@ describe('slots', () => {
   it('only reports a review summary that belongs to the stored file', async () => {
     const kv = memoryKV()
     await saveFile(kv, 'reduce', 'w', 'a.pgn', PGN)
-    await saveReduceState(kv, 'w', state('stale'))
+    // The writer refuses a review of another file; older versions could leave one behind.
+    await expect(saveReduceState(kv, 'w', state('stale'))).rejects.toThrow('replaced in another tab')
+    await kv.put({ [slotKey('reduce', 'w', 'state')]: state('stale') })
     expect((await readSlotInfo(kv, 'reduce', 'w'))?.review).toBeNull()
     await saveReduceState(kv, 'w', state(hashText(PGN)))
     expect((await readSlotInfo(kv, 'reduce', 'w'))?.review?.reviewed).toBe(2)
@@ -335,7 +337,7 @@ describe('practice defaults', () => {
     const local = { ...custom, chapters: [0], retryGap: 5, sound: false }
     await saveSettings(from, slot, local)
     const backup = parseBackup(JSON.stringify(await makeBackup(from, null)))
-    expect(describeBackup(backup)).toEqual(['Practice, White: Daily'])
+    expect(describeBackup(backup)).toEqual(['Study, White: Daily'])
 
     const to = memoryKV(true)
     await restoreBackup(to, null, backup)
@@ -374,7 +376,11 @@ describe('moving data from older versions', () => {
     const put = vi.spyOn(kv, 'put')
     const ls = legacy('w')
     expect(await migrateLegacy(kv, ls)).toBe('w')
-    expect(put).toHaveBeenCalledWith(expect.any(Object), { durability: 'strict' })
+    const moved = (['meta', 'text', 'state'] as const).map((part) => slotKey('reduce', 'w', part))
+    expect(put).toHaveBeenCalledWith(expect.any(Object), {
+      durability: 'strict',
+      match: Object.fromEntries(moved.map((key) => [key, undefined])),
+    })
     expect(await readText(kv, 'reduce', 'w')).toBe(PGN)
     expect((await readMeta(kv, 'reduce', 'w'))?.fileName).toBe('slav.pgn')
     const s = await readReduceState(kv, 'w')
@@ -583,7 +589,7 @@ describe('backup', () => {
     await saveFile(to, 'reduce', 'b', 'old.pgn', '1. d4 *') // replaced, not merged
     const p = prefs()
     const parsed = parseBackup(text)
-    expect(describeBackup(parsed)).toEqual(['Reduce, White: white.pgn', 'Practice, Black: black.pgn'])
+    expect(describeBackup(parsed)).toEqual(['Reduce, White: white.pgn', 'Study, Black: black.pgn'])
     await restoreBackup(to, p, parsed)
 
     expect(await readText(to, 'reduce', 'w')).toBe(PGN)
@@ -607,9 +613,9 @@ describe('backup', () => {
     const backup = parseBackup(JSON.stringify(await makeBackup(kv, null)))
     expect(backup.version).toBe(3)
     expect(describeBackup(backup).sort()).toEqual([
-      'Practice, White: New book',
-      'Practice, White: Old book',
       'Reduce, White: Untrimmed',
+      'Study, White: New book',
+      'Study, White: Old book',
     ])
     const to = memoryKV(true)
     await restoreBackup(to, null, backup)
@@ -629,7 +635,7 @@ describe('backup', () => {
     const p = prefs({ 'openup.engine.v1': '{"enabled":false}' })
     await saveFile(temporary, 'practice', 'b', 'Temporary.pgn', PGN)
     const original = await makeBackup(temporary, p, new Date(0))
-    expect(describeBackup(original)).toEqual(['Practice, Black: Temporary.pgn'])
+    expect(describeBackup(original)).toEqual(['Study, Black: Temporary.pgn'])
     const durable = memoryKV(true)
     await saveFile(durable, 'reduce', 'w', 'Saved.pgn', '1.d4 *')
     const incoming = await makeBackup(durable, prefs())

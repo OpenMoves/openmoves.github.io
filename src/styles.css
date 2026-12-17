@@ -791,6 +791,10 @@ kbd {
   color: var(--arrow-drop);
   opacity: 0.5;
 }
+.arrow-mistake {
+  color: var(--arrow-drop);
+  opacity: 0.85;
+}
 .arrow-drop line {
   stroke-dasharray: 16 14;
 }
@@ -1523,6 +1527,18 @@ kbd {
   gap: 1rem;
   align-items: start;
 }
+.setup-grid:has(> .practice-card) {
+  grid-template-rows: auto 1fr;
+}
+/* Practice sits under Progress; Settings fills the column beside both. */
+.setup-grid > .practice-card {
+  grid-column: 1;
+  grid-row: 2;
+}
+.setup-grid > .practice-card ~ .settings-card {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
 .setup-card {
   min-width: 0;
   display: flex;
@@ -1535,13 +1551,15 @@ kbd {
 .setup-card .btn.big {
   align-self: flex-start;
 }
-.row-actions.session-actions {
+.row-actions.session-actions,
+.practice-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.55rem;
 }
-.session-actions .btn {
+.session-actions .btn,
+.practice-actions .btn {
   max-width: 100%;
   white-space: normal;
 }
@@ -1792,9 +1810,13 @@ kbd {
 }
 .departure-board {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(22rem, min(42vw, 100dvh - 18rem, 36rem)) minmax(0, 1fr);
-  grid-template-areas: "ranking nav info" "ranking diagram info";
-  grid-template-rows: auto 1fr;
+  /* Reserve the score/control row above the board. An evaluation bar
+     belongs beside the square, never inside the arrow coordinate system. */
+  --board-limit: clamp(22rem, 100dvh - 14rem - var(--notice, 0px), 49rem);
+  grid-template-columns: minmax(0, var(--board-limit)) clamp(16rem, 30%, 20rem);
+  grid-template-areas: "diagram ranking" "nav ranking" "notices ranking" "info ranking";
+  grid-template-rows: auto auto auto 1fr;
+  justify-content: center;
   gap: 0.7rem 1rem;
   align-items: start;
 }
@@ -1804,8 +1826,25 @@ kbd {
 .departure-board .card, .game-summary-card {
   padding: 1rem;
 }
+.departure-board:has(.game-extra) {
+  grid-template-areas: "detail ranking";
+  grid-template-rows: auto;
+  grid-template-columns: minmax(0, 1fr) clamp(16rem, 30%, 20rem);
+}
 .game-extra {
-  grid-area: 1 / 2 / 3 / 4;
+  grid-area: detail;
+}
+/* Board first, then its controls and notices, wherever the layout is a single column. */
+.departure-board > .position-diagram {
+  order: -1;
+}
+.board-notices {
+  grid-area: notices;
+  min-width: 0;
+}
+.analysis-panel {
+  container: review / inline-size;
+  min-width: 0;
 }
 .position-ranking {
   grid-area: ranking;
@@ -1942,7 +1981,56 @@ kbd {
 }
 .departure-info {
   grid-area: info;
-  gap: 0.8rem;
+  gap: 0.65rem;
+  overflow-wrap: anywhere;
+}
+.position-tools, .continuation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.9rem;
+}
+.position-tools > .game-summary {
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 0.35rem 0.75rem;
+}
+.position-tools .arrow-switch {
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.4rem;
+  color: var(--muted);
+}
+.position-tools .arrow-switch[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.analysis-board:has(square.selected, .dragging, .promote) .analysis-arrows {
+  visibility: hidden;
+}
+.analysis-arrows line {
+  stroke-width: 10;
+}
+.analysis-arrows .arrow-played {
+  opacity: 0.66;
+}
+.departure-info .move-keyboard summary {
+  width: fit-content;
+  padding-block: 0.35rem;
+  color: var(--accent-strong);
+  font-weight: 550;
+  margin: 0;
+}
+.move-keyboard .analysis-move {
+  margin-block: 0.35rem;
+}
+.departure-info .practice-position {
+  justify-self: start;
+}
+.departure-info .departure-moves > span {
+  flex: 0 0 5rem;
+}
+.departure-info .analysis-feedback:empty {
+  display: none;
 }
 .analysis-move {
   display: grid;
@@ -1997,6 +2085,7 @@ kbd {
 }
 .position-ranking .game-row {
   display: grid;
+  overflow-wrap: anywhere;
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: 0.45rem;
   padding-inline: 0.55rem;
@@ -2013,22 +2102,27 @@ kbd {
 .game-page .btn, .game-page .game-row {
   min-height: 2.75rem;
 }
-@media (min-width: 801px) and (max-width: 1040px) {
-  .departure-board {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    grid-template-areas: "nav info" "diagram info" "diagram ranking";
-    grid-template-rows: auto auto 1fr;
-  }
-  .departure-board:has(.game-extra) {
+/* Respond to the space left after the filters, including at browser zoom. */
+@container review (max-width: 42rem) {
+  .departure-board:not(.game-quiz) {
     display: flex;
     flex-direction: column;
     align-items: stretch;
   }
-  .game-extra {
-    order: -1;
-  }
-  .position-ranking {
+  .departure-board .position-ranking {
     position: static;
+  }
+  .departure-board :is(.position-nav, .position-diagram, .departure-info) {
+    align-self: center;
+    width: min(100%, var(--board-limit));
+  }
+  .departure-board .game-layout, .departure-board .study-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container review (max-width: 55rem) {
+  .game-extra .game-layout, .game-extra .study-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 800px) {
@@ -2257,7 +2351,8 @@ button.game-row:hover {
 }
 .departure-groups {
   position: relative;
-  max-height: clamp(12rem, 45dvh, 30rem);
+  max-height: clamp(12rem, 100dvh - 22rem, 42rem);
+  overscroll-behavior: contain;
 }
 button.game-row[aria-pressed='true'] {
   background: var(--accent-soft);
@@ -2757,6 +2852,35 @@ button.game-row[aria-pressed='true'] {
     font-size: 0.9rem;
   }
 }
+/* Practice adds a fourth tab. Keep the tools on one row on phones: tighter tabs first, then
+   no logo (the Study tab leads to the same library), then the tightest spacing. */
+@media (max-width: 400px) {
+  .trainer.practice-quiz .tabs {
+    gap: 0.1rem;
+  }
+  .trainer.practice-quiz .tabs a {
+    padding-inline: 0.3rem;
+    font-size: 0.86rem;
+  }
+}
+@media (max-width: 380px) {
+  .trainer.practice-quiz .topbar .brand {
+    display: none;
+  }
+}
+@media (max-width: 352px) {
+  .trainer.practice-quiz .tabs {
+    padding: 2px;
+    gap: 0;
+  }
+  .trainer.practice-quiz .tabs a {
+    padding-inline: 0.12rem;
+  }
+  .trainer.practice-quiz .data-entry {
+    min-width: 2.1rem;
+    padding-inline: 0.3rem;
+  }
+}
 
 /* ---- public opening studies -------------------------------------------------------- */
 
@@ -3056,6 +3180,11 @@ button.game-row[aria-pressed='true'] {
 @media (max-width: 720px) {
   .setup-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .setup-grid > .practice-card,
+  .setup-grid > .practice-card ~ .settings-card {
+    grid-column: auto;
+    grid-row: auto;
   }
 }
 @media (max-width: 600px) {

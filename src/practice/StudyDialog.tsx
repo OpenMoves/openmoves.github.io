@@ -3,6 +3,7 @@ import type { Color } from '../pgn/types'
 import { pathTo, sourceComments, type Repertoire, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { Board } from '../ui/Board'
+import { EvalFrame, EvalLine } from '../ui/Evaluation'
 import { NextButton, plainKey } from '../ui/NextButton'
 import { moveText, sideName, splitNags } from '../ui/format'
 
@@ -135,14 +136,17 @@ function Explorer({ initial, rep, color, settings }: Pick<Props, 'rep' | 'color'
   return (
     <div className="study-grid">
       <div>
-        <Board
-          fen={node.fen}
-          orientation={color}
-          coordinates={settings.coordinates}
-          lastMove={settings.highlightLastMove === false ? null : node}
-          check={/[+#]$/.test(node.san)}
-          label={`${moveText(node)}, ${sideName(node.turn)} to move`}
-        />
+        <EvalFrame area="analysis" fen={node.fen} orientation={color}>
+          <Board
+            fen={node.fen}
+            orientation={color}
+            coordinates={settings.coordinates}
+            lastMove={settings.highlightLastMove === false ? null : node}
+            check={/[+#]$/.test(node.san)}
+            label={`${moveText(node)}, ${sideName(node.turn)} to move`}
+          />
+        </EvalFrame>
+        <EvalLine area="analysis" fen={node.fen} />
         <div className="study-nav">
           <button className="btn small" disabled={!ply} onClick={() => setPly(0)}>
             Start

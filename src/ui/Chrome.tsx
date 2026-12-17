@@ -1,30 +1,60 @@
 // The parts every page shares: the header with the tools, and the footer with credits.
 
 import type { MouseEventHandler, ReactNode } from 'react'
-import { routeHref, type Page } from '../router'
+import { routeHref, useRoute, type Page } from '../router'
 import { Logo } from './Logo'
 import '../pages/data.css'
 
-export function AppHeader({ page, children }: { page: Page; children?: ReactNode }) {
+/** onNavigate: runs before any link here is followed, e.g. to keep unsaved edits. */
+export function AppHeader({ page, onNavigate, children }: {
+  page: Page
+  onNavigate?: MouseEventHandler<HTMLAnchorElement>
+  children?: ReactNode
+}) {
+  // A Practice address shows this header while it loads. Name Practice there too.
+  const route = useRoute()
+  const practice = page === 'practice' && route.quiz ? routeHref(route) : undefined
   return (
     <header className="app-head">
-      <a className="brand" href={routeHref({ page: page === 'data' ? 'practice' : page, color: null })} aria-label="OpenMoves, start page">
+      <a className="brand" href={routeHref({ page: page === 'data' ? 'practice' : page, color: null })} aria-label="OpenMoves, start page"
+        onClick={onNavigate}>
         <Logo />
         <span>OpenMoves</span>
       </a>
-      <ToolNav page={page} />
+      <ToolNav page={page} practice={practice} onNavigate={onNavigate} />
       {children}
     </header>
   )
 }
 
-export function ToolNav({ page, onNavigate }: { page: Page; onNavigate?: MouseEventHandler<HTMLAnchorElement> }) {
+/**
+ * practice: the address of the Practice quiz on screen. Practice is a separate experience
+ * from Study, so while it is open it has its own highlighted tab and Study is not current.
+ */
+export function ToolNav({
+  page,
+  practice,
+  onNavigate,
+}: {
+  page: Page
+  practice?: string
+  onNavigate?: MouseEventHandler<HTMLAnchorElement>
+}) {
   return (
     <>
       <nav className="tabs" aria-label="Tools">
-        <a onClick={onNavigate} href={routeHref({ page: 'practice', color: null })} aria-current={page === 'practice' ? 'page' : undefined}>
-          Practice
+        <a
+          onClick={onNavigate}
+          href={routeHref({ page: 'practice', color: null })}
+          aria-current={page === 'practice' && !practice ? 'page' : undefined}
+        >
+          Study
         </a>
+        {practice && (
+          <a onClick={onNavigate} href={practice} aria-current="page">
+            Practice
+          </a>
+        )}
         <a onClick={onNavigate} href={routeHref({ page: 'games', color: null })} aria-current={page === 'games' ? 'page' : undefined}>
           Review mistakes
         </a>
@@ -67,7 +97,7 @@ export function Footer() {
           , <a href="./engine/COPYING.txt">GPLv3</a>)
         </div>
         <div>
-          Practice board by{' '}
+          Interactive board by{' '}
           <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noreferrer">
             Lichess Chessground
           </a>{' '}

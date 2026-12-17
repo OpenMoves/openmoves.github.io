@@ -1,9 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
 import { buildDeck, type Exercise } from '../src/practice/deck'
 import { buildLines } from '../src/practice/lines'
 import type { ReviewPick } from '../src/practice/pairedReview'
-import { nextInSession, positionSession, sessionChoices, sessionProgress, type Session } from '../src/practice/session'
+import { moreReview, nextInSession, positionSession, reviewFinished, sessionChoices, sessionProgress, type Session } from '../src/practice/session'
 import { answer, type Attempt, type Outcome, type Progress } from '../src/practice/srs'
 import { buildRepertoire } from '../src/repertoire'
 import { SAMPLES } from '../src/sample'
@@ -162,5 +162,109 @@ describe('session boundaries', () => {
       compareWith: known,
     })
     expect(run(session, progress, 'right', active)).toEqual([missed])
+  })
+})
+
+// Study has no "Review complete" page: a review that runs out goes on with moves due now that it
+// hasn't asked yet, or returns to the repertoire's page with a short status.
+describe('review without a finish page', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  /** Answers every question of a review with `outcome`, continuing as the Trainer does, until it
+   * runs out. Returns every move asked, in order. */
+  function review(active: Exercise[], progress: Progress, outcome: Outcome, at: number) {
+    const [first] = sessionChoices(active, progress, at)
+    expect(first.session.mode).toBe('review')
+    let session = first.session
+    const history: Attempt[] = []
+    let pick: ReviewPick | null = null
+    for (let guard = 0; guard < active.length * 3; guard++) {
+      pick = nextInSession(session, active, progress, history, pick, DEFAULT_PRACTICE, at)
+      if (!pick.item) {
+        const more = moreReview(active, progress, at, new Set(history.map((a) => a.item.key)))
+        if (!more.length) return { asked: history.reverse().map((a) => a.item), session, history }
+        session = { ...session, items: [...session.items, ...more] }
+        continue
+      }
+      progress[pick.item.key] = answer(progress[pick.item.key], outcome, at)
+      history.unshift({ item: pick.item, outcome })
+    }
+    throw new Error('The review never ran out')
+  }
+
+  const at = Date.UTC(2026, 11, 17, 12)
+  /** Every move of the deck learned a day ago and due now, except `fresh` new ones. */
+  function dueProgress(active: Exercise[], fresh = 0) {
+    const progress: Progress = {}
+    for (const item of active.slice(fresh)) progress[item.key] = { ...answer(undefined, 'right', at - 86_400_000), due: at - 1000 }
+    return progress
+  }
+
+  it('continues a backlog past ten moves and asks each due move once', () => {
+    const due = new Set(deck.slice(5).map((item) => item.key))
+    expect(due.size).toBeGreaterThan(10)
+    const { asked } = review(deck, dueProgress(deck, 5), 'right', at)
+    expect(asked.map((item) => item.key).sort()).toEqual([...due].sort())
+  })
+
+  it('never asks a missed move again in the same review, so misses cannot loop', () => {
+    const progress = dueProgress(deck, 5)
+    const { asked } = review(deck, progress, 'wrong', at)
+    expect(new Set(asked.map((item) => item.key)).size).toBe(asked.length)
+    // Missed moves stay due for a later review.
+    expect(sessionChoices(deck, progress, at)[0].session.mode).toBe('review')
+    expect(moreReview(deck, progress, at, new Set(asked.map((item) => item.key)))).toEqual([])
+  })
+
+  it('continues only with due moves, never with new ones, most urgent first', () => {
+    const [a, b, c, d] = deck
+    const progress: Progress = {
+      [a.key]: { ...answer(undefined, 'right', at - 5000), due: at - 10 },
+      [b.key]: answer(undefined, 'wrong', at - 20),
+      [c.key]: { ...answer(undefined, 'right', at), due: at + 1000 },
+    }
+    expect(moreReview(deck, progress, at, new Set())).toEqual([b, a])
+    expect(moreReview(deck, progress, at, new Set([b.key]))).toEqual([a])
+    expect(moreReview(deck, progress, at, new Set([a.key, b.key]))).toEqual([])
+    expect(moreReview(deck, progress, at, new Set()).includes(d)).toBe(false)
+  })
+
+  it('says when the next review is after recalling the last due move', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at)
+    const [a, b] = deck
+    const progress: Progress = { [a.key]: { ...answer(undefined, 'right', at - 86_400_000), due: at - 1 } }
+    const { session, history } = review([a, b], progress, 'right', at)
+    expect(reviewFinished(session, history, [a, b], progress, at)).toBe('Review finished. Next review tomorrow.')
+  })
+
+  it('says how many missed moves are due again', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(at)
+    const one = dueProgress(deck.slice(0, 1))
+    const first = review(deck.slice(0, 1), one, 'wrong', at)
+    expect(reviewFinished(first.session, first.history, deck.slice(0, 1), one, at)).toBe('Review finished. 1 missed move is due again.')
+    const two = dueProgress(deck.slice(0, 2))
+    const second = review(deck.slice(0, 2), two, 'wrong', at)
+    expect(reviewFinished(second.session, second.history, deck.slice(0, 2), two, at)).toBe('Review finished. 2 missed moves are due again.')
+  })
+
+  it('says when the selection no longer has the moves left to review', () => {
+    const [a, b] = deck
+    const progress = dueProgress([a, b])
+    const session: Session = { mode: 'review', items: [a, b] }
+    const history: Attempt[] = [{ item: a, outcome: 'right' }]
+    progress[a.key] = answer(progress[a.key], 'right', at)
+    // b left the selection (another chapter or depth) before it was asked.
+    expect(nextInSession(session, [a], progress, history, null, DEFAULT_PRACTICE, at).item).toBeNull()
+    expect(moreReview([a], progress, at, new Set([a.key]))).toEqual([])
+    expect(reviewFinished(session, history, [a], progress, at)).toBe('No more reviews in this selection.')
+  })
+
+  it('says only that the review finished when nothing is scheduled', () => {
+    const [a] = deck
+    expect(reviewFinished({ mode: 'review', items: [a] }, [{ item: a, outcome: 'right' }], [a], {}, at)).toBe('Review finished.')
   })
 })

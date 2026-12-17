@@ -82,7 +82,7 @@ export function extendsReview(next: ReviewSource[], previous: ReviewSource[]) {
 // Live account snapshots append immutable records. Reuse the book index and
 // retained encounters, but rebuild on replacement, removal, or a filter change.
 // Never continue a partially mutated accumulator after cancellation.
-export function createReview(rep: Repertoire, color: Color, recent: boolean, limit?: number) {
+export function createReview(rep: Repertoire, color: Color, recent: boolean, limit?: number, deviations = false) {
   let check: ReturnType<typeof createLineChecker> | undefined
   function initial() {
     return {
@@ -98,7 +98,7 @@ export function createReview(rep: Repertoire, color: Color, recent: boolean, lim
   return async (sources: ReviewSource[], signal: AbortSignal,
     onProgress?: (done: number, total: number) => void): Promise<ReviewResult> => {
     signal.throwIfAborted()
-    check ??= createLineChecker(rep, color, recent)
+    check ??= createLineChecker(rep, color, recent, deviations)
     // One canonical pass after overlapping streams settle gives tied timestamps
     // the same provider order and game numbers as reopening the saved histories.
     const settled = sources.length > 1 && previous.sources.some(s => s.live) && !sources.some(s => s.live)

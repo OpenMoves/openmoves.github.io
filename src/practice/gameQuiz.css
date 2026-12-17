@@ -37,7 +37,7 @@
 @media (min-width: 801px) {
   .departure-board.game-quiz {
     grid-template-columns: minmax(0, min(55%, max(22rem, 100dvh - 16rem))) minmax(17rem, 22rem);
-    grid-template-areas: "nav info" "diagram info";
+    grid-template-areas: "diagram info" "nav info" "notices info";
     justify-content: center;
   }
 }
@@ -74,4 +74,13 @@
     flex: 1;
     justify-content: center;
   }
+}
+/* Typing a move: out of sight until the keyboard reaches it, then a normal control. */
+.move-keyboard-reveal:not(:focus-visible) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }

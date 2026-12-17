@@ -4,6 +4,7 @@ import type { Color, Game } from '../pgn/types'
 import { getLive, positionKey, type PNode, type RNode, type Repertoire } from '../repertoire'
 import { sideName } from '../ui/format'
 import type { Provider, RecordData } from './gameSources'
+import { scanDeviation, type DeviationScan } from './opponentDeviations'
 
 type PlayedMove = Pick<RNode, 'san' | 'from' | 'to' | 'color' | 'moveNo'>
 
@@ -95,14 +96,29 @@ export function checkLineNames(record: RecordData, line: SavedLine) {
 // Chess.com puts a numeric ID in the archive URL and can put the game UUID
 // in the PGN Link. Require the same game, account, color and final position
 // before reconciling a different opponent name. Never follow the PGN link.
-function confirmsGame(record: RecordData, game: Game, name: string, final: string) {
+function sameFinalPosition(fen: string, final: string, last?: string) {
+  const reported = positionKey(fen)
+  if (reported === final) return true
+  // Some FEN writers record the square passed by every double pawn push.
+  // chess.js omits it if there is no legal capture. Only allow that precise
+  // difference, proved by the last validated move, never a missing legal right.
+  if (!last || !final.endsWith(' -')) return false
+  const [from, rank, to, end, pawn] = last
+  if (from !== to || pawn !== from) return false
+  const target = rank === '2' && end === '4' ? '3' : rank === '7' && end === '5' ? '6' : null
+  return !!target && reported === final.slice(0, -1) + from + target
+}
+
+function confirmsGame(record: RecordData, game: Game, name: string, final: string, last?: string) {
   const proof = record.chessCom
-  if (!proof || typeof proof.fen !== 'string' || positionKey(proof.fen) !== final ||
+  if (!proof || typeof proof.fen !== 'string' || !sameFinalPosition(proof.fen, final, last) ||
       typeof proof.uuid !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(proof.uuid)) return false
   const kind = /^https:\/\/www\.chess\.com\/game\/(live|daily)\/\d+$/i.exec(record.id)?.[1]
   const links = game.headers.filter(([key]) => key.toLowerCase() === 'link')
-  if (!kind || links.length !== 1 ||
-      links[0][1].trim().toLowerCase() !== ('https://www.chess.com/game/' + kind + '/' + proof.uuid).toLowerCase()) return false
+  if (!kind || links.length !== 1) return false
+  const link = links[0][1].trim()
+  if (link !== record.id && link.toLowerCase() !== ('https://www.chess.com/game/' + kind + '/' + proof.uuid).toLowerCase())
+    return false
   const white = playerName(game, 'White').toLowerCase()
   const black = playerName(game, 'Black').toLowerCase()
   if (!name || !white || !black || !record.white || !record.black || (white === name) === (black === name)) return false
@@ -127,18 +143,21 @@ export async function readPublicLine(
     return invalidMoves
   }
   if (checkLineNames(record, line) !== conflictingNames) return line
-  if (provider === 'chesscom' && confirmsGame(record, game, name, line.positions.at(-1)!))
+  if (provider === 'chesscom' && confirmsGame(record, game, name, line.positions.at(-1)!, line.moves.at(-1)))
     return { ...line, white: record.white, black: record.black }
   return conflictingNames
 }
 
-/** Index live preparation once per comparison, never store book nodes or verdicts. */
-export function createLineChecker(rep: Repertoire, color: Color, collectEncounters = false) {
+/** Index live preparation once per comparison, never store book nodes or verdicts.
+ * `collectDeviations` adds the game's opponent deviations as seen by the
+ * opponent-deviation review, with your moves after each surprise. */
+export function createLineChecker(rep: Repertoire, color: Color, collectEncounters = false, collectDeviations = false) {
   const book = new Map(getLive(rep).order.map((p) => [p.key, p]))
-  return (line: SavedLine): { result: GameCheck; encounters?: Encounter[] } => {
+  return (line: SavedLine): { result: GameCheck; encounters?: Encounter[]; deviation?: DeviationScan } => {
     const encounters: Encounter[] | undefined = collectEncounters ? [] : undefined
     const result = matchLine(line, book, color, encounters)
-    return { result, encounters }
+    if (!collectDeviations) return { result, encounters }
+    return { result, encounters, deviation: scanDeviation(line, book, color) }
   }
 }
 
@@ -205,6 +224,10 @@ export interface GameRow {
   date: string
   time?: number
   encounters?: Encounter[]
+  /** Only when the comparison asked for opponent deviations. */
+  deviation?: DeviationScan
+  /** A downloaded game's moves, kept with its deviations so they can be compared again. */
+  line?: SavedLine
   result: GameCheck | null
   error: string
 }
@@ -258,13 +281,17 @@ export async function checkGames(
   color: Color,
   onProgress?: (fraction: number) => void,
   collectEncounters = false,
+  collectDeviations = false,
 ): Promise<GameRow[]> {
-  return createGameChecker(rep, color, collectEncounters)(text, onProgress)
+  return createGameChecker(rep, color, collectEncounters, collectDeviations)(text, onProgress)
 }
 
-export function createGameChecker(rep: Repertoire, color: Color, collectEncounters = false) {
-  const check = createLineChecker(rep, color, collectEncounters)
-  return (text: string, onProgress?: (fraction: number) => void) => checkAgainst(text, check, collectEncounters, onProgress)
+export function createGameChecker(rep: Repertoire, color: Color, collectEncounters = false, collectDeviations = false) {
+  const check = createLineChecker(rep, color, collectEncounters, collectDeviations)
+  // Opponent deviations list games newest first, so they need parsed dates too.
+  const dated = collectEncounters || collectDeviations
+  return (text: string, onProgress?: (fraction: number) => void) =>
+    checkAgainst(text, check, collectEncounters, onProgress, dated)
 }
 
 async function checkAgainst(
@@ -272,6 +299,7 @@ async function checkAgainst(
   check: ReturnType<typeof createLineChecker>,
   collectEncounters: boolean,
   onProgress?: (fraction: number) => void,
+  dated = collectEncounters,
 ): Promise<GameRow[]> {
   const { games, warnings } = await parsePgnAsync(text, onProgress, { mainlineOnly: true })
   const errors = new Map<number, string>()
@@ -282,7 +310,7 @@ async function checkAgainst(
   const rows: GameRow[] = []
   for (const game of games) {
     const number = game.fileGameNo ?? game.index + 1
-    const dates = collectEncounters ? pgnDate(game) : { date: getHeader(game, 'Date')?.trim() ?? '' }
+    const dates = dated ? pgnDate(game) : { date: getHeader(game, 'Date')?.trim() ?? '' }
     const line = errors.get(number) ?? mainline(game)
     errors.delete(number)
     const row = { number, sourceId: sourceId(game), ...dates }
@@ -299,6 +327,18 @@ async function checkAgainst(
   for (const [number, error] of errors) rows.push({ number, white: '', black: '', date: '', result: null, error })
   if (!rows.length) throw new Error(noMoves)
   return rows.sort((a, b) => a.number - b.number)
+}
+
+/** Opponent deviations of downloaded games, compared again with the repertoire as it is
+ * now (after a response was added). Null when a row didn't keep its moves. */
+export function recheckDeviations(rows: GameRow[], rep: Repertoire, color: Color): GameRow[] | null {
+  if (rows.some((row) => !row.line && !row.error)) return null
+  const check = createLineChecker(rep, color, false, true)
+  return rows.map((row) => {
+    if (!row.line) return row
+    const { result, deviation } = check(row.line)
+    return { ...row, result, deviation }
+  })
 }
 
 export function singleGame(rows: GameRow[]): GameCheck {

@@ -38,7 +38,7 @@ function checkWidth() {
 
 function checkTools(active: string) {
   const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('nav[aria-label="Tools"] a'))
-  check(links.map(a => a.textContent?.trim()).join('|') === 'Practice|Review mistakes|Reduce', 'Wrong tool labels or order')
+  check(links.map(a => a.textContent?.trim()).join('|') === 'Study|Review mistakes|Reduce', 'Wrong tool labels or order')
   check(links.map(a => a.hash).join('|') === '#/practice|#/games|#/reduce', 'Wrong tool destinations')
   check(links.every(a => a.ariaCurrent === (a.hash === active ? 'page' : null)), 'Wrong current tool')
 }
@@ -230,8 +230,8 @@ async function run() {
       'Wrong PGN comparison mode')
   }
   async function leaveGames() {
-    button('← Back to practice').click()
-    await waitFor(() => document.querySelector('.session-actions'), 'Could not return to practice')
+    button('← Back to Study').click()
+    await waitFor(() => document.querySelector('.session-actions'), 'Could not return to Study')
     await waitFor(() => document.activeElement === button('Review deviations'), 'Did not restore Review deviations focus')
     check(!analysis() && !location.hash.endsWith('/games'), 'Stale game view')
   }
@@ -291,8 +291,8 @@ async function run() {
   await waitFor(() => document.querySelector('cg-board'), 'Trainer did not start')
   checkTools('#/practice')
   check(document.querySelector('.trainer .brand span')?.textContent === 'OpenMoves', 'Missing trainer brand')
-  check(document.title === 'OpenMoves · Practice · White', 'Wrong practice title')
-  check(document.querySelector('.live-settings:not([open])'), 'Practice settings started expanded')
+  check(document.title === 'OpenMoves · Study · White', 'Wrong Study title')
+  check(document.querySelector('.live-settings:not([open])'), 'Study settings started expanded')
   check(!document.title.includes('Example') && !document.querySelector('.file-chip'), 'Trainer revealed a file name')
   check(document.querySelector('.temporary-banner'), 'Missing in-session storage warning')
   checkWidth()
@@ -308,9 +308,9 @@ async function run() {
   practiceNav.click()
   const leavePrompt = () => document.querySelector('.trainer dialog[open]')?.textContent ?? ''
   await waitFor(() => leavePrompt().includes('until reload'), 'Missing temporary progress prompt')
-  check(document.activeElement === button('Keep practicing'), 'Leaving should require an explicit choice')
-  button('Keep practicing').click()
-  await waitFor(() => !document.querySelector('dialog[open]'), 'Could not keep practicing')
+  check(document.activeElement === button('Keep studying'), 'Leaving should require an explicit choice')
+  button('Keep studying').click()
+  await waitFor(() => !document.querySelector('dialog[open]'), 'Could not keep studying')
   check(location.hash === originalUrl && document.querySelector('cg-board') === activeBoard, 'Cancel reset the board')
   check(document.activeElement === practiceNav, 'Cancel lost the navigation focus')
 
@@ -385,6 +385,8 @@ async function run() {
   function play(text: string) {
     const input = analysis()!.querySelector<HTMLInputElement>('[aria-label="Your move"]')
     check(input && !input.readOnly, 'Expected a playable analysis board')
+    const keyboard = input.closest('details')
+    if (keyboard && !keyboard.open) keyboard.querySelector('summary')!.click()
     input.focus()
     input.value = text
     input.form!.requestSubmit()
@@ -1039,7 +1041,8 @@ async function run() {
   const { analysis: engine } = await import('../src/engine/analysis')
   engine.setEnabled(false)
   const card = document.querySelector('article[aria-label="Batch.pgn"]')!
-  check(button('Practice →', card).classList.contains('primary'), 'Practice lost its primary action')
+  check(button('Study →', card).classList.contains('primary'), 'Study lost its primary action')
+  check(!button('Practice', card).classList.contains('primary'), 'Practice should be secondary')
   check(!button('Reduce', card).classList.contains('primary'), 'Reduce should be secondary')
   button('Reduce', card).click()
   const alternative = () => document.querySelector<HTMLButtonElement>('.cand-toggle[title*="Nf3"]')
@@ -1088,7 +1091,7 @@ async function run() {
   await saveFile(kv, 'practice', { color: 'w', id: 'feed000000000003' }, 'Second.pgn', '1.d4 d5 *')
   const { saveGameUsername } = await import('../src/storage/gameUsernames')
   saveGameUsername('lichess', 'Fixture')
-  saveGameUsername('chesscom', '')
+  saveGameUsername('chesscom', 'OtherFixture')
   let downloads = 0
   window.fetch = async (input, init) => {
     downloads++
@@ -1096,7 +1099,7 @@ async function run() {
     if (downloads !== 1) return new Promise<Response>((_, reject) => {
       init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
     })
-    return new Response(['d4', 'c4'].map((moves, i) => JSON.stringify({
+    return new Response(['d4', 'c4', 'e4 Qz9'].map((moves, i) => JSON.stringify({
       id: 'fixture' + i, createdAt: when + i, variant: 'standard', status: 'mate', moves,
       players: { white: { user: { name: 'Fixture' } }, black: { user: { name: 'Pat' } } },
     })).join('\n'))
@@ -1128,8 +1131,31 @@ async function run() {
     button('Load all games', provider()).click()
     await waitFor(() => visible().includes('2 of 2') && groups().length === 1, 'Missing first repertoire departures')
     checkOrder()
+    const notice = () => document.querySelector<HTMLElement>('.review-warning')
+    await waitFor(() => notice()?.innerText.includes('Skipped 1 game'), 'Missing partial history notice')
+    check(!notice()?.innerText.includes('Chess.com') && !provider().textContent?.includes('unreadable'),
+      'A missing optional source or a duplicate warning appeared in Review')
+    const trigger = notice()!.querySelector<HTMLButtonElement>('button[aria-expanded]')!
+    notice()!.querySelector<HTMLButtonElement>('[aria-label="Dismiss review notice"]')!.click()
+    await waitFor(() => document.activeElement === trigger && trigger.getAttribute('aria-expanded') === 'false',
+      'Dismissing the notice did not restore focus')
+    check(notice()?.innerText.includes('Partial results') && !notice()?.innerText.includes('unreadable'),
+      'The compact status should keep access to partial results')
+    trigger.click()
+    await waitFor(() => notice()?.innerText.includes('unreadable'), 'Cannot reopen skipped details')
+    sendKey(trigger, 'Escape')
+    await waitFor(() => trigger.getAttribute('aria-expanded') === 'false', 'Escape did not close the explanation')
     const diagram = () => document.querySelector<HTMLElement>('.review-stage .analysis-board')!
     const boardBox = diagram().getBoundingClientRect()
+    const details = document.querySelector<HTMLElement>('.departure-info')!
+    const ranking = document.querySelector<HTMLElement>('.position-ranking')!
+    check(ranking.querySelector('h2')?.textContent === 'Deviations', 'Unexpected ranking label')
+    check(details.getBoundingClientRect().top >= boardBox.bottom, 'Position details must follow the board')
+    if (window.innerWidth >= 1150) {
+      const box = ranking.getBoundingClientRect()
+      check(box.left >= boardBox.right && box.top <= boardBox.top && box.width < boardBox.width,
+        'The ranked list should start beside the board')
+    }
     check(boardBox.width > 200 && boardBox.bottom <= window.innerHeight, 'Board is not visible on entry')
     check(document.querySelector('.game-summary-card')!.getBoundingClientRect().top >= boardBox.bottom,
       'Summary should follow the board')
@@ -1160,6 +1186,7 @@ async function run() {
     await waitFor(() => !document.querySelector('.game-results'), 'Deselected source still visible')
     sourceToggle.click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Could not restore local source')
+    check(notice()?.innerText.includes('Skipped 1 game'), 'Newly selected partial source stayed dismissed')
     check(recentLimit().value === '5', 'Recent limit missing after changing modes')
     choose(recentLimit(), '1')
     await waitFor(() => groups()[0]?.innerText.includes('1 of 1'), 'Cached comparison kept older moves')

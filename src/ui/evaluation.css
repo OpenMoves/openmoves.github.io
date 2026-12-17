@@ -1,0 +1,325 @@
+/* Evaluation bar beside a board, and its switch and score below it. */
+
+.eval-frame {
+  position: relative;
+}
+/* Room for the bar. The bar takes no part in the layout, so matching it to the
+   drawn board can never change the board's size. */
+.eval-frame[data-bar] {
+  padding-inline-start: 1rem;
+}
+.eval-bar {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  width: 0.7rem;
+  /* The drawn board's height when known; otherwise the frame's. */
+  height: var(--eval-height, 100%);
+  overflow: hidden;
+  border: 1px solid rgb(0 0 0 / 0.3);
+  border-radius: 3px;
+  background: #3b3935;
+  transition: opacity 0.2s;
+}
+.eval-fill {
+  position: absolute;
+  inset: 0;
+  background: #f7f6f2;
+  /* White's part grows from White's side of the board. */
+  transform: translateY(calc((1 - var(--white)) * 100%));
+  transition: transform 0.45s ease-out;
+}
+.eval-bar[data-orientation='black'] .eval-fill {
+  transform: translateY(calc((var(--white) - 1) * 100%));
+}
+/* Eighths, with the even line stronger. */
+.eval-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, transparent calc(50% - 1px), rgb(127 127 127 / 0.85) 0 calc(50% + 1px), transparent 0),
+    repeating-linear-gradient(to bottom, transparent 0 calc(12.5% - 1px), rgb(127 127 127 / 0.35) 0 12.5%);
+}
+.eval-bar[data-pending] {
+  opacity: 0.5;
+}
+
+.eval-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.85rem;
+  margin-top: 0.45rem;
+  min-height: 1.6rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.35;
+}
+.eval-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 1.6rem;
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 650;
+}
+.eval-toggle .switch {
+  width: 1.85rem;
+  height: 1.1rem;
+}
+.eval-toggle .switch > span {
+  width: 0.8rem;
+  height: 0.8rem;
+}
+.eval-toggle[aria-checked='true'] .switch {
+  background: var(--mine);
+}
+.eval-toggle[aria-checked='true'] .switch > span {
+  transform: translateX(0.75rem);
+}
+.eval-readout {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.55rem;
+  min-width: 0;
+}
+.eval-score,
+.comparison-boards .eval-score {
+  min-width: 3.3rem;
+  color: var(--text);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+.eval-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-variant-numeric: tabular-nums;
+}
+.eval-status .link {
+  min-height: 1.6rem;
+}
+
+/* Surfaces with their own spacing rules. */
+.eval-line + .drill-path {
+  margin-top: 0.3rem;
+}
+.review-placeholder > .eval-frame {
+  margin-top: 0;
+}
+.review-placeholder > .eval-line {
+  margin-top: 0.45rem;
+  justify-content: center;
+}
+.comparison-boards > .eval-line {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+@media (max-width: 640px) {
+  .study-grid .eval-frame,
+  .study-grid .eval-line {
+    max-width: min(100%, 40dvh);
+    margin-inline: auto;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .eval-bar {
+    border-color: rgb(255 255 255 / 0.16);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eval-fill,
+  .eval-bar {
+    transition: none;
+  }
+  .eval-line .pulse {
+    animation: none;
+  }
+}
+
+/* Small boards with a switch of their own: a thinner bar, so the board keeps most of its width. */
+.eval-frame[data-compact][data-bar] {
+  padding-inline-start: 0.5rem;
+}
+.eval-frame[data-compact] .eval-bar {
+  width: 0.3rem;
+  border-radius: 2px;
+}
+.eval-frame[data-compact] .eval-bar::after {
+  background: linear-gradient(to bottom, transparent calc(50% - 0.5px), rgb(127 127 127 / 0.85) 0 calc(50% + 0.5px), transparent 0);
+}
+
+/* Opening-list previews: nothing runs until a preview's own switch is turned on.
+   Analyze still opens one position, larger, in a dialog. */
+.opening-preview {
+  cursor: pointer;
+}
+.opening-eval.eval-line {
+  gap: 0 0.6rem;
+  margin-top: 0.2rem;
+  min-height: 1.5rem;
+  font-size: 0.8rem;
+}
+.opening-eval .eval-toggle {
+  gap: 0.35rem;
+  min-height: 1.5rem;
+  font-weight: 600;
+}
+.opening-eval .eval-score {
+  min-width: 0;
+  font-size: 0.9rem;
+}
+/* Narrow inline lists hide their previews; with no board there is nothing to evaluate. */
+@container (max-width: 21rem) {
+  .inline-openings .opening-eval {
+    display: none;
+  }
+}
+.opening-preview:hover .board {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.opening-analyze {
+  min-height: 1.6rem;
+  font-size: inherit;
+  white-space: nowrap;
+}
+.dialog.opening-analysis {
+  width: min(34rem, calc(100vw - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+}
+.opening-analysis .dialog-inner {
+  gap: 0.6rem;
+  max-height: calc(100dvh - 1.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.opening-analysis .dialog-head h2 {
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.opening-analysis p {
+  margin: 0;
+}
+.opening-analysis .eval-frame,
+.opening-analysis .eval-line {
+  width: min(100%, max(14rem, 100dvh - 12rem));
+  margin-inline: auto;
+}
+.opening-analysis .eval-frame + .eval-line {
+  margin-top: 0;
+}
+
+/* A Review board's analysis, like Lichess's: the switch, score and depth, then Stockfish's
+   best lines. Wide layouts show it at the top of the panel right of the board (the position's
+   details, or the list of positions where that is beside the board); narrow ones, where the
+   panels stack under the board (the same rules that stack the board), show it right under the
+   board instead. Off, only the switch remains and what follows moves up. */
+.engine-area {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+.engine-area[data-place='under'] {
+  display: none;
+}
+.engine-area[data-place='under'],
+.engine-area[data-place='only'] {
+  margin-top: 0.45rem;
+}
+.engine-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.85rem;
+  min-height: 2.25rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.engine-area .eval-toggle {
+  min-height: 2.25rem;
+  font-size: 1rem;
+}
+.engine-area .eval-toggle .switch {
+  width: 2.15rem;
+  height: 1.25rem;
+}
+.engine-area .eval-toggle .switch > span {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+.engine-area .eval-toggle[aria-checked='true'] .switch > span {
+  transform: translateX(0.9rem);
+}
+.engine-area .eval-score {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+.engine-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  align-content: start;
+  /* Room for three lines from the start, so the list below doesn't jump as they arrive. */
+  min-height: calc(3 * 2rem + 1px);
+  border-top: 1px solid var(--border);
+}
+.engine-lines li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  min-width: 0;
+  min-height: 2rem;
+  padding-block: 0.3rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.88rem;
+  line-height: 1.35;
+}
+.engine-lines .eval {
+  flex: none;
+  min-width: 3.6rem;
+}
+.engine-pv {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.engine-slot:empty {
+  display: none;
+}
+.engine-slot {
+  margin-bottom: 0.8rem;
+  padding-bottom: 0.8rem;
+  border-bottom: 1px solid var(--border);
+}
+/* The details panel spaces its parts already. */
+.departure-info > .engine-slot {
+  margin-bottom: 0;
+}
+@media (max-width: 800px) {
+  .engine-area[data-place='under'] {
+    display: grid;
+  }
+  .engine-slot {
+    display: none;
+  }
+}
+@container review (max-width: 42rem) {
+  .engine-area[data-place='under'] {
+    display: grid;
+  }
+  .engine-slot {
+    display: none;
+  }
+}

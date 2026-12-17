@@ -47,7 +47,10 @@ it.each([false, true])('keeps move cues out of the quiz, including other positio
   const quiz = render({ ...batch, quiz: true, detail: { ...rows[0], result: rows[0].result! }, allGames: true })
   expect(quiz).toContain('Position 1 of 2')
   expect(quiz).toContain('White to move')
-  expect(quiz).toContain('Your move')
+  // Typing a move is one keyboard step away, not a field on screen.
+  expect(quiz).toContain('move-keyboard-reveal')
+  expect(quiz).toContain('Type a move')
+  expect(quiz).not.toContain('aria-label="Your move"')
   expect(quiz).toContain('Invalid game')
   expect(quiz).not.toMatch(/Nf3|Nc3|Bc4|d4|e4|Qz9|Secret|Show move|Hint|Repertoire moves/)
   expect(quiz).not.toMatch(/arrow-keep|arrow-played|analysis-arrows|departure-groups|checked-games|game-score|drill-path|continuation/)

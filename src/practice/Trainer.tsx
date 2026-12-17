@@ -7,11 +7,12 @@ import { uciOf, type RNode } from '../repertoire'
 import { routeHref } from '../router'
 import { store, type PracticeSettings } from '../storage/slots'
 import { Footer, ToolNav } from '../ui/Chrome'
+import { EvalFrame, EvalLine } from '../ui/Evaluation'
 import { lineText, moveText, plural, sideName, timeAgo } from '../ui/format'
 import { Logo } from '../ui/Logo'
 import { NextButton } from '../ui/NextButton'
 import { useAutoAdvance } from './useAutoAdvance'
-import { nextInSession, positionSession, sessionChoices, sessionProgress, type Session } from './session'
+import { moreReview, nextInSession, positionSession, reviewFinished, sessionProgress, type Session } from './session'
 import type { Exercise } from './deck'
 import { comparisonKind, findConfusion } from './confusion'
 import { isPaired, keepReviewPick, withinComparisonLimit } from './pairedReview'
@@ -30,7 +31,7 @@ import {
   type StartOverride,
 } from './playback'
 import { playMove, stopSounds, unlockAudio } from './sound'
-import { countMoves, moveStatus, summarize, type Attempt, type Outcome, type Progress } from './srs'
+import { moveStatus, type Attempt, type Outcome, type Progress } from './srs'
 
 interface Props {
   color: Color
@@ -39,9 +40,10 @@ interface Props {
   deepest: number
   settings: PracticeSettings
   saveFailed: boolean
+  /** Another tab reset this progress or removed the repertoire. */
+  progressNotice?: string
   progress: Progress
   session: Session
-  onContinue(session: Session): void
   onSettings(settings: PracticeSettings): void
   onAnswer(key: string, outcome: Outcome, confusedWith?: string): void
   onSave(): Promise<boolean>
@@ -56,8 +58,8 @@ export function Trainer({
   progress,
   settings,
   session: initialSession,
-  onContinue,
   saveFailed,
+  progressNotice,
   onSettings,
   onAnswer,
   onSave,
@@ -75,10 +77,13 @@ export function Trainer({
   // Changing filters during Learn can open up more new moves. Keep the
   // original progress snapshot so due cards never enter and retries stay eligible.
   const [start] = useState({ deck, progress })
+  // A review that runs out goes on with the moves due now that it hasn't asked yet.
+  const [more, setMore] = useState<Exercise[]>([])
   const session = useMemo(() => {
-    if (initialSession.mode !== 'learn' || deck === start.deck) return initialSession
-    return { ...initialSession, items: deck.filter(item => !start.progress[item.key]) }
-  }, [initialSession, deck, start])
+    const base = initialSession.mode !== 'learn' || deck === start.deck ? initialSession
+      : { ...initialSession, items: deck.filter(item => !start.progress[item.key]) }
+    return more.length ? { ...base, items: [...base.items, ...more] } : base
+  }, [initialSession, deck, start, more])
 
   const replies = useRef(new Map<string, string>())
   const [round, setRound] = useState(() => {
@@ -108,11 +113,18 @@ export function Trainer({
   const { completed, stats, retries } = sessionProgress(session, history)
   const retriesLeft = retries.size && item ? deck.filter((p) => retries.has(p.key)).length : 0
   const sound = settings.sound !== false
-  const now = Date.now()
-  const counts = !item && session.mode === 'review' ? countMoves(summarize(deck, progress, now), now) : null
 
   const advance = (solved: Exercise | null = null) => {
-    const pick = nextInSession(session, deck, progress, history, round.pick, settings, Date.now())
+    const now = Date.now()
+    let pick = nextInSession(session, deck, progress, history, round.pick, settings, now)
+    if (!pick.item && session.mode === 'review' && !session.replies) {
+      // No stop between rounds. Moves asked in this review, including misses, wait for the next one.
+      const batch = moreReview(deck, progress, now, new Set(history.map((a) => a.item.key)))
+      if (batch.length) {
+        setMore([...more, ...batch])
+        pick = nextInSession({ ...session, items: [...session.items, ...batch] }, deck, progress, history, round.pick, settings, now)
+      }
+    }
     setRound({
       pick,
       id: round.id + 1,
@@ -132,13 +144,15 @@ export function Trainer({
     adjust()
   }, [deck])
 
-  // Only due review has a finish screen and a choice of another round.
-  // The final answer and any comparison stay visible until the usual Next.
+  // Nothing left to ask: back to the repertoire's page, with what happened. The final answer
+  // and any comparison stay visible until the usual Next. Learning is never started from here.
+  const finished = useEffectEvent(() => reviewFinished(session, history, deck, progress, Date.now()))
   useLayoutEffect(() => {
-    if (item || session.mode === 'review' || leaving) return
-    if (session.mode === 'learn') onExit('No more new moves in this selection.')
+    if (item || leaving) return
+    if (session.mode === 'review') onExit(finished())
+    else if (session.mode === 'learn') onExit('No more new moves in this selection.')
     else if (completed < session.items.length) onExit('No more moves in this drill for the current selection.')
-    else onExit(session.mode === 'target' ? 'Move practiced.' : 'Extra practice finished.')
+    else onExit(session.mode === 'target' ? 'Move studied.' : 'Extra review finished.')
   }, [item, session, completed, leaving, onExit])
 
   const miss = (key: string, playedUci?: string) => {
@@ -185,36 +199,7 @@ export function Trainer({
             Reduce this repertoire
           </button>
           <div className="top-actions">
-            <button
-              className="btn ghost sound-toggle"
-              aria-label="Board sounds"
-              aria-pressed={sound}
-              title={sound ? 'Mute board sounds' : 'Unmute board sounds'}
-              onClick={() => {
-                if (sound) stopSounds()
-                else {
-                  unlockAudio(settings.soundSet)
-                  void playMove('e4', settings.soundSet, false, settings.volume)
-                }
-                onSettings({ ...settings, sound: !sound })
-              }}
-            >
-              <svg
-                viewBox="0 0 24 24"
-                width="19"
-                height="19"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 9h4l5-4v14l-5-4H3z" />
-                <path d={sound ? 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5a9.5 9.5 0 0 1 0 14' : 'M16 9l6 6m0-6-6 6'} />
-              </svg>
-              <span>{sound ? 'Sound on' : 'Sound off'}</span>
-            </button>
+            <SoundToggle settings={settings} onSettings={onSettings} />
             {item && (
               <button className="btn" onClick={() => onExit()}>
                 End session
@@ -254,32 +239,12 @@ export function Trainer({
             onFinish={(outcome) => finish(item, outcome)}
             onNext={() => advance(item)}
           />
-        ) : session.mode === 'review' && (
-          <section className="card drill-task" aria-live="polite">
-            <h1>{completed < session.items.length ? 'Selection changed' : 'Review complete'}</h1>
-            {counts &&
-              (counts.due > 0 ? (
-                <p>{plural(counts.due, 'move')} due for review.</p>
-              ) : (
-                <p>No reviews due.{Number.isFinite(counts.nextDue) && ` Next review ${timeAgo(counts.nextDue)}.`}</p>
-              ))}
-            <button className="btn primary" autoFocus onClick={() => onExit()}>
-              Finish
-            </button>
-            <div className="row-actions session-actions">
-              {sessionChoices(deck, progress, now).map(({ session, label }) => (
-                <button className="btn" key={session.mode} onClick={() => onContinue(session)}>
-                  {label} →
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
+        ) : null}
 
         <section className="card drill-stats">
           <h2>
             {completed} of {session.items.length} {session.mode === 'learn' ? 'new ' : ''}
-            {session.items.length === 1 ? 'move' : 'moves'} practiced
+            {session.items.length === 1 ? 'move' : 'moves'} studied
           </h2>
           <div className="session-tally">
             <span>
@@ -295,10 +260,11 @@ export function Trainer({
           {retriesLeft > 0 && <p className="muted">{plural(retriesLeft, 'retry', 'retries')} left</p>}
           {warmupMisses > 0 && <p className="muted">{plural(warmupMisses, 'warm-up miss', 'warm-up misses')}</p>}
           {saveFailed && <p className="warn">Couldn’t save your progress. Check your browser’s storage settings.</p>}
+          {progressNotice && <p className="warn" role="status">{progressNotice}</p>}
         </section>
         {item && (
           <details className="card live-settings">
-            <summary>Practice settings</summary>
+            <summary>Study settings</summary>
             <div className="drill-settings">
               <StartOptions settings={settings} onSettings={onSettings} />
               <TrainingControls settings={settings} onSettings={onSettings} deepest={deepest} titles={doc.rep.titles} />
@@ -308,6 +274,43 @@ export function Trainer({
       </main>
       <Footer />
     </div>
+  )
+}
+
+/** Shared by Study sessions and Practice. Only the preference is saved. */
+export function SoundToggle({ settings, onSettings }: Pick<Props, 'settings' | 'onSettings'>) {
+  const sound = settings.sound !== false
+  return (
+    <button
+      className="btn ghost sound-toggle"
+      aria-label="Board sounds"
+      aria-pressed={sound}
+      title={sound ? 'Mute board sounds' : 'Unmute board sounds'}
+      onClick={() => {
+        if (sound) stopSounds()
+        else {
+          unlockAudio(settings.soundSet)
+          void playMove('e4', settings.soundSet, false, settings.volume)
+        }
+        onSettings({ ...settings, sound: !sound })
+      }}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="19"
+        height="19"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 9h4l5-4v14l-5-4H3z" />
+        <path d={sound ? 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5a9.5 9.5 0 0 1 0 14' : 'M16 9l6 6m0-6-6 6'} />
+      </svg>
+      <span>{sound ? 'Sound on' : 'Sound off'}</span>
+    </button>
   )
 }
 
@@ -349,7 +352,7 @@ function LeaveSession({ active, href, saved, onStay, onRetry }: {
             : 'Progress stays in this tab until reload. This session won’t resume.'}
         </div>
         <footer className="dialog-foot">
-          <button className="btn" onClick={onStay}>{active ? 'Keep practicing' : 'Stay here'}</button>
+          <button className="btn" onClick={onStay}>{active ? 'Keep studying' : 'Stay here'}</button>
           {status === 'failed' ? (
             <>
               <button className="btn danger" onClick={() => { location.hash = href }}>Leave without saving</button>
@@ -380,6 +383,8 @@ interface AnalysisProps {
   onNext(): void
   children(turn: {
     board: ReactNode
+    /** The position the board shows. */
+    fen: string
     path: ReactNode
     feedback: ReactNode
     busy: boolean
@@ -734,11 +739,15 @@ function Question({
       )}
     </>
   )
-  if (analysis) return analysis.children({ board, path: route, feedback: response, busy, done: !!done, continuation, play })
+  if (analysis)
+    return analysis.children({ board, fen, path: route, feedback: response, busy, done: !!done, continuation, play })
   return (
     <>
       <section className="drill-board">
-        {board}
+        <EvalFrame area="practice" fen={fen} orientation={color}>
+          {board}
+        </EvalFrame>
+        <EvalLine area="practice" fen={fen} />
         {route}
       </section>
       <section className="card drill-task" aria-live="polite">
@@ -754,7 +763,7 @@ function Question({
                     ? retry
                       ? 'Retry'
                       : 'Review'
-                    : 'Extra practice'}
+                    : 'Extra review'}
           </span>
           {warmingUp && (
             <span>

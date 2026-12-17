@@ -7,11 +7,12 @@ import { fetchStudy, parseStudyLink, studyFileName } from '../lichess'
 import { readPgnFile } from '../load'
 import { pastedFileName } from '../pgn/headers'
 import type { Color, ParseResult } from '../pgn/types'
+import { additionsDroppedBy } from '../practice/addResponse'
 import { buildLines } from '../practice/lines'
 import type { Progress } from '../practice/srs'
-import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, syncPositions, totals, visibleBranches, type Repertoire } from '../repertoire'
+import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, savedIds, syncPositions, totals, visibleBranches, type Repertoire } from '../repertoire'
 import { navigate } from '../router'
-import { newSlot, validId } from '../storage/keys'
+import { newSlot, PRACTICE_DEFAULTS_KEY, validId } from '../storage/keys'
 import {
   clearSlot,
   intactReview,
@@ -23,6 +24,7 @@ import {
   readSettings,
   readText,
   saveFile,
+  slotKey,
   store,
   type PracticeReduction,
   type PracticeSettings,
@@ -137,11 +139,16 @@ export function useSlotUpload(tool: Tool) {
       // Switching sides always adds a new repertoire. Only an explicit Replace targets an existing one.
       const existing = side === color ? replace : undefined
       const slot = existing?.slot ?? newSlot(side)
+      // The file the person agreed to replace (null: an empty slot). If another tab
+      // changes it before the write, nothing is saved.
+      let expected: string | null = null
       if (existing) {
-        if (!(await confirmReplace(tool, slot, name, hash))) return
+        const confirmed = await confirmReplace(tool, slot, name, hash)
+        if (!confirmed) return
+        expected = confirmed.hash
       } else name = uniqueName(await listSlots(store(), tool), side, name)
       if (signal.aborted) return
-      await saveFile(store(), tool, slot, name, text)
+      await saveFile(store(), tool, slot, name, text, undefined, undefined, expected)
       if (!signal.aborted) navigate({ page: tool, ...slot })
     } catch (e) {
       if (!signal.aborted) setError((e as Error).message)
@@ -177,10 +184,11 @@ async function chooseSide(color: Color, parsed: ParseResult): Promise<Color | nu
   return id === 'keep' ? color : id === 'switch' ? looks : null
 }
 
-async function confirmReplace(tool: Tool, slot: Slot, fileName: string, hash: string): Promise<boolean> {
+/** The hash of the file being replaced (null when the slot is empty), or null to cancel. */
+async function confirmReplace(tool: Tool, slot: Slot, fileName: string, hash: string): Promise<{ hash: string | null } | null> {
   const meta = await readMeta(store(), tool, slot)
-  if (!meta || meta.hash === hash) return true
-  return confirm({
+  if (!meta || meta.hash === hash) return { hash: meta?.hash ?? null }
+  const ok = await confirm({
     title: 'Replace repertoire?',
     body: (
       <p>
@@ -191,10 +199,13 @@ async function confirmReplace(tool: Tool, slot: Slot, fileName: string, hash: st
     ok: 'Replace',
     danger: tool === 'reduce',
   })
+  return ok ? { hash: meta.hash } : null
 }
 
 /** Asks, then forgets a slot's file and everything saved about it. */
 export async function removeSlot(tool: Tool, slot: Slot): Promise<boolean> {
+  // What the person is shown. A file changed after this (in another tab) is kept.
+  const stored = await store().get<unknown>(slotKey(tool, slot, 'meta'))
   const meta = await readMeta(store(), tool, slot)
   if (!meta) return false
   const ok = await confirm({
@@ -202,13 +213,13 @@ export async function removeSlot(tool: Tool, slot: Slot): Promise<boolean> {
     body: (
       <p>
         This deletes <strong>{meta.fileName}</strong> and its{' '}
-        {tool === 'reduce' ? 'edits and review history' : 'practice history'} from this browser.
+        {tool === 'reduce' ? 'edits and review history' : 'Study progress'} from this browser.
       </p>
     ),
     ok: 'Remove',
     danger: true,
   })
-  if (ok) await clearSlot(store(), tool, slot)
+  if (ok) await clearSlot(store(), tool, slot, { meta: stored })
   return ok
 }
 
@@ -216,13 +227,18 @@ export async function removeSlot(tool: Tool, slot: Slot): Promise<boolean> {
 export function reductionState(doc: LoadedDoc, position: ReviewPosition | null): ReduceState {
   const { rep } = doc
   const all = visibleBranches(rep, 'all', doc.slot.color)
+  // Saved ids number moves in written order.
+  const ids = savedIds(rep)
+  const saved = (list: number[], by?: number[]) => (by ? list.map((id) => by[id]).sort((a, b) => a - b) : list)
+  const at = position ?? { currentId: null, filter: DEFAULT_FILTER, atEnd: false }
   return {
     format: 2,
     hash: doc.hash,
     nodeCount: rep.nodes.length,
-    ...(position ?? { currentId: null, filter: DEFAULT_FILTER, atEnd: false }),
-    disabled: rep.nodes.filter((n) => !n.enabled).map((n) => n.id),
-    reviewed: rep.positions.filter((p) => p.reviewed).map((p) => p.id),
+    ...at,
+    currentId: at.currentId != null && ids ? ids.position[at.currentId] : at.currentId,
+    disabled: saved(rep.nodes.filter((n) => !n.enabled).map((n) => n.id), ids?.node),
+    reviewed: saved(rep.positions.filter((p) => p.reviewed).map((p) => p.id), ids?.position),
     savedAt: Date.now(),
     summary: {
       reviewed: all.filter((b) => b.reviewed).length,
@@ -277,9 +293,10 @@ export async function sendToPractice(
     const target = await readMeta(store(), 'practice', source)
     if (signal?.aborted) return
     if (!target || target.hash !== practiceHash) {
-      throw new Error('This repertoire changed or was removed. Reopen it from Practice.')
+      throw new Error('This repertoire changed or was removed. Reopen it from Study.')
     }
-    await saveFile(store(), 'practice', source, target.fileName, text, target.reducedFrom, reduction)
+    // Checked again in the write itself: a response added meanwhile is never written over.
+    await saveFile(store(), 'practice', source, target.fileName, text, target.reducedFrom, reduction, practiceHash)
     if (!signal?.aborted) navigate({ page: 'practice', ...source })
     return
   }
@@ -290,14 +307,32 @@ export async function sendToPractice(
   const previous = copies.find((i) => i.slot.color === color && i.meta.reducedFrom === sourceId)
   let update: SlotInfo | undefined
   if (previous) {
+    // Responses added in Review live only in the practice copy (and its saved source). This
+    // repertoire doesn't have them, so updating the copy from it would remove them.
+    const copy = (await readPracticeSource(store(), previous.slot))?.text ?? (await readText(store(), 'practice', previous.slot))
+    const dropped = copy ? await additionsDroppedBy(copy, reduction?.original.text ?? text) : []
+    if (signal?.aborted) return
     const choice = await ask({
-      title: 'Update the practice copy?',
-      body: (
+      title: 'Update the Study copy?',
+      body: dropped.length ? (
+        <>
+          <p>
+            <strong>{previous.meta.fileName}</strong> has {dropped.length === 1 ? 'a response' : `${dropped.length} responses`}{' '}
+            added in Review that {dropped.length === 1 ? 'isn’t' : 'aren’t'} in this repertoire:{' '}
+            {dropped.join(', ')}. Updating the copy would remove {dropped.length === 1 ? 'it' : 'them'}.
+          </p>
+          <p>Add a new copy to keep both, or open the copy from Study and choose Reduce this repertoire.</p>
+        </>
+      ) : (
         <p>
           Updating <strong>{previous.meta.fileName}</strong> keeps progress on shared moves.
         </p>
       ),
-      choices: [
+      choices: dropped.length ? [
+        { id: 'cancel', label: 'Cancel', kind: 'ghost' },
+        { id: 'update', label: 'Update and remove', kind: 'danger' },
+        { id: 'new', label: 'Add new copy', kind: 'primary' },
+      ] : [
         { id: 'cancel', label: 'Cancel', kind: 'ghost' },
         { id: 'new', label: 'Add new copy' },
         { id: 'update', label: 'Update copy', kind: 'primary' },
@@ -308,14 +343,15 @@ export async function sendToPractice(
       const meta = await readMeta(store(), 'practice', previous.slot)
       if (signal?.aborted) return
       if (!meta || meta.hash !== previous.meta.hash || meta.reducedFrom !== sourceId) {
-        throw new Error('The practice copy changed or was removed. Please try again.')
+        throw new Error('The Study copy changed or was removed. Please try again.')
       }
       update = { ...previous, meta }
     }
   }
   const slot = update?.slot ?? newSlot(color)
   const name = update?.meta.fileName ?? uniqueName(copies, color, fileName)
-  await saveFile(store(), 'practice', slot, name, text, sourceId, reduction)
+  // The copy shown above, unchanged at the moment of writing (or still an empty slot).
+  await saveFile(store(), 'practice', slot, name, text, sourceId, reduction, update?.meta.hash ?? null)
   if (!signal?.aborted) navigate({ page: 'practice', ...slot })
 }
 
@@ -326,10 +362,14 @@ export type Opened<T> = T | { error: string } | null
 /** Applies saved review state to a freshly built repertoire (null when it doesn't fit). */
 export function applyReduceState(rep: Repertoire, s: ReduceState, hash: string): ReviewPosition | null {
   if (s.hash !== hash || s.nodeCount !== rep.nodes.length) return null
-  for (const id of s.disabled) if (rep.nodes[id]) rep.nodes[id].enabled = false
+  // Saved ids number moves in written order.
+  const ids = savedIds(rep)
+  const nodes = ids?.nodes ?? rep.nodes
+  const positions = ids?.positions ?? rep.positions
+  for (const id of s.disabled) if (nodes[id]) nodes[id].enabled = false
   syncPositions(rep)
   // Saves before positions were shared stored tree node ids.
-  const positionOf = (id: number) => (s.format === 2 ? rep.positions[id] : rep.nodes[id]?.pos)
+  const positionOf = (id: number) => (s.format === 2 ? positions[id] : nodes[id]?.pos)
   for (const id of s.reviewed) {
     const p = positionOf(id)
     if (p) p.reviewed = true
@@ -400,7 +440,7 @@ export async function openPracticeReduction(
     const saved = await readReduceState(store(), slot, 'practice')
     const initial = saved && intactReview(saved, hash) && applyReduceState(rep, saved, hash)
     if (!initial || saved.disabled.some((id) => !rep.nodes[id])) {
-      return { error: 'The saved switches do not match this repertoire. Your practice lines are unchanged.' }
+      return { error: 'The saved switches do not match this repertoire. Your Study lines are unchanged.' }
     }
     return {
       doc: { ...target, original: original.text, hash, rep, warnings: parsed.warnings },
@@ -425,6 +465,8 @@ export async function openPracticeReduction(
 export interface PracticeDoc extends LoadedDoc {
   settings: PracticeSettings
   progress: Progress
+  /** The stored defaults for new repertoires when this was opened, to save them only over those. */
+  defaults?: unknown
 }
 
 export async function openPractice(slot: Slot, onProgress?: (f: number) => void): Promise<Opened<PracticeDoc>> {
@@ -432,7 +474,9 @@ export async function openPractice(slot: Slot, onProgress?: (f: number) => void)
   if (!file) return null
   if (file.problem) return { error: file.problem }
   const kv = store()
-  const [settings, progress] = await Promise.all([readSettings(kv, slot), readProgress(kv, slot)])
+  const [settings, progress, defaults] = await Promise.all([
+    readSettings(kv, slot), readProgress(kv, slot), kv.get<unknown>(PRACTICE_DEFAULTS_KEY),
+  ])
   return {
     slot,
     fileName: file.meta.fileName,
@@ -441,5 +485,6 @@ export async function openPractice(slot: Slot, onProgress?: (f: number) => void)
     warnings: file.parsed.warnings,
     settings,
     progress,
+    defaults,
   }
 }

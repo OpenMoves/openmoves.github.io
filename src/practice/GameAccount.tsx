@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { readGameUsername, saveGameUsername } from '../storage/gameUsernames'
+import { StaleDataError } from '../storage/kv'
 import { preference, readWindow, remember, rememberWindow, windowKey } from '../storage/reviewPrefs'
 import { store } from '../storage/slots'
 import { confirm } from '../ui/dialogs'
 import { plural } from '../ui/format'
-import { readAccount, removeAccount, syncAccount, type AccountHistory } from './accountHistory'
+import { PartialSyncError, readAccount, removeAccount, syncAccount, type AccountHistory } from './accountHistory'
+import { replacedElsewhere, SavedGamesChangedError } from './gameHistory'
 import { GameDateRange } from './GameDateRange'
 import { providers, type Provider } from './gameSources'
 import { fullWindow, historyBounds, reviewInterval, type ReviewWindow } from './reviewWindow'
@@ -37,8 +39,11 @@ export function useAccount(provider: Provider) {
   const saved = useRef<Loaded | null>(null)
   const [reading, setReading] = useState(() => /^[a-z0-9_-]+$/i.test(username.trim()))
   const [progress, setProgress] = useState('')
+  const [issueVersion, setIssueVersion] = useState(0)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  /** The error is that another tab restored or deleted the data: this tab can't save any more. */
+  const [stale, setStale] = useState(false)
   const task = useRef<AbortController | null>(null)
   const name = username.trim()
   const valid = /^[a-z0-9_-]+$/i.test(name)
@@ -58,6 +63,7 @@ export function useAccount(provider: Provider) {
       setLoaded(null)
       setReading(!!next && /^[a-z0-9_-]+$/i.test(next))
       setError('')
+      setStale(false)
       setMessage('')
       if (!name && next) include(true)
     }
@@ -91,13 +97,16 @@ export function useAccount(provider: Provider) {
   async function load(recheckAll = false) {
     if (task.current || reading || !valid) return
     setError('')
+    setStale(false)
     setMessage('')
     const controller = new AbortController()
     task.current = controller
     setProgress('Loading games…')
     // A previous unsaved preview is never a cursor or the base for a retry.
     const prior = saved.current
-    if (!loaded?.history.savedAt) setLoaded(prior)
+    // Keep the previous unsaved preview available if this retry fails.
+    const fallback = prior ?? loaded
+    if (!prior && loaded) setLoaded(null)
     const games = [...(prior?.history.games ?? [])]
     try {
       const result = await syncAccount(store(), account, controller.signal, (text) => {
@@ -110,7 +119,8 @@ export function useAccount(provider: Provider) {
       })
       if (task.current !== controller) return
       if (!result.games.length) {
-        setMessage(result.partial || 'No public games found on ' + site + '.')
+        setLoaded(fallback)
+        setMessage((result.partial || 'No public games found on ' + site + '.') + (fallback ? ' Previous games kept.' : ''))
       } else {
         const added = result.games.length - (prior?.history.games.length ?? 0)
         if (result.savedAt) saved.current = view(result, prior)
@@ -119,10 +129,37 @@ export function useAccount(provider: Provider) {
       }
     } catch (err) {
       if (task.current !== controller) return
+      // The scan stopped after saving its valid games. They are the new saved copy.
+      // Its warning, shown with the Review notices, already names the reason.
+      if (err instanceof PartialSyncError) {
+        setMessage('Loading stopped. Valid games saved.')
+        saved.current = view(err.saved, prior)
+        setLoaded(current => view(err.saved, current))
+        return
+      }
       const cancelled = controller.signal.aborted
-      const reason = cancelled ? 'Cancelled.' : err instanceof Error ? err.message : 'Couldn’t load games.'
-      if (cancelled) setMessage(reason + (prior ? ' Previous games kept.' : ''))
-      else setError(reason)
+      // Another tab restored a backup or deleted all data: this tab saves nothing any more, and
+      // the saved games it shows may be gone. Never call that a storage problem or "kept".
+      const outdated = !cancelled && err instanceof StaleDataError
+      const reason = cancelled ? 'Cancelled.'
+        : outdated ? replacedElsewhere + ' Nothing was saved here. Reload this page to continue.'
+          : err instanceof Error ? err.message : 'Couldn’t load games.'
+      // Another tab's save or removal replaces this tab's copy: nothing earlier is "kept".
+      const changed = err instanceof SavedGamesChangedError
+      const kept = fallback && !changed && !outdated && !reason.includes('unchanged') ? ' Previous games kept.' : ''
+      if (cancelled) setMessage(reason + kept)
+      else setError(reason + kept)
+      setStale(outdated)
+      if (changed) {
+        // Show what the other tab saved (or that it removed them) rather than this tab's older copy.
+        const latest = await readAccount(store(), account).catch(() => undefined)
+        if (task.current !== controller) return
+        if (latest !== undefined) {
+          saved.current = view(latest, prior)
+          setLoaded(saved.current)
+          return
+        }
+      }
       // An unsuccessful update restores the committed result. An interrupted
       // first load can still be reviewed in this tab, with an explicit warning.
       setLoaded(current => {
@@ -132,12 +169,14 @@ export function useAccount(provider: Provider) {
           const interval = reviewInterval({ ...account, ...dates }, times, prior.bounds)
           return interval.error ? prior : { ...prior, window: current.window }
         }
+        if (fallback) return fallback
         if (!current) return null
-        return { ...current, history: { ...current.history, partial: reason + ' Partial results were not saved.' } }
+        return { ...current, history: { ...current.history, partial: 'Partial results were not saved.' } }
       })
     } finally {
       if (task.current === controller) {
         task.current = null
+        setIssueVersion(version => version + 1)
         setProgress('')
       }
     }
@@ -157,9 +196,12 @@ export function useAccount(provider: Provider) {
       saved.current = null
       setLoaded(null)
       setError('')
+      setStale(false)
       setMessage('Saved games removed.')
-    } catch {
-      setError('Couldn’t remove saved games.')
+    } catch (err) {
+      const outdated = err instanceof StaleDataError
+      setError(outdated ? replacedElsewhere + ' Nothing was removed here. Reload this page to continue.' : 'Couldn’t remove saved games.')
+      setStale(outdated)
     }
   }
 
@@ -186,7 +228,7 @@ export function useAccount(provider: Provider) {
   }, [loaded])
   return {
     site, provider, included, username, edit, include, valid, unsaved, reading, busy, progress,
-    loaded, selection, change, load, remove, error, message, cancel: () => task.current?.abort(),
+    loaded, selection, change, load, remove, error, stale, message, issueVersion, cancel: () => task.current?.abort(),
   }
 }
 
@@ -204,7 +246,9 @@ export function GameAccount({ state }: { state: ReturnType<typeof useAccount> })
           <input type="checkbox" checked={included} onChange={(e) => state.include(e.target.checked)} />
           {site}
         </label>
-        {history && <span className="small muted">{plural(history.games.length, 'game')}{saved ? ' saved' : busy ? ' so far' : ' unsaved'}</span>}
+        {history ? <span className="small muted">{plural(history.games.length, 'game')}{saved ? ' saved' : busy ? ' so far' : ' unsaved'}</span>
+          : included && valid && !reading && !busy && !state.message && !state.error &&
+            <span className="small muted">Not loaded</span>}
       </div>
       <form className="account-name" onSubmit={(e) => { e.preventDefault(); if (!busy) void state.load() }}>
         <input
@@ -232,8 +276,10 @@ export function GameAccount({ state }: { state: ReturnType<typeof useAccount> })
       {(reading || progress || state.message) && (
         <span role="status" className="small">{reading ? 'Reading saved games…' : progress || state.message}</span>
       )}
-      {state.error && <span role="alert" className="error">{state.error}</span>}
-      {history?.partial && <span className="warn small">{history.partial}</span>}
+      {state.error && (included
+        // After a restore or deletion elsewhere, the saved games shown here may no longer exist.
+        ? <span className="small error">{state.stale ? 'Not saved · Reload this page' : saved ? 'Update failed · Saved games kept' : 'Load failed'}</span>
+        : <details className="small error"><summary>{state.stale ? 'Not saved' : 'Load failed'}</summary>{state.error}</details>)}
       {loaded && selection && dates && times && (
         <details className="account-window">
           <summary>

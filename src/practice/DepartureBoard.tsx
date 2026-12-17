@@ -1,8 +1,9 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { START_FEN, type Color } from '../pgn/types'
 import { positionKey, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { Arrow, type BoardArrow } from '../ui/Board'
+import { EvalFrame, EvalLine, ReviewEngine } from '../ui/Evaluation'
 import { NextButton, plainKey } from '../ui/NextButton'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Continuation, MoveEntry } from './Continuation'
@@ -26,10 +27,31 @@ interface Props {
   detail?: CheckedGame
   score: ReactNode
   children: ReactNode
+  /** Warnings and errors, shown below the board and above the list. */
+  notices?: ReactNode
   onSelect(group: DepartureGroup): void
   onMatches(): void
   onView(move: RNode): void
   onPractice(): void
+}
+
+/**
+ * Whether the page's layout puts the position's details right of the board (boardLayout.css
+ * does on a wide Review page) rather than the list of positions. The analysis goes at the top of
+ * whichever it is. Read from the board's grid, so the stylesheet alone decides.
+ */
+function useDetailsBeside(board: RefObject<HTMLElement | null>, layout: string): boolean {
+  const [beside, setBeside] = useState(false)
+  useLayoutEffect(() => {
+    const check = () => {
+      const el = board.current
+      setBeside(!!el && /^"diagram\s+info"/.test(getComputedStyle(el).gridTemplateAreas))
+    }
+    check()
+    addEventListener('resize', check)
+    return () => removeEventListener('resize', check)
+  }, [board, layout])
+  return beside
 }
 
 function day(game: CheckedGame) {
@@ -51,12 +73,19 @@ function positionLabel(result: GameCheck, hideLine = false) {
 
 export function DepartureBoard({
   groups, encounterLimit, index, anchor, loading, color, settings, practicing, quiz, partial, detail, score, children,
-  onSelect, onMatches, onView, onPractice,
+  notices, onSelect, onMatches, onView, onPractice,
 }: Props) {
   const panel = useRef<HTMLElement>(null)
   const active = useRef<HTMLButtonElement>(null)
   const [attempt, setAttempt] = useState(0)
   const [typed, setTyped] = useState(false)
+  const [arrowsVisible, setArrowsVisible] = useState(true)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  // Where wide layouts show the analysis: the top of the panel right of the board.
+  const [engineSlot, setEngineSlot] = useState<HTMLDivElement | null>(null)
+  const detailsBeside = useDetailsBeside(panel, (quiz ? 'quiz' : '') + (children ? 'extra' : ''))
+  const slot = !practicing && <div className="engine-slot" ref={setEngineSlot} />
+  const entry = practicing ? undefined : { open: keyboardOpen, setOpen: setKeyboardOpen }
   const retired = index < 0
   const group = groups[index] ?? anchor
   const { result } = detail ?? anchor.games[0]
@@ -170,9 +199,154 @@ export function DepartureBoard({
       className={quiz ? 'departure-board game-quiz' : 'departure-board'}
       aria-label={quiz ? 'Repertoire quiz' : 'Your repertoire departures'}
     >
+      {children || (
+        <>
+          <div className="position-nav">
+            <button className="btn" aria-label="Previous position" aria-disabled={index <= 0} onClick={() => select(index - 1)}>
+              ← Prev
+            </button>
+            <strong aria-live="polite">{retired ? 'Unranked' : `Position ${index + 1} of ${groups.length}`}</strong>
+            <NextButton
+              positionKey={group.key}
+              className={last ? 'btn' : 'btn primary'}
+              aria-label="Next position"
+              aria-disabled={last}
+              onClick={last ? undefined : () => select(index + 1)}
+            >
+              Next →
+            </NextButton>
+          </div>
+          {quiz ? (
+            <QuizTurn
+              key={group.key + '/' + attempt}
+              fen={result.position.fen}
+              color={color}
+              prepared={prepared}
+              settings={settings}
+              loading={loading}
+              last={last}
+              onTyped={() => setTyped(true)}
+              entry={{ open: keyboardOpen, setOpen: setKeyboardOpen }}
+              onNext={() => select(index + 1)}
+              onRestart={!groups.length ? undefined : () => {
+                replay()
+                select(0)
+              }}
+            />
+          ) : <AnalysisTurn
+            key={[group.key, detail?.sourceId ?? detail?.number, detail && ply, practicing, attempt].join('/')}
+            loading={loading}
+            prepared={prepared}
+            previous={moves[ply - 1]}
+            color={color}
+            settings={settings}
+            practicing={practicing}
+            onNext={() => {
+              // Inspecting a particular game pins it until the player navigates.
+              if (!detail) select(index + 1)
+            }}
+          >
+            {({ board, fen, path, feedback, busy, done, continuation, play }) => continuation ? (
+              <Continuation
+                start={continuation}
+                moveNo={played.moveNo}
+                color={color}
+                settings={settings}
+                practicing={practicing}
+                engineSlot={engineSlot}
+                slot={detailsBeside && slot}
+                toolbar={toolbar}
+                keyboard={typed}
+                entry={entry}
+                feedback={feedback}
+                onReplay={replay}
+                onPractice={onPractice}
+              />
+            ) : (
+              <>
+                <div className="position-diagram" onPointerDownCapture={sound} onKeyDownCapture={sound}>
+                  <EvalFrame area={practicing ? 'drill' : 'analysis'} fen={fen} orientation={color}>
+                    <div
+                      role="group"
+                      className="analysis-board"
+                      aria-label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(result)}`}
+                    >
+                      {board}
+                      {!practicing && !busy && arrowsVisible && (
+                        <svg className="analysis-arrows" viewBox="0 0 800 800" aria-hidden="true">
+                          {[...arrows.values()].map((a) => <Arrow key={a.key} a={a} orientation={color} />)}
+                        </svg>
+                      )}
+                    </div>
+                  </EvalFrame>
+                  {practicing ? <EvalLine area="drill" fen={fen} /> : <ReviewEngine fen={fen} slot={engineSlot} />}
+                  {practicing && path}
+                </div>
+                <section className="card study-panel departure-info">
+                  {detailsBeside && slot}
+                  <div className="position-tools">
+                    {toolbar}
+                    {!practicing && !busy && (
+                      <button className="link arrow-switch" aria-pressed={arrowsVisible}
+                        onClick={() => setArrowsVisible(!arrowsVisible)}>
+                        <span aria-hidden="true">↗</span> Arrows
+                      </button>
+                    )}
+                  </div>
+                  <div className="analysis-feedback" aria-live="polite">{feedback}</div>
+                  {done ? (
+                    <>
+                      <p className="muted">End of saved line.</p>
+                      <button className="btn" onClick={replay}>Play again</button>
+                    </>
+                  ) : (
+                    <MoveEntry
+                      entry={entry}
+                      fen={result.position.fen}
+                      busy={busy}
+                      onPlay={(move) => {
+                        sound()
+                        setTyped(true)
+                        play(move)
+                      }}
+                    />
+                  )}
+                  {!practicing && (
+                    <>
+                      {score || (!retired && (
+                        <>
+                          <p className="muted">{positionLabel(result)}{visits && ' · ' + dates(visits)}</p>
+                          <div className="departure-moves">
+                            <span>{visits ? 'Off prep' : 'You played'}</span>
+                            {group.moves.map(({ san, count }) => (
+                              <strong key={san}>{moveText({ ...played, san })} <span className="muted">×{count}</span></strong>
+                            ))}
+                          </div>
+                        </>
+                      ))}
+                      <div className="departure-moves prepared">
+                        <span>Prepared</span>
+                        {prepared.map((move) => (
+                          <button key={move.id} className="link" onClick={() => onView(move)}>
+                            {moveText({ ...played, san: move.san })} →
+                          </button>
+                        ))}
+                      </div>
+                      <button className="btn practice-position" onClick={onPractice}>Practice this position</button>
+                    </>
+                  )}
+                </section>
+              </>
+            )}
+          </AnalysisTurn>}
+        </>
+      )}
+      {notices && <div className="board-notices">{notices}</div>}
+
       {!quiz && <section className="card position-ranking">
+        {!detailsBeside && slot}
         <div className="game-summary">
-          <h2>Your departures</h2>
+          <h2>Deviations</h2>
           {loading ? <span className="live-label small">In progress</span> : partial
             ? <span className="partial-label small" title={partial}>Partial</span>
             : <span className="muted small">{visits ? 'Most departures first' : 'Most games first'}</span>}
@@ -210,135 +384,6 @@ export function DepartureBoard({
           {encounterLimit ? `Departures in up to ${plural(encounterLimit, 'encounter')} per position.` : 'First departures from your prep.'}
         </p>
       </section>}
-
-      {children || (
-        <>
-          <div className="position-nav">
-            <button className="btn" aria-label="Previous position" aria-disabled={index <= 0} onClick={() => select(index - 1)}>
-              ← Prev
-            </button>
-            <strong aria-live="polite">{retired ? 'Unranked' : `Position ${index + 1} of ${groups.length}`}</strong>
-            <NextButton
-              positionKey={group.key}
-              className={last ? 'btn' : 'btn primary'}
-              aria-label="Next position"
-              aria-disabled={last}
-              onClick={last ? undefined : () => select(index + 1)}
-            >
-              Next →
-            </NextButton>
-          </div>
-          {quiz ? (
-            <QuizTurn
-              key={group.key + '/' + attempt}
-              fen={result.position.fen}
-              color={color}
-              prepared={prepared}
-              settings={settings}
-              loading={loading}
-              last={last}
-              onTyped={() => setTyped(true)}
-              onNext={() => select(index + 1)}
-              onRestart={!groups.length ? undefined : () => {
-                replay()
-                select(0)
-              }}
-            />
-          ) : <AnalysisTurn
-            key={[group.key, detail?.sourceId ?? detail?.number, detail && ply, practicing, attempt].join('/')}
-            loading={loading}
-            prepared={prepared}
-            previous={moves[ply - 1]}
-            color={color}
-            settings={settings}
-            practicing={practicing}
-            onNext={() => {
-              // Inspecting a particular game pins it until the player navigates.
-              if (!detail) select(index + 1)
-            }}
-          >
-            {({ board, path, feedback, busy, done, continuation, play }) => continuation ? (
-              <Continuation
-                start={continuation}
-                moveNo={played.moveNo}
-                color={color}
-                settings={settings}
-                practicing={practicing}
-                toolbar={toolbar}
-                keyboard={typed}
-                feedback={feedback}
-                onReplay={replay}
-                onPractice={onPractice}
-              />
-            ) : (
-              <>
-                <div className="position-diagram" onPointerDownCapture={sound} onKeyDownCapture={sound}>
-                  <div
-                    role="group"
-                    className="analysis-board"
-                    aria-label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(result)}`}
-                  >
-                    {board}
-                    {!practicing && !busy && (
-                      <svg className="analysis-arrows" viewBox="0 0 800 800" aria-hidden="true">
-                        {[...arrows.values()].map((a) => <Arrow key={a.key} a={a} orientation={color} />)}
-                      </svg>
-                    )}
-                  </div>
-                  {practicing && path}
-                </div>
-                <section className="card study-panel departure-info">
-                  {toolbar}
-                  <div className="analysis-feedback" aria-live="polite">{feedback}</div>
-                  {done ? (
-                    <>
-                      <p className="muted">End of saved line.</p>
-                      <button className="btn" onClick={replay}>Play again</button>
-                    </>
-                  ) : (
-                    <MoveEntry
-                      fen={result.position.fen}
-                      busy={busy}
-                      onPlay={(move) => {
-                        sound()
-                        setTyped(true)
-                        play(move)
-                      }}
-                    />
-                  )}
-                  {!busy && prepared.some((m) => m.pos.moves.some((reply) => reply.enabled && reply.from)) && (
-                    <span className="small muted">Play a move to see the next lines.</span>
-                  )}
-                  {!practicing && (
-                    <>
-                      {score || (!retired && (
-                        <>
-                          <p className="muted">{positionLabel(result)}{visits && ' · ' + dates(visits)}</p>
-                          <div className="departure-moves">
-                            <span>{visits ? 'Off prep' : 'You played'}</span>
-                            {group.moves.map(({ san, count }) => (
-                              <strong key={san}>{moveText({ ...played, san })} <span className="muted">×{count}</span></strong>
-                            ))}
-                          </div>
-                        </>
-                      ))}
-                      <div className="departure-moves prepared">
-                        <span>Prepared</span>
-                        {prepared.map((move) => (
-                          <button key={move.id} className="link" onClick={() => onView(move)}>
-                            {moveText({ ...played, san: move.san })} →
-                          </button>
-                        ))}
-                      </div>
-                      <button className="btn" onClick={onPractice}>Practice this position</button>
-                    </>
-                  )}
-                </section>
-              </>
-            )}
-          </AnalysisTurn>}
-        </>
-      )}
     </section>
   )
 }

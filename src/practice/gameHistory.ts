@@ -1,5 +1,5 @@
 import type { Color } from '../pgn/types'
-import type { KV } from '../storage/kv'
+import { ConflictError, StaleDataError, type KV } from '../storage/kv'
 import { isSavedLine, type SavedLine } from './gameCheck'
 import { validateQuery, type GameQuery, type RecordData, type RequestRange } from './gameSources'
 
@@ -19,12 +19,30 @@ export interface Coverage {
   pending: string[]
 }
 
+// An account scan that saved its valid games without finishing cleanly. It is
+// never a completeness checkpoint and is never written together with one.
+export interface PartialScan {
+  version: 1
+  /** When the scan that last wrote this save started. */
+  checkedAt: number
+  /** Returned records that were not saved, by reason. */
+  skipped: Record<string, number>
+  /** Saved games the provider no longer returned. They are kept. */
+  omitted: number
+  /** Chess.com months whose complete archive was saved after the month had
+   * closed. Only these may be reused; anything else is fetched again. */
+  months: string[]
+  /** Why the last scan stopped early, or empty. */
+  stopped: string
+}
+
 export interface HistoryInfo {
   query: GameQuery
   savedAt: number
   count: number
   limited: boolean
   coverage?: Coverage
+  partial?: PartialScan
 }
 
 export type HistoryGame = RecordData & { line?: SavedLine }
@@ -63,6 +81,36 @@ export async function historyInfo(kv: KV, key: string, color: Color, recent: boo
   return info
 }
 
+/** The index entry of a saved game list: its games entry without the games. Both are always
+ * written together, so this identifies the version of the list that was read. */
+export function infoOf(data: HistoryData): HistoryInfo {
+  const { games: _, ...info } = data
+  return info
+}
+
+/** The index entry as stored (unchecked), to save later only over the same version. */
+export async function readIndex(kv: KV, key: string): Promise<unknown> {
+  try {
+    return await kv.get<unknown>(key)
+  } catch {
+    throw new Error(unreadable)
+  }
+}
+
+/** Another tab restored a backup or deleted all data, so this tab can't save any more (a
+ * `StaleDataError`). Saved games may be gone, so nothing is "unchanged"; the page's reload
+ * banner says which of the two happened. */
+export const replacedElsewhere = 'OpenMoves data was replaced or deleted in another tab.'
+
+/** Another tab saved or removed these games after this one read them. Nothing was saved. */
+export class SavedGamesChangedError extends Error {
+  constructor(message = 'Saved games changed in another tab while these loaded. Nothing was saved here. Update again to include both.') {
+    super(message)
+    this.name = 'SavedGamesChangedError'
+  }
+}
+
+/** Removing is meant for every version of the list, including one another tab saved since. */
 export function removeHistory(kv: KV, key: string) {
   return kv.put({ [key]: undefined, [key + '/games']: undefined })
 }
@@ -120,14 +168,22 @@ export class HistoryWriter {
     if (this.warning) this.games = []
   }
 
-  async save(kv: KV, query: GameQuery, color: Color, recent: boolean, limited: boolean) {
+  /** With `base`, the index entry read before loading (see `infoOf`): saves only while it is
+   * still stored, so that games saved or removed by another tab meanwhile stay as they are. */
+  async save(kv: KV, query: GameQuery, color: Color, recent: boolean, limited: boolean, base?: { value: unknown }) {
     if (this.warning) return { cacheWarning: this.warning }
     const key = historyKey(query, color, recent)
     const info: HistoryInfo = { query, count: this.games.length, savedAt: Date.now(), limited }
     try {
-      await kv.put(historyEntries(key, info, this.games))
+      await kv.put(historyEntries(key, info, this.games), base && { match: { [key]: base.value } })
       return { savedAt: info.savedAt }
-    } catch {
+    } catch (error) {
+      if (error instanceof ConflictError) {
+        return { cacheWarning: 'Saved games changed in another tab while these loaded. These results weren’t saved. Update games to save them.' }
+      }
+      if (error instanceof StaleDataError) {
+        return { cacheWarning: replacedElsewhere + ' These results weren’t saved. Reload this page to continue.' }
+      }
       return { cacheWarning: 'Couldn’t save these games. Check available browser storage. Earlier saves are unchanged.' }
     }
   }

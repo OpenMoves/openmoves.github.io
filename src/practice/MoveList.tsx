@@ -93,7 +93,7 @@ export function MoveList({ deck, progress, rep, onStudy, onStart }: Props) {
                     <button
                       className="ll-item"
                       onClick={() => onStart({ mode: 'target', items: [item], startOverride: start })}
-                      title={`Practice move ${i + 1}`}
+                      title={`Study move ${i + 1}`}
                     >
                       <span className={`ll-dot ${s}`} aria-hidden="true" />
                       <span className="ll-no muted">{i + 1}</span>

@@ -212,14 +212,25 @@ it.each([lichess, chesscom])('protects existing $provider cache on cancellation,
   expect(await readAccount(kv, account)).toEqual(prior)
 })
 
-it('does not publish an incomplete first checkpoint, including mixed users and malformed games', async () => {
+it('saves an incomplete first load without a checkpoint, including mixed users and malformed games', async () => {
   const kv = memoryKV(true)
   fetcher.mockResolvedValueOnce(exportGames(old, game(2, feb, 'Qz9'), game(3, mar, 'e4', 'Finch', 'Pat')))
-  expect(await sync(kv)).toMatchObject({ games: [{ id: '1' }], savedAt: 0, partial: expect.stringMatching(/2 invalid/) })
-  expect(await readAccount(kv, lichess)).toBeNull()
+  const first = await sync(kv)
+  expect(first).toMatchObject({ games: [{ id: '2', error: 'Invalid game or moves' }, { id: '1', error: '' }] })
+  expect(first.savedAt).toBeGreaterThan(0)
+  expect(first.partial).toBe('Partial history. Lichess returned 1 invalid game record (1 not played by this account). ' +
+    'Valid games are saved. Update to retry. Skipped 1 game with unreadable moves.')
+  expect(await readAccount(kv, lichess)).toEqual(first)
   fetcher.mockResolvedValueOnce(exportGames(latest))
-  await sync(kv)
+  const short = await sync(kv)
   expect(urls()[1].searchParams.has('since')).toBe(false)
+  expect(short.games.map((g) => g.id)).toEqual(['3', '2', '1'])
+  expect(short.partial).toMatch(/^Partial history\. Lichess omitted 2 saved games\./)
+  fetcher.mockResolvedValueOnce(exportGames(latest, game(2, feb, 'Qz9'), old))
+  const done = await sync(kv)
+  expect(urls()[2].searchParams.has('since')).toBe(false)
+  expect(done).toMatchObject({ partial: 'Skipped 1 game with unreadable moves.' })
+  expect(await readAccount(kv, lichess)).toEqual(done)
 })
 
 it('saves a complete export with an isolated bad PGN, remembers the warning, and excludes that game', async () => {
@@ -293,16 +304,22 @@ it('repairs a capped full Lichess key without trusting the opposite side as its 
   expect(urls().at(-1)!.searchParams.has('color')).toBe(false)
 })
 
-it('backfills older games on both legacy sides even with equal timestamps, and rejects a short export', async () => {
+it('backfills older games on both legacy sides even with equal timestamps, and never completes from a short export', async () => {
   const kv = memoryKV(true)
   fetcher.mockResolvedValueOnce(exportGames(latest, newer))
   await sync(kv)
   for (const side of ['w', 'b'] as const) await changeSave(kv, lichess, side, (data) => { delete data.coverage })
   const partial = await readAccount(kv, lichess)
   expect(partial?.partial).toMatch(/incomplete/)
-  fetcher.mockResolvedValueOnce(exportGames(newer, old))
-  await expect(sync(kv)).rejects.toThrow(/omitted/)
+  fetcher.mockResolvedValueOnce(exportGames(newer))
+  await expect(sync(kv)).rejects.toThrow(/omitted 1 saved game/)
   expect(await readAccount(kv, lichess)).toEqual(partial)
+  // New games are kept with the omitted one, without a checkpoint.
+  fetcher.mockResolvedValueOnce(exportGames(newer, old))
+  const short = await sync(kv)
+  expect(short.games.map((g) => g.id)).toEqual(['3', '2', '1'])
+  expect(short.partial).toBe('Partial history. Lichess omitted 1 saved game. Valid games are saved. Update to retry.')
+  expect(await readAccount(kv, lichess)).toEqual(short)
   fetcher.mockResolvedValueOnce(exportGames(newer, old, latest))
   const result = await sync(kv)
   expect(result.games.map((g) => g.id)).toEqual(['3', '2', '1'])
@@ -384,15 +401,18 @@ it.each(['limited', 'legacy'])('repairs a %s Chess.com cache including missing m
   })
   const previous = await readAccount(kv, chesscom)
   expect(previous?.partial).toMatch(/incomplete/)
+  // A short month is kept and retried. Only the complete new month is trusted.
   archives({ '2024/01': [extra], '2024/02': [newer], '2024/03': [latest] })
-  await expect(sync(kv, chesscom)).rejects.toThrow(/omitted/)
-  expect(await readAccount(kv, chesscom)).toEqual(previous)
+  const short = await sync(kv, chesscom)
+  expect(short.games).toHaveLength(4)
+  expect(short.partial).toMatch(/^Partial history\. Chess\.com omitted 1 saved game\./)
+  expect(await readAccount(kv, chesscom)).toEqual(short)
   fetcher.mockClear()
   archives({ '2024/01': [old, extra, extra], '2024/02': [newer], '2024/03': [latest] })
   const updated = await sync(kv, chesscom)
   expect(updated.partial).toBe('')
   expect(updated.games).toHaveLength(4)
-  expect(urls().map((u) => u.href.slice(api.length))).toEqual(['archives', '2024/03', '2024/02', '2024/01'])
+  expect(urls().map((u) => u.href.slice(api.length))).toEqual(['archives', '2024/03', '2024/01'])
   fetcher.mockClear()
   await sync(kv, chesscom)
   expect(urls().map((u) => u.href.slice(api.length))).toEqual(['archives', '2024/03'])
@@ -492,4 +512,123 @@ it.each([lichess, chesscom])('delivers fresh games once during an update for $pr
   expect(fresh).toEqual([mar, feb])
   expect(result.games.map(g => g.time)).toEqual([mar, feb, jan])
   expect(await readAccount(kv, account)).toEqual(result)
+})
+
+it('separates eligible games, nonstandard games, proven zero turns and unreadable Lichess data', async () => {
+  const kv = memoryKV(true)
+  const records = [
+    game(1, jan, 'e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O').li,
+    { ...game(2, feb, '').li, turns: 0 },
+    { ...game(3, feb, 'Qz9').li, variant: 'atomic' },
+    { ...game(4, mar).li, moves: undefined },
+    game(5, mar, 'e4 e5 Qz9').li,
+    game(6, mar, 'e4 e4').li,
+    game(7, mar, '').li,
+    { ...game(8, mar, '').li, status: 'aborted' },
+  ]
+  fetcher.mockResolvedValueOnce(new Response(records.map(r => JSON.stringify(r)).join('\n')))
+  const result = await sync(kv)
+  expect(result.partial).toMatch(/Skipped 4 games with unreadable moves/)
+  expect(result.games).toHaveLength(7)
+  expect(result.games.find(g => g.id === '1')?.line?.moves.at(-1)).toBe('e1g1O-O')
+  expect(result.games.find(g => g.id === '2')?.error).toBe('No moves played')
+  expect(result.games.find(g => g.id === '3')?.error).toBe('Non-standard games')
+  expect(result.games.filter(g => g.error).every(g => !g.line)).toBe(true)
+  expect(await readAccount(kv, lichess)).toEqual(result)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it('checks only older damaged IDs on explicit Lichess updates and keeps unresolved ones flagged', async () => {
+  const kv = memoryKV(true)
+  const unreadable = game(12345678, jan, 'e4 e5 Qz9')
+  fetcher.mockResolvedValueOnce(exportGames(unreadable, latest))
+  const first = await sync(kv)
+  expect(await readAccount(kv, lichess)).toEqual(first)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  fetcher.mockResolvedValueOnce(exportGames(latest)).mockResolvedValueOnce(exportGames())
+  expect((await sync(kv)).partial).toMatch(/Skipped 1 game/)
+  expect(urls()[2].pathname).toBe('/api/games/export/_ids')
+  expect(fetcher.mock.calls[2][1].body).toBe('12345678')
+  fetcher.mockResolvedValueOnce(exportGames(latest)).mockResolvedValueOnce(exportGames(game(12345678, jan)))
+  const fixed = await sync(kv)
+  expect(fixed.partial).toBe('')
+  expect(fixed.games).toHaveLength(2)
+  expect(fixed.games.every(g => !!g.line)).toBe(true)
+  fetcher.mockResolvedValueOnce(exportGames(latest))
+  await sync(kv)
+  expect(fetcher).toHaveBeenCalledTimes(6)
+})
+
+it('keeps the previous cache when rechecking a damaged game fails', async () => {
+  const kv = memoryKV(true)
+  fetcher.mockResolvedValueOnce(exportGames(game(12345678, jan, 'Qz9'), latest))
+  const first = await sync(kv)
+  fetcher.mockResolvedValueOnce(exportGames(latest)).mockResolvedValueOnce(new Response('', { status: 429 }))
+  await expect(sync(kv)).rejects.toThrow(/rate limit/)
+  expect(await readAccount(kv, lichess)).toEqual(first)
+})
+
+it('revisits an older unreadable Chess.com month but reuses healthy closed archives', async () => {
+  const kv = memoryKV(true)
+  archives({ '2024/01': [game(1, jan, 'e4 Qz9')], '2024/02': [newer], '2024/03': [latest] })
+  expect((await sync(kv, chesscom)).partial).toMatch(/Skipped 1/)
+  fetcher.mockClear()
+  archives({ '2024/01': [old], '2024/02': [newer], '2024/03': [latest] })
+  const result = await sync(kv, chesscom)
+  expect(result.partial).toBe('')
+  expect(result.games).toHaveLength(3)
+  expect(urls().map(u => u.href)).toEqual([api + 'archives', api + '2024/03', api + '2024/01'])
+  expect(await readAccount(kv, chesscom)).toEqual(result)
+})
+
+it.each([lichess, chesscom])('uses a matching valid duplicate without counting an unreadable copy twice on $provider', async account => {
+  const kv = memoryKV(true)
+  const broken = game(1, jan, 'd4 Qz9')
+  const send = (rows: Sample[]) => {
+    if (account.provider === 'lichess') fetcher.mockResolvedValueOnce(exportGames(...rows))
+    else archives({ '2024/01': rows.slice().reverse() })
+  }
+  send([broken, old])
+  const saved = await sync(kv, account)
+  expect(saved.partial).toBe('')
+  expect(saved.games).toHaveLength(1)
+  expect(saved.games[0].line?.moves).toEqual(['e2e4e4', 'e7e5e5'])
+  send([broken, old])
+  expect((await sync(kv, account)).games).toEqual(saved.games)
+  send([old, broken])
+  const prior = await sync(kv, account)
+  expect(prior.games).toEqual(saved.games)
+  send([old, game(1, jan, 'e4', 'Robin', 'Other')])
+  await expect(sync(kv, account)).rejects.toThrow(/unchanged/)
+  expect(await readAccount(kv, account)).toEqual(prior)
+})
+
+// Reconciled with partial-history persistence: a first load saves its usable
+// games as a partial history, never with a completeness checkpoint.
+it('keeps five broken archive rows separate from usable games and never checkpoints their partial save', async () => {
+  const kv = memoryKV(true)
+  const stored = () => kv.get<{ coverage?: unknown; partial?: unknown }>(historyKey({ ...chesscom, from: '', to: '' }, 'w', true))
+  const wrongNames = game(10, jan, '[White "Other"]\n1.e4')
+  const badFields = [game(11, jan, 'd4', 'Other', 'Finch'), game(12, 0), game(13, jan)]
+  badFields[2].cc.url = ''
+  const rows = [old, wrongNames, ...badFields, game(14, jan, 'e4 Qz9'), game(7, jan)]
+  archives({ '2024/01': rows })
+  const partial = await sync(kv, chesscom)
+  expect(partial.savedAt).toBeGreaterThan(0)
+  expect(partial.partial).toBe('Partial history. Chess.com returned 4 invalid game records (2 without a valid game ID or date, ' +
+    '1 not played by this account, 1 with conflicting player names). Valid games are saved. Update to retry. ' +
+    'Skipped 1 game with unreadable moves.')
+  // Only the usable games and the unreadable diagnostic, never the four broken rows.
+  expect(partial.games.map(g => g.id.split('/').pop()).sort()).toEqual(['1', '14', '7'])
+  expect(partial.games.find(g => g.id.endsWith('/14'))?.error).toBe('Invalid game or moves')
+  expect((await stored())?.coverage).toBeUndefined()
+  expect(await readAccount(kv, chesscom)).toEqual(partial)
+  archives({ '2024/01': [old, game(14, jan), game(7, jan)] })
+  const good = await sync(kv, chesscom)
+  expect(good.partial).toBe('')
+  expect((await stored())?.partial).toBeUndefined()
+  archives({ '2024/01': rows })
+  await expect(sync(kv, chesscom)).rejects.toThrow('Chess.com returned 5 invalid game records (2 without a valid game ID or date, ' +
+    '1 not played by this account, 1 with conflicting player names, 1 with unreadable moves). Saved games are unchanged.')
+  expect(await readAccount(kv, chesscom)).toEqual(good)
 })

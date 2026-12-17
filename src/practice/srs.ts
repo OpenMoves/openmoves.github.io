@@ -81,6 +81,45 @@ export function answer(
   }
 }
 
+/**
+ * One answer given in a tab, kept until it is saved. Saving applies it to the progress stored
+ * at that moment, which may include answers saved by another tab since this one read it.
+ */
+export interface Answer {
+  card: string
+  outcome: Outcome
+  /** When it was given (ms since 1970). */
+  at: number
+  confusedWith?: string
+  reviewPace?: ScheduleSettings['reviewPace']
+}
+
+/**
+ * Applies answers given in one tab, oldest first, to the progress stored now. Answers given
+ * at or before `resetAt` were cleared by a reset in another tab and are dropped. When another
+ * tab answered a move later than an answer given here, its schedule stays and this answer is
+ * only counted: every answer counts, and the latest one decides when the move comes back.
+ */
+export function applyAnswers(
+  stored: Progress,
+  answers: readonly Answer[],
+  resetAt = 0,
+): { progress: Progress; dropped: number } {
+  const progress = { ...stored }
+  let dropped = 0
+  for (const a of answers) {
+    if (a.at <= resetAt) {
+      dropped++
+      continue
+    }
+    const card = progress[a.card]
+    progress[a.card] = card && card.last > a.at
+      ? { ...card, right: card.right + (a.outcome === 'right' ? 1 : 0), wrong: card.wrong + (a.outcome === 'wrong' ? 1 : 0) }
+      : answer(card, a.outcome, a.at, a.confusedWith, { reviewPace: a.reviewPace })
+  }
+  return { progress, dropped }
+}
+
 export type MoveStatus = 'new' | 'due' | 'learned'
 
 export function moveStatus(card: MoveCard | undefined, now: number): MoveStatus {

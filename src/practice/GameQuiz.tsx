@@ -4,8 +4,9 @@ import { TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
 import { uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
+import { EvalFrame, EvalLine } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
-import { MoveEntry } from './Continuation'
+import { MoveEntry, type KeyboardEntry } from './Continuation'
 import { playMove, unlockAudio } from './sound'
 import { useAutoAdvance } from './useAutoAdvance'
 import './gameQuiz.css'
@@ -48,11 +49,13 @@ interface Props {
   onNext(): void
   onRestart?: () => void
   onTyped(): void
+  /** Typing moves, once a keyboard player opens it. It stays open for the next position. */
+  entry?: KeyboardEntry
 }
 
 // Only the position and legal repertoire replies enter a question. No game
 // score, comments, trainer hints or scheduling callbacks are mounted here.
-export function QuizTurn({ fen, color, prepared, settings, loading, last, onNext, onRestart, onTyped }: Props) {
+export function QuizTurn({ fen, color, prepared, settings, loading, last, onNext, onRestart, onTyped, entry }: Props) {
   const [answer, setAnswer] = useState<{ move: Move; correct: boolean } | null>(null)
   const [typing, setTyping] = useState(false)
   useAutoAdvance(answer?.correct && !last ? 3000 : null, onNext)
@@ -67,22 +70,26 @@ export function QuizTurn({ fen, color, prepared, settings, loading, last, onNext
     }
   }
 
+  const shown = answer?.move.after ?? fen
   return (
     <>
       <div className="position-diagram">
-        <div className="analysis-board" role="group" aria-label={sideName(color) + ' to move'}>
-          <TrainingBoard
-            color={color}
-            fen={answer?.move.after ?? fen}
-            enabled={!answer}
-            last={answer?.move}
-            mark={answer ? { sq: answer.move.to, tone: answer.correct ? 'right' : 'wrong' } : undefined}
-            coordinates={settings.coordinates}
-            showLegalMoves={settings.showLegalMoves}
-            highlightLastMove={settings.highlightLastMove}
-            onPlay={play}
-          />
-        </div>
+        <EvalFrame area="drill" fen={shown} orientation={color}>
+          <div className="analysis-board" role="group" aria-label={sideName(color) + ' to move'}>
+            <TrainingBoard
+              color={color}
+              fen={shown}
+              enabled={!answer}
+              last={answer?.move}
+              mark={answer ? { sq: answer.move.to, tone: answer.correct ? 'right' : 'wrong' } : undefined}
+              coordinates={settings.coordinates}
+              showLegalMoves={settings.showLegalMoves}
+              highlightLastMove={settings.highlightLastMove}
+              onPlay={play}
+            />
+          </div>
+        </EvalFrame>
+        <EvalLine area="drill" fen={shown} />
       </div>
       <section className="card study-panel departure-info">
         <div className="game-summary">
@@ -110,6 +117,8 @@ export function QuizTurn({ fen, color, prepared, settings, loading, last, onNext
             fen={fen}
             busy={false}
             autoFocus={typing}
+            entry={entry}
+            reveal
             onPlay={(move) => {
               onTyped()
               setTyping(true)

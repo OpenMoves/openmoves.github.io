@@ -162,7 +162,7 @@ export function TrainingBoard({
   }
 
   return (
-    <div ref={boardFocus} tabIndex={-1} className="training-board" data-coordinates={coordinates} role="group" aria-label="Practice board">
+    <div ref={boardFocus} tabIndex={-1} className="training-board" data-coordinates={coordinates} role="group" aria-label="Chess board">
       <style>{pieceStyles}</style>
       <div ref={el} className="cg-wrap" />
       {promotions && (

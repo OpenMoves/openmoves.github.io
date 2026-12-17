@@ -137,7 +137,7 @@ function entryProblem(key: string, value: unknown, scope: CheckedBackup['scope']
   const slot = parseSlotKey(key)
   if (slot) {
     if (validPart(slot.part, value)) return null
-    const tool = slot.tool === 'practice' ? 'Practice' : 'Reduce'
+    const tool = slot.tool === 'practice' ? 'Study' : 'Reduce'
     return `${tool} ${slot.slot.color === 'w' ? 'White' : 'Black'}: damaged ${PART_NAMES[slot.part]}`
   }
   if (key === PRACTICE_DEFAULTS_KEY) return validPart('settings', value) ? null : 'Damaged settings for new repertoires'
@@ -208,7 +208,7 @@ export function describeBackup(b: Backup): string[] {
         const meta = value as { fileName?: string } | undefined
         if (meta?.fileName)
           out.push(
-            `${tool === 'reduce' ? 'Reduce' : 'Practice'}, ${color === 'w' ? 'White' : 'Black'}: ${meta.fileName}`,
+            `${tool === 'reduce' ? 'Reduce' : 'Study'}, ${color === 'w' ? 'White' : 'Black'}: ${meta.fileName}`,
           )
       }
     }

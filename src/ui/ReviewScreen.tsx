@@ -21,15 +21,15 @@ import {
   type RNode,
   type SideFilter,
 } from '../repertoire'
-import { saveReduceState, store, type ReduceState } from '../storage/slots'
+import { RepertoireChangedError, saveReduceState, store, type ReduceState } from '../storage/slots'
 import { Board, type BoardArrow } from './Board'
+import { EvalFrame, EvalLine } from './Evaluation'
 import { BranchPanel } from './BranchPanel'
-import { Footer } from './Chrome'
-import { ask } from './dialogs'
+import { AppHeader, Footer } from './Chrome'
+import { ask, confirm } from './dialogs'
 import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
 import { moveText, repertoireName, sideName } from './format'
-import { Logo } from './Logo'
 import { NextButton } from './NextButton'
 import { Outline } from './Outline'
 import { Warnings } from './Warnings'
@@ -94,7 +94,13 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const [saving, setSaving] = useState(false)
   const [originalOff] = useState(() => doc.practiceHash === undefined ? null : new Set(rep.nodes.filter((n) => !n.enabled)))
   const [autosave, setAutosave] = useState(true)
+  /** Another tab replaced or removed this file. Saving here can't succeed. */
+  const [conflict, setConflict] = useState('')
   const undoStack = useRef<UndoEntry[]>([])
+  // The review as this page last read or saved it. An autosave changes only the switches
+  // and reviewed positions edited here since then, so edits saved by another tab stay.
+  const [opened] = useState(() => reductionState(doc, initial))
+  const reviewBase = useRef(opened)
 
   // Switches are changed in place; `version` invalidates everything derived from them.
   const branches = useMemo(() => visibleBranches(rep, filter, color, order), [rep, filter, color, order, version])
@@ -104,7 +110,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const practiceIssue = !stats.moves
     ? undoStack.current.length
       ? 'No moves kept. Use Undo or switch a move back on.'
-      : 'No moves kept. Switch a move back on to practice.'
+      : 'No moves kept. Switch a move back on to study.'
     : !hasPracticeMove(rep, color)
       ? `No playable moves for ${sideName(color)} in these lines.`
       : null
@@ -144,14 +150,45 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   // Autosave the review after every change (the file itself was saved when it was added).
   // A change not written yet is written when the page is hidden or left.
   const pending = useRef<ReduceState | null>(null)
+  const saved = useRef<Promise<unknown>>(Promise.resolve())
+
+  /** Shows what another tab saved, keeping every edit made here after `sent`. */
+  function adopt(sent: ReduceState, stored: ReduceState) {
+    const sentOff = new Set(sent.disabled)
+    const storedOff = new Set(stored.disabled)
+    let changed = false
+    for (const id of new Set([...sent.disabled, ...stored.disabled])) {
+      const node = rep.nodes[id]
+      if (!node || sentOff.has(id) === storedOff.has(id)) continue
+      node.enabled = !storedOff.has(id)
+      changed = true
+    }
+    if (changed) markChanged(rep)
+    const sentSeen = new Set(sent.reviewed)
+    const storedSeen = new Set(stored.reviewed)
+    for (const id of new Set([...sent.reviewed, ...stored.reviewed])) {
+      const position = rep.positions[id]
+      if (!position || sentSeen.has(id) === storedSeen.has(id)) continue
+      position.reviewed = storedSeen.has(id)
+      changed = true
+    }
+    if (changed) bump()
+  }
+
   const flush = useEffectEvent(() => {
     const s = pending.current
     if (!s) return
     pending.current = null
-    saveReduceState(store(), doc.slot, s).then(
-      () => setAutosave(true),
-      () => setAutosave(false),
-    )
+    // One save at a time, each merged against what the previous one stored.
+    saved.current = saved.current.then(async () => {
+      const result = await saveReduceState(store(), doc.slot, s, reviewBase.current)
+      reviewBase.current = result.state
+      if (result.merged) adopt(s, result.state)
+      setAutosave(true)
+    }).catch((error: unknown) => {
+      setAutosave(false)
+      if (error instanceof RepertoireChangedError) setConflict(error.message)
+    })
   })
   useEffect(() => {
     // Practice edits take effect only with a successful, explicit save. A draft
@@ -180,7 +217,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       await commitReduction(doc, state, text, undefined, mode)
     } catch (e) {
       void ask({
-        title: 'Couldn’t save to Practice',
+        title: 'Couldn’t save to Study',
         body: <p>{(e as Error).message}</p>,
         choices: [{ id: 'ok', label: 'OK', kind: 'primary' }],
       })
@@ -354,70 +391,94 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const hasDisabled = rep.nodes.some((n) => !n.enabled)
   const unsaved = originalOff && rep.nodes.some((n) => originalOff.has(n) === n.enabled)
 
+  // Edits to a Study copy apply only when added, and a failed autosave keeps edits only on
+  // this page. Either way, ask before leaving. Other edits are saved as the page closes.
+  const keep = unsaved || !autosave
+  async function leaving() {
+    return !keep || await confirm({
+      title: unsaved ? 'Leave without adding your changes?' : 'Leave without saving?',
+      body: unsaved ? 'Changes to this Study copy apply only when you choose Add to my repertoire.'
+        : (conflict || 'Couldn’t save your edits.') + ' Download the PGN first to keep them.',
+      ok: 'Leave',
+      danger: true,
+    })
+  }
+  function follow(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (!keep || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    const href = event.currentTarget.href
+    void leaving().then((ok) => ok && location.assign(href))
+  }
+
   return (
     <div className="review" inert={saving} aria-busy={saving}>
-      <header className="topbar">
-        <button className="brand small" onClick={onBack} title={originalOff ? 'Back to Practice without applying changes' : 'Back to your repertoires'}>
-          <Logo size={24} />
-          <span>OpenMoves</span>
-        </button>
-        <span className="file-chip" title={doc.fileName}>
-          {repertoireName(doc.fileName)}
-        </span>
-        <span className="side-chip" title={`Board viewed from ${sideName(color)}’s side`}>
-          <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
-            <use href={`#op-${color}k`} />
-          </svg>
-          {sideName(color)}
-        </span>
-        <div className="stats" aria-label="Lines and moves kept">
-          {unsaved && <span role="status">Unsaved changes</span>}
-          <Stat now={stats.lines} was={rep.original.lines} label="lines" />
-          <Stat now={stats.moves} was={rep.original.moves} label="moves" />
-          {rep.games.length > 1 && <Stat now={keptChapters} was={rep.games.length} label="chapters" />}
-        </div>
-        <div className="top-actions">
-          <button
-            className="btn ghost"
-            onClick={undo}
-            disabled={!undoStack.current.length}
-            title="Undo the last change (U or Ctrl/⌘+Z)"
-          >
-            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-              <path
-                d="M7.5 5 3.5 9l4 4M4 9h7.5a4.5 4.5 0 0 1 0 9H9"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-            Undo
-          </button>
-          <button className="btn" onClick={() => setDownloadOpen(true)}>
-            Download PGN
-          </button>
-          <button className="btn primary" disabled={!!practiceIssue || saving} onClick={() => practice()}>
-            {saving ? 'Saving…' : 'Add to my repertoire'}
-          </button>
-        </div>
-      </header>
-
+      <AppHeader page="reduce" onNavigate={follow} />
       <main className="review-main">
+        <aside className="reduce-side" aria-label="Repertoire">
+          {originalOff && (
+            <button className="link small" onClick={() => void leaving().then((ok) => ok && onBack())}>
+              ← Back to Study
+            </button>
+          )}
+          <h1 className="file-chip" title={doc.fileName}>
+            {repertoireName(doc.fileName)}
+          </h1>
+          <span className="side-chip" title={`Board viewed from ${sideName(color)}’s side`}>
+            <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
+              <use href={`#op-${color}k`} />
+            </svg>
+            {sideName(color)}
+          </span>
+          <div className="stats" aria-label="Lines and moves kept">
+            {unsaved && <span role="status">Unsaved changes</span>}
+            <Stat now={stats.lines} was={rep.original.lines} label="lines" />
+            <Stat now={stats.moves} was={rep.original.moves} label="moves" />
+            {rep.games.length > 1 && <Stat now={keptChapters} was={rep.games.length} label="chapters" />}
+          </div>
+          <div className="top-actions">
+            <button
+              className="btn ghost"
+              onClick={undo}
+              disabled={!undoStack.current.length}
+              title="Undo the last change (U or Ctrl/⌘+Z)"
+            >
+              <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                <path
+                  d="M7.5 5 3.5 9l4 4M4 9h7.5a4.5 4.5 0 0 1 0 9H9"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              Undo
+            </button>
+            <button className="btn" onClick={() => setDownloadOpen(true)}>
+              Download PGN
+            </button>
+            <button className="btn primary" disabled={!!practiceIssue || saving} onClick={() => practice()}>
+              {saving ? 'Saving…' : 'Add to my repertoire'}
+            </button>
+          </div>
+        </aside>
+
         <section className="board-col">
           <div className="board-wrap">
-            <Board
-              fen={preview ? preview.fen : here.fen}
-              orientation={color}
-              lastMove={shown?.from ? { from: shown.from, to: shown.to } : null}
-              arrows={arrows}
-              check={/[+#]$/.test(shown?.san ?? '')}
-              label={preview ? `Position after ${moveText(preview)}` : 'Current position'}
-            />
+            <EvalFrame area="reduce" fen={preview ? preview.fen : here.fen} orientation={color}>
+              <Board
+                fen={preview ? preview.fen : here.fen}
+                orientation={color}
+                lastMove={shown?.from ? { from: shown.from, to: shown.to } : null}
+                arrows={arrows}
+                check={/[+#]$/.test(shown?.san ?? '')}
+                label={preview ? `Position after ${moveText(preview)}` : 'Current position'}
+              />
+            </EvalFrame>
+            <EvalLine area="reduce" fen={preview ? preview.fen : here.fen} />
           </div>
           <PathBar rep={rep} route={route} preview={preview} onPreview={setPreview} onJump={go} />
-          {!autosave && <p className="warn">Couldn’t save your edits. Download the PGN before leaving.</p>}
+          {!autosave && <p className="warn">{conflict || 'Couldn’t save your edits.'} Download the PGN before leaving.</p>}
           <Warnings warnings={doc.warnings} />
         </section>
 

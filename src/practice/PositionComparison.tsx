@@ -1,6 +1,8 @@
 import { Chess, type Square } from 'chess.js'
 import type { Color } from '../pgn/types'
+import { useEvaluationSwitch } from '../engine/evaluation'
 import { Board } from '../ui/Board'
+import { EvalFrame, EvalReadout, EvalSwitch } from '../ui/Evaluation'
 import { NextButton } from '../ui/NextButton'
 import { lineText, moveText, sideName } from '../ui/format'
 import { changedSquares } from './confusion'
@@ -27,6 +29,7 @@ interface Props {
 
 /** Both diagrams show the decision, before the player moves a piece. */
 export function PositionComparison({ a, b, color, coordinates, onNext }: Props) {
+  const evaluation = useEvaluationSwitch('practice')
   const squares = changedSquares(a, b)
   const examples = [a, b].map((item) => ({
     item,
@@ -39,19 +42,29 @@ export function PositionComparison({ a, b, color, coordinates, onNext }: Props) 
       <section className="drill-board comparison-boards" aria-label="Positions before your moves">
         {examples.map(({ item, response, path, difference }) => (
           <figure key={item.key}>
-            <Board
-              fen={item.position.fen}
-              orientation={color}
-              coordinates={coordinates}
-              highlights={squares}
-              arrows={[{ key: 'answer', from: item.move.from, to: item.move.to, tone: 'keep', focus: true }]}
-              label={`${difference}. Play ${response}.`}
-            />
+            <EvalFrame area="practice" fen={item.position.fen} orientation={color}>
+              <Board
+                fen={item.position.fen}
+                orientation={color}
+                coordinates={coordinates}
+                highlights={squares}
+                arrows={[{ key: 'answer', from: item.move.from, to: item.move.to, tone: 'keep', focus: true }]}
+                label={`${difference}. Play ${response}.`}
+              />
+            </EvalFrame>
+            {evaluation && (
+              <div className="eval-line">
+                <EvalReadout fen={item.position.fen} />
+              </div>
+            )}
             <figcaption>
               <span>{path}</span> <strong>{response}</strong>
             </figcaption>
           </figure>
         ))}
+        <div className="eval-line">
+          <EvalSwitch area="practice" on={evaluation} />
+        </div>
       </section>
       <section className="card drill-task comparison-task" aria-live="polite">
         <h1>Compare positions</h1>

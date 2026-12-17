@@ -3,9 +3,15 @@
 // the tab started with. A practice session, Reduce review or game download left open in
 // another tab (or still running in this one) therefore can't bring the old data back.
 // Other tabs hear about the change and ask to be reloaded.
+//
+// Tabs of this version also write a revision after the generation ("<generation>.<revision>")
+// whenever they change saved data (repertoires, progress, defaults, saved games), and compare
+// only the generation part. Released versions compare the whole stored value: a tab of one of
+// them that is still open stops writing after such a change, and asks to be reloaded, instead
+// of saving over it data it read before. Tabs of this version guard their writes by content.
 
-import { StaleDataError, type KV } from './kv'
-import { GENERATION_KEY, isOwnedLocalKey } from './registry'
+import { expectedPart, StaleDataError, type KV } from './kv'
+import { GENERATION_KEY, isOwnedLocalKey, isStoredData } from './registry'
 
 export const CHANNEL = 'openmoves-data'
 
@@ -38,11 +44,16 @@ export function newGeneration(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
+/** Saved data, as opposed to preferences. Older versions must not write over a change to it. */
+export function revisesData(key: string): boolean {
+  return isStoredData(key)
+}
+
 /** Adopts the stored generation, or starts one. Undefined when the store can't be written. */
 async function claim(raw: KV): Promise<string | undefined> {
   try {
     const existing = await raw.get<unknown>(GENERATION_KEY)
-    if (typeof existing === 'string' && existing) return existing
+    if (typeof existing === 'string' && existing) return expectedPart(existing, true) as string
     const generation = newGeneration()
     if (existing !== undefined) return undefined
     const expect = { key: GENERATION_KEY, value: undefined }
@@ -60,7 +71,8 @@ async function claim(raw: KV): Promise<string | undefined> {
 
 interface Message {
   app: 'openmoves'
-  reason: 'deleted' | 'restored'
+  /** Released versions treat any other reason, such as 'edited' (saved data changed), as a replacement. */
+  reason: 'deleted' | 'restored' | 'edited'
 }
 
 export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true } = {}): Promise<Guard> {
@@ -81,6 +93,8 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
     ;(bc as BroadcastChannel & { unref?: () => void }).unref?.()
     bc.onmessage = (event: MessageEvent<Partial<Message>>) => {
       if (event.data?.app !== 'openmoves') return
+      // A change of saved data by this version: writes here compare content, not the revision.
+      if (event.data.reason === 'edited') return
       mark(event.data.reason === 'deleted' || event.data.reason === 'restored' ? event.data.reason : 'changed')
     }
   }
@@ -90,7 +104,7 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
     (checking ??= (async () => {
       if (state) return false
       try {
-        if ((await raw.get<unknown>(GENERATION_KEY)) !== generation) mark('changed')
+        if (expectedPart(await raw.get<unknown>(GENERATION_KEY), true) !== generation) mark('changed')
       } catch {
         return false
       }
@@ -130,7 +144,7 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
       assertCurrent()
       if (!generation) throw new Error('Couldn’t verify the saved data. Reload before making changes.')
       try {
-        await raw.put(entries, { ...options, expect: { key: GENERATION_KEY, value: generation } })
+        await raw.put(entries, { ...options, expect: { key: GENERATION_KEY, value: generation, base: true } })
       } catch (error) {
         if (error instanceof StaleDataError) mark('changed')
         throw error
@@ -142,7 +156,14 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
     ...changes,
     async put(entries, options = {}) {
       if (GENERATION_KEY in entries || options.replace) throw new Error('Only restore and delete replace stored data.')
-      await changes.put(entries, options)
+      if (!generation || !Object.keys(entries).some(revisesData)) return changes.put(entries, options)
+      // In the same transaction: open tabs of released versions can't write over this change.
+      await changes.put({ ...entries, [GENERATION_KEY]: generation + '.' + newGeneration() }, options)
+      try {
+        bc?.postMessage({ app: 'openmoves', reason: 'edited' } satisfies Message)
+      } catch {
+        // They still find out when they next write or become visible.
+      }
     },
   }
 

@@ -18,11 +18,12 @@ import { hashText } from '../doc'
 import type { Color } from '../pgn/types'
 import type { ReplayScope } from '../practice/playback'
 import type { SoundSet } from '../practice/sound'
-import type { PracticeSummary, Progress, ScheduleSettings } from '../practice/srs'
+import type { Exercise } from '../practice/deck'
+import { applyAnswers, summarize, type Answer, type PracticeSummary, type Progress, type ScheduleSettings } from '../practice/srs'
 import type { Order, SideFilter } from '../repertoire'
 import { activateGuard, guardStorage, type Guard } from './generation'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Part, type Slot, type Tool } from './keys'
-import { memoryKV, openIndexedDb, type KV } from './kv'
+import { ConflictError, memoryKV, openIndexedDb, sameStoredValue, type KV } from './kv'
 
 export { slotKey, sideSlug, type Slot, type Tool } from './keys'
 
@@ -57,7 +58,7 @@ export interface ReduceState {
   order?: Order
   currentId: number | null
   atEnd: boolean
-  /** Ids of the tree nodes switched off. */
+  /** Ids of the tree nodes switched off. All ids number moves in written order: see `savedIds`. */
   disabled: number[]
   reviewed: number[]
   savedAt: number
@@ -102,6 +103,9 @@ export interface PracticeSettings extends ScheduleSettings {
   showLegalMoves?: boolean
   highlightLastMove?: boolean
   volume?: number
+  /** When practice progress was last reset (ms since 1970). Answers given before it in
+   * another tab are not saved after it. Not a preference: never part of the defaults. */
+  progressResetAt?: number
 }
 
 export const DEFAULT_PRACTICE: PracticeSettings = { maxMove: null, chapters: null, showNew: true }
@@ -175,6 +179,75 @@ function askToPersist(): void {
     .catch(() => false)
 }
 
+// ---- conditional writes ---------------------------------------------------------------
+//
+// A page writes what it read some time ago, and another tab may have saved a newer version
+// since: an added response, a replaced file, other chapters or switches. Every repertoire
+// writer below reads what is stored now and writes only while it is still exactly that,
+// checked in the write's own transaction (`match`). It merges its own change into the newer
+// data, or refuses with a RepertoireChangedError. A newer change is never written over.
+
+/** Another tab changed, replaced or removed this repertoire. Nothing was written. */
+export class RepertoireChangedError extends Error {
+  constructor(message = 'This repertoire changed in another tab. Nothing was saved. Reopen it to continue.') {
+    super(message)
+    this.name = 'RepertoireChangedError'
+  }
+}
+
+/** A conflict means another write came first: read again and redo the merge. */
+const ATTEMPTS = 5
+
+type Reader = <V>(key: string) => Promise<V | undefined>
+
+export async function writeIfUnchanged<T>(
+  kv: KV,
+  plan: (read: Reader) => Promise<{ entries?: Record<string, unknown>; result: T }>,
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const seen: Record<string, unknown> = {}
+    const read: Reader = async (key) => {
+      const value = await kv.get<never>(key)
+      seen[key] = value
+      return value
+    }
+    const { entries, result } = await plan(read)
+    if (!entries) return result
+    try {
+      await kv.put(entries, { match: seen })
+      return result
+    } catch (error) {
+      if (!(error instanceof ConflictError) || attempt >= ATTEMPTS) throw error
+    }
+  }
+}
+
+/** Ids this page added or removed since `base`, applied to the stored list. Ascending. */
+export function mergeIds(base: readonly number[], mine: readonly number[], theirs: readonly number[]): number[] {
+  const before = new Set(base)
+  const now = new Set(mine)
+  const out = new Set(theirs)
+  for (const id of now) if (!before.has(id)) out.add(id)
+  for (const id of before) if (!now.has(id)) out.delete(id)
+  return [...out].sort((a, b) => a - b)
+}
+
+/** A chapter selection: this page's additions and removals on top of the stored one. */
+export function mergeChapters(
+  base: number[] | null,
+  mine: number[] | null,
+  theirs: number[] | null,
+  count: number,
+): number[] | null {
+  // Choosing all chapters is a choice of its own, and includes chapters added later.
+  if (mine === null) return null
+  const all = Array.from({ length: count }, (_, i) => i)
+  const merged = mergeIds(base ?? all, mine, theirs ?? all)
+  return theirs === null && sameStoredValue(merged, all) ? null : merged
+}
+
+const removedHere = (what: string) => `This repertoire was removed in another tab. ${what}`
+
 // ---- files ----------------------------------------------------------------------------
 
 async function storedMeta(kv: KV, tool: Tool, slot: SlotRef): Promise<SlotMeta | null> {
@@ -195,6 +268,11 @@ export async function readText(kv: KV, tool: Tool, slot: SlotRef): Promise<strin
 /**
  * Puts a file in a slot. A different file starts the trimming review over; practice keeps
  * its cards, which are keyed by position, so moves in both files keep their progress.
+ *
+ * `expected` is the hash of the file the caller showed and is replacing, or null for an
+ * empty slot. When the slot holds something else by the time of the write (another tab
+ * added a response, replaced or removed the file), nothing is written. Settings saved in
+ * the meantime are carried over.
  */
 export async function saveFile(
   kv: KV,
@@ -204,48 +282,74 @@ export async function saveFile(
   text: string,
   reducedFrom?: string,
   reduction?: PracticeReduction,
+  expected?: string | null,
 ): Promise<SlotMeta> {
-  const meta: SlotMeta = { fileName, hash: hashText(text), size: text.length, savedAt: Date.now() }
-  if (reducedFrom) meta.reducedFrom = reducedFrom
-  const previous = await readMeta(kv, tool, slot)
-  const same = previous?.hash === meta.hash
-  if (same && !reducedFrom && previous?.reducedFrom) meta.reducedFrom = previous.reducedFrom
-  const entries: Record<string, unknown> = {
-    [slotKey(tool, slot, 'text')]: text,
-    [slotKey(tool, slot, 'meta')]: meta,
-  }
-  if (!same && tool === 'reduce') entries[slotKey(tool, slot, 'state')] = undefined
-  if (tool === 'practice' && (reduction || !same)) {
-    // Publish the playable PGN and its editable source together. Replacing
-    // the file also retires switches that belonged to the old original.
-    entries[slotKey(tool, slot, 'original')] = reduction?.original
-    entries[slotKey(tool, slot, 'state')] = reduction?.state
-    if (!same) entries[slotKey(tool, slot, 'summary')] = undefined
-    const settings = previous ? await readSettings(kv, slot) : await readPracticeDefaults(kv)
-    let chapters = same ? settings.chapters : null
-    if (previous && settings.chapters && reduction?.original.chapters) {
-      const prior = await readPracticeSource(kv, slot)
-      if (prior ? prior.text === reduction.original.text && prior.chapters : previous.hash === reduction.state.hash) {
-        // Disabling a whole chapter renumbers later ones. Match by source index,
-        // including selected chapters that have just become available again.
-        const selected = new Set(prior?.hiddenSelections)
-        for (const i of settings.chapters) selected.add(prior?.chapters?.[i] ?? i)
-        const surviving = new Set(reduction.original.chapters)
-        chapters = reduction.original.chapters.flatMap((id, i) => selected.has(id) ? [i] : [])
-        const hiddenSelections = [...selected].filter((id) => !surviving.has(id))
-        entries[slotKey(tool, slot, 'original')] = { ...reduction.original, hiddenSelections }
-      }
+  const hash = hashText(text)
+  const meta = await writeIfUnchanged(kv, async (read) => {
+    const meta: SlotMeta = { fileName, hash, size: text.length, savedAt: Date.now() }
+    if (reducedFrom) meta.reducedFrom = reducedFrom
+    const stored = await read<SlotMeta>(slotKey(tool, slot, 'meta'))
+    const previous = stored ? { ...stored, fileName: typeof stored.fileName === 'string' ? stored.fileName : 'Untitled repertoire' } : null
+    if (expected !== undefined && (previous?.hash ?? null) !== expected) {
+      throw new RepertoireChangedError(
+        !previous ? removedHere('Nothing was saved.')
+          : expected === null ? 'Another repertoire is already saved here. Nothing was saved.'
+          : 'This repertoire changed in another tab. Nothing was saved. Reopen it and try again.',
+      )
     }
-    entries[slotKey(tool, slot, 'settings')] = { ...settings, chapters }
-  }
-  await kv.put(entries)
+    const same = previous?.hash === meta.hash
+    if (same && !reducedFrom && previous?.reducedFrom) meta.reducedFrom = previous.reducedFrom
+    const entries: Record<string, unknown> = {
+      [slotKey(tool, slot, 'text')]: text,
+      [slotKey(tool, slot, 'meta')]: meta,
+    }
+    if (!same && tool === 'reduce') entries[slotKey(tool, slot, 'state')] = undefined
+    if (tool === 'practice' && (reduction || !same)) {
+      // Publish the playable PGN and its editable source together. Replacing
+      // the file also retires switches that belonged to the old original.
+      entries[slotKey(tool, slot, 'original')] = reduction?.original
+      entries[slotKey(tool, slot, 'state')] = reduction?.state
+      if (!same) entries[slotKey(tool, slot, 'summary')] = undefined
+      const settings = previous
+        ? { ...DEFAULT_PRACTICE, ...(await read<Partial<PracticeSettings>>(slotKey('practice', slot, 'settings'))) }
+        : defaultsFrom(await read<Partial<PracticeSettings>>(PRACTICE_DEFAULTS_KEY))
+      let chapters = same ? settings.chapters : null
+      if (previous && settings.chapters && reduction?.original.chapters) {
+        const prior = (await read<PracticeSource>(slotKey('practice', slot, 'original'))) ?? null
+        if (prior ? prior.text === reduction.original.text && prior.chapters : previous.hash === reduction.state.hash) {
+          // Disabling a whole chapter renumbers later ones. Match by source index,
+          // including selected chapters that have just become available again.
+          const selected = new Set(prior?.hiddenSelections)
+          for (const i of settings.chapters) selected.add(prior?.chapters?.[i] ?? i)
+          const surviving = new Set(reduction.original.chapters)
+          chapters = reduction.original.chapters.flatMap((id, i) => selected.has(id) ? [i] : [])
+          const hiddenSelections = [...selected].filter((id) => !surviving.has(id))
+          entries[slotKey(tool, slot, 'original')] = { ...reduction.original, hiddenSelections }
+        }
+      }
+      entries[slotKey(tool, slot, 'settings')] = { ...settings, chapters }
+    }
+    return { entries, result: meta }
+  })
   askToPersist()
   return meta
 }
 
-/** Forgets the file and everything saved about it. */
-export async function clearSlot(kv: KV, tool: Tool, slot: SlotRef): Promise<void> {
-  await kv.put(Object.fromEntries(PARTS[tool].map((p) => [slotKey(tool, slot, p), undefined])))
+/**
+ * Forgets the file and everything saved about it. With `confirmed`, the metadata the
+ * person saw when they chose to remove it: a file changed since then is kept.
+ */
+export async function clearSlot(kv: KV, tool: Tool, slot: SlotRef, confirmed?: { meta: unknown }): Promise<void> {
+  const entries = Object.fromEntries(PARTS[tool].map((p) => [slotKey(tool, slot, p), undefined]))
+  if (!confirmed) return kv.put(entries)
+  try {
+    await kv.put(entries, { match: { [slotKey(tool, slot, 'meta')]: confirmed.meta } })
+  } catch (error) {
+    if (error instanceof ConflictError) {
+      throw new RepertoireChangedError('This repertoire changed in another tab. Nothing was removed.')
+    }
+    throw error
+  }
 }
 
 // ---- trimming -------------------------------------------------------------------------
@@ -258,24 +362,104 @@ export async function readReduceState(kv: KV, slot: SlotRef, tool: Tool = 'reduc
   return (await kv.get<ReduceState>(slotKey(tool, slot, 'state'))) ?? null
 }
 
-export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState): Promise<void> {
-  await kv.put({ [slotKey('reduce', slot, 'state')]: state })
+export interface SavedReview {
+  /** What was written: this page's state, with changes saved by another tab merged in. */
+  state: ReduceState
+  /** Another tab's switches or reviewed positions were kept. */
+  merged: boolean
+}
+
+/** Switches belong to tree nodes of one text. Reviewed ids are position ids only in format 2. */
+const sameTree = (a: ReduceState, b: ReduceState) =>
+  a.hash === b.hash && a.nodeCount === b.nodeCount && Array.isArray(a.disabled) && Array.isArray(a.reviewed)
+
+/**
+ * Saves the trimming review of a Reduce repertoire. With `base`, the state this page last
+ * read or saved: only the switches and reviewed positions it changed since then replace the
+ * stored ones, so another tab's edits to the same file are kept. A file replaced or removed
+ * in another tab is never given this page's state.
+ */
+export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState, base?: ReduceState): Promise<SavedReview> {
+  return writeIfUnchanged(kv, async (read) => {
+    const meta = await read<SlotMeta>(slotKey('reduce', slot, 'meta'))
+    if (!meta) throw new RepertoireChangedError(removedHere('Your edits weren’t saved.'))
+    if (meta.hash !== state.hash) {
+      throw new RepertoireChangedError('This repertoire was replaced in another tab. Your edits weren’t saved.')
+    }
+    const stored = await read<ReduceState>(slotKey('reduce', slot, 'state'))
+    let next = state
+    if (base && stored && sameTree(stored, state) && sameTree(base, state)) {
+      const reviewed = stored.format === state.format && base.format === state.format
+        ? mergeIds(base.reviewed, state.reviewed, stored.reviewed)
+        : state.reviewed
+      next = { ...state, disabled: mergeIds(base.disabled, state.disabled, stored.disabled), reviewed }
+    }
+    const merged = !sameStoredValue(next.disabled, state.disabled) || !sameStoredValue(next.reviewed, state.reviewed)
+    return { entries: { [slotKey('reduce', slot, 'state')]: next }, result: { state: next, merged } }
+  })
 }
 
 // ---- practice -------------------------------------------------------------------------
 
-/** Copy preferences on import. Chapter indices only make sense in their source file. */
-export async function readSavedPracticeDefaults(kv: KV): Promise<PracticeSettings | null> {
+/** Preferences only: chapter indices belong to one file, and a reset to one repertoire. */
+function preferencesOf(settings: Partial<PracticeSettings>): PracticeSettings {
+  const { progressResetAt: _, ...preferences } = { ...DEFAULT_PRACTICE, ...settings, chapters: null }
+  return preferences
+}
+
+/** Copy preferences on import. */
+function defaultsFrom(saved: Partial<PracticeSettings> | undefined): PracticeSettings {
+  return preferencesOf(saved ?? {})
+}
+
+/** What a page last read or saved of the defaults for new repertoires: `value` is the stored
+ * entry as it was (undefined when none was saved). A save from that page is checked against it. */
+export interface SeenDefaults {
+  value: unknown
+}
+
+/** With `seen`, records what was read there. */
+export async function readSavedPracticeDefaults(kv: KV, seen?: SeenDefaults): Promise<PracticeSettings | null> {
   const saved = await kv.get<Partial<PracticeSettings>>(PRACTICE_DEFAULTS_KEY)
-  return saved ? { ...DEFAULT_PRACTICE, ...saved, chapters: null } : null
+  if (seen) seen.value = saved
+  return saved ? defaultsFrom(saved) : null
 }
 
 export async function readPracticeDefaults(kv: KV): Promise<PracticeSettings> {
   return (await readSavedPracticeDefaults(kv)) ?? { ...DEFAULT_PRACTICE }
 }
 
-export async function savePracticeDefaults(kv: KV, settings: PracticeSettings): Promise<void> {
-  await kv.put({ [PRACTICE_DEFAULTS_KEY]: { ...settings, chapters: null } })
+/** Another tab saved different defaults after this page read them. Nothing was saved. */
+export class DefaultsChangedError extends Error {
+  /** What is stored now (undefined: none). */
+  readonly current: unknown
+  constructor(current: unknown) {
+    super('Settings for new repertoires were changed in another tab. Nothing was saved.')
+    this.name = 'DefaultsChangedError'
+    this.current = current
+  }
+}
+
+/**
+ * Saves the defaults for new repertoires. With `seen`, only while they are still what that
+ * page last read or saved (or already equal to these): defaults saved by another tab in the
+ * meantime are never replaced without asking. Then throws a DefaultsChangedError with what is
+ * stored now, to ask with. Resolves to what was stored, and records it in `seen`.
+ */
+export async function savePracticeDefaults(kv: KV, settings: PracticeSettings, seen?: SeenDefaults): Promise<PracticeSettings> {
+  const value = preferencesOf(settings)
+  if (!seen) {
+    await kv.put({ [PRACTICE_DEFAULTS_KEY]: value })
+    return value
+  }
+  await writeIfUnchanged(kv, async (read) => {
+    const current = await read(PRACTICE_DEFAULTS_KEY)
+    if (sameStoredValue(current, value)) return { result: undefined }
+    if (!sameStoredValue(current, seen.value)) throw new DefaultsChangedError(current)
+    return { entries: { [PRACTICE_DEFAULTS_KEY]: value }, result: undefined }
+  })
+  seen.value = value
+  return value
 }
 
 export async function readSettings(kv: KV, slot: SlotRef): Promise<PracticeSettings> {
@@ -283,26 +467,153 @@ export async function readSettings(kv: KV, slot: SlotRef): Promise<PracticeSetti
   return { ...DEFAULT_PRACTICE, ...s }
 }
 
-export async function saveSettings(kv: KV, slot: SlotRef, settings: PracticeSettings): Promise<void> {
-  await kv.put({ [slotKey('practice', slot, 'settings')]: settings })
+export interface SettingsBase {
+  /** The settings this page last read or saved. Fields it hasn't changed since stay as stored. */
+  base: PracticeSettings
+  /** Hash of the file its chapter numbers refer to. */
+  hash: string
+  /** How many chapters that file has. */
+  chapters: number
+}
+
+/**
+ * Saves practice settings. With `from`, only the fields this page changed are written, over
+ * the settings stored now: a chapter added by another tab (an added response) or another
+ * change made there stays. A chapter choice is merged chapter by chapter, and refused when
+ * the file changed since this page read it, because chapter numbers belong to one file.
+ * Resolves to what was stored.
+ */
+export async function saveSettings(
+  kv: KV,
+  slot: SlotRef,
+  settings: PracticeSettings,
+  from?: SettingsBase,
+): Promise<PracticeSettings> {
+  const key = slotKey('practice', slot, 'settings')
+  if (!from) {
+    // A reset time belongs to the stored progress, not to the settings being written.
+    return writeIfUnchanged(kv, async (read) => {
+      const resetAt = (await read<Partial<PracticeSettings>>(key))?.progressResetAt
+      const { progressResetAt: _, ...rest } = settings
+      const next = resetAt === undefined ? rest : { ...rest, progressResetAt: resetAt }
+      return { entries: { [key]: next }, result: next }
+    })
+  }
+  const mine = settings as unknown as Record<string, unknown>
+  const base = from.base as unknown as Record<string, unknown>
+  const changed = [...new Set([...Object.keys(base), ...Object.keys(mine)])]
+    .filter((k) => k !== 'progressResetAt' && !sameStoredValue(mine[k], base[k]))
+  return writeIfUnchanged(kv, async (read) => {
+    const meta = await read<SlotMeta>(slotKey('practice', slot, 'meta'))
+    if (!meta) throw new RepertoireChangedError(removedHere('Your settings weren’t saved.'))
+    const stored: PracticeSettings = { ...DEFAULT_PRACTICE, ...(await read<Partial<PracticeSettings>>(key)) }
+    if (!changed.length) return { result: stored }
+    const next = { ...stored } as unknown as Record<string, unknown>
+    for (const k of changed) {
+      if (k !== 'chapters') {
+        if (mine[k] === undefined) delete next[k]
+        else next[k] = mine[k]
+        continue
+      }
+      if (meta.hash !== from.hash) {
+        throw new RepertoireChangedError(
+          'This repertoire changed in another tab, so its chapters may be numbered differently. ' +
+          'Your chapter choice wasn’t saved. Reopen it to choose chapters.',
+        )
+      }
+      next.chapters = mergeChapters(from.base.chapters, settings.chapters, stored.chapters, from.chapters)
+    }
+    return { entries: { [key]: next }, result: next as unknown as PracticeSettings }
+  })
 }
 
 export async function readProgress(kv: KV, slot: SlotRef): Promise<Progress> {
   return (await kv.get<Progress>(slotKey('practice', slot, 'progress'))) ?? {}
 }
 
+/**
+ * Replaces the whole progress of a repertoire. Not for the practice screen, which saves its
+ * answers with `saveAnswers`: this one would write over answers saved by another tab.
+ */
 export async function saveProgress(kv: KV, slot: SlotRef, progress: Progress, summary: PracticeSummary): Promise<void> {
   await kv.put({ [slotKey('practice', slot, 'progress')]: progress, [slotKey('practice', slot, 'summary')]: summary })
 }
 
-export async function saveSummary(kv: KV, slot: SlotRef, summary: PracticeSummary): Promise<void> {
-  await kv.put({ [slotKey('practice', slot, 'summary')]: summary })
+/** When practice progress was last reset, or 0. */
+export function progressResetTime(settings: Partial<PracticeSettings> | undefined): number {
+  const at = settings?.progressResetAt
+  return typeof at === 'number' && Number.isFinite(at) ? at : 0
 }
 
-export async function resetProgress(kv: KV, slot: SlotRef): Promise<void> {
-  await kv.put({
-    [slotKey('practice', slot, 'progress')]: undefined,
-    [slotKey('practice', slot, 'summary')]: undefined,
+/** The moves a page practises, for the counts on the start page. */
+export interface PracticeDeck {
+  /** The file the deck was built from. Counts are only saved while it is still stored. */
+  hash: string
+  deck: Exercise[]
+}
+
+export interface SavedAnswers {
+  /** What is stored now: these answers on top of answers other tabs saved. */
+  progress: Progress
+  /** Answers given before a reset in another tab, which cleared them. Not saved. */
+  dropped: number
+  /** When progress was last reset, or 0. */
+  resetAt: number
+}
+
+/**
+ * Saves answers given on a practice page since its last save, oldest first, on top of the
+ * progress stored now: answers saved by another tab in the meantime stay, and a reset made
+ * there isn't undone (see `applyAnswers`). The counts for the start page are worked out from
+ * the result, for `deck`. A repertoire removed in another tab gets nothing.
+ */
+export async function saveAnswers(kv: KV, slot: SlotRef, answers: readonly Answer[], deck?: PracticeDeck): Promise<SavedAnswers> {
+  return writeIfUnchanged(kv, async (read) => {
+    const meta = await read<SlotMeta>(slotKey('practice', slot, 'meta'))
+    if (!meta) throw new RepertoireChangedError(removedHere('Your answers weren’t saved.'))
+    const resetAt = progressResetTime(await read<Partial<PracticeSettings>>(slotKey('practice', slot, 'settings')))
+    const stored = (await read<Progress>(slotKey('practice', slot, 'progress'))) ?? {}
+    const { progress, dropped } = applyAnswers(stored, answers, resetAt)
+    const result: SavedAnswers = { progress, dropped, resetAt }
+    if (dropped === answers.length) return { result }
+    const entries: Record<string, unknown> = { [slotKey('practice', slot, 'progress')]: progress }
+    // Counts for a file replaced in another tab are for that tab to save.
+    if (deck && deck.hash === meta.hash) entries[slotKey('practice', slot, 'summary')] = summarize(deck.deck, progress, Date.now())
+    return { entries, result }
+  })
+}
+
+/** Saves the counts for the start page, from the progress stored now. */
+export async function saveSummary(kv: KV, slot: SlotRef, deck: PracticeDeck): Promise<void> {
+  await writeIfUnchanged(kv, async (read) => {
+    const meta = await read<SlotMeta>(slotKey('practice', slot, 'meta'))
+    if (!meta) throw new RepertoireChangedError(removedHere('Nothing was saved.'))
+    if (meta.hash !== deck.hash) return { result: undefined }
+    const progress = (await read<Progress>(slotKey('practice', slot, 'progress'))) ?? {}
+    const summary = summarize(deck.deck, progress, Date.now())
+    return { entries: { [slotKey('practice', slot, 'summary')]: summary }, result: undefined }
+  })
+}
+
+/**
+ * Clears the review history of a repertoire: everything saved until now, from any tab. The
+ * time is kept with its settings, so that answers given before it in another tab and saved
+ * after it are dropped, while later ones count. Resolves to that time.
+ */
+export async function resetProgress(kv: KV, slot: SlotRef, at = Date.now()): Promise<number> {
+  return writeIfUnchanged(kv, async (read) => {
+    const meta = await read<SlotMeta>(slotKey('practice', slot, 'meta'))
+    if (!meta) throw new RepertoireChangedError(removedHere('Nothing was reset.'))
+    const settings = (await read<Partial<PracticeSettings>>(slotKey('practice', slot, 'settings'))) ?? { ...DEFAULT_PRACTICE }
+    const resetAt = Math.max(at, progressResetTime(settings))
+    return {
+      entries: {
+        [slotKey('practice', slot, 'progress')]: undefined,
+        [slotKey('practice', slot, 'summary')]: undefined,
+        [slotKey('practice', slot, 'settings')]: { ...settings, progressResetAt: resetAt },
+      },
+      result: resetAt,
+    }
   })
 }
 
@@ -363,9 +674,15 @@ export async function listSlots(kv: KV, tool: Tool): Promise<SlotInfo[]> {
   return rows.filter((row): row is SlotInfo => row !== null).sort((a, b) => savedAt(b) - savedAt(a))
 }
 
+/** Renames the newest stored version: a file changed in another tab keeps its new contents. */
 export async function renameSlot(kv: KV, tool: Tool, slot: Slot, fileName: string): Promise<void> {
-  const meta = await readMeta(kv, tool, slot)
-  if (meta && fileName.trim()) await kv.put({ [slotKey(tool, slot, 'meta')]: { ...meta, fileName: fileName.trim() } })
+  const name = fileName.trim()
+  if (!name) return
+  await writeIfUnchanged(kv, async (read) => {
+    const meta = await read<SlotMeta>(slotKey(tool, slot, 'meta'))
+    if (!meta) throw new RepertoireChangedError(removedHere('Nothing was renamed.'))
+    return { entries: { [slotKey(tool, slot, 'meta')]: { ...meta, fileName: name } }, result: undefined }
+  })
 }
 
 // ---- data from older versions ---------------------------------------------------------
@@ -433,8 +750,18 @@ export async function migrateLegacy(kv: KV, ls: Pick<Storage, 'getItem' | 'remov
   if (!existing) entries[slotKey('reduce', color, 'meta')] = meta
   if (savedText === null) entries[slotKey('reduce', color, 'text')] = text
   if (!review) entries[slotKey('reduce', color, 'state')] = state
-  // Request a flush before retiring the only copy outside IndexedDB.
-  if (Object.keys(entries).length) await kv.put(entries, { durability: 'strict' })
+  // Request a flush before retiring the only copy outside IndexedDB. Each entry is written
+  // only while it is still missing: another tab opened at the same time may have moved the
+  // data and saved edits since this one read it. Then nothing is written here.
+  if (Object.keys(entries).length) {
+    const missing = Object.fromEntries(Object.keys(entries).map((key) => [key, undefined]))
+    try {
+      await kv.put(entries, { durability: 'strict', match: missing })
+    } catch (error) {
+      if (error instanceof ConflictError) return null
+      throw error
+    }
+  }
 
   // A matching PGN hash alone says nothing about preserved edits or review progress.
   const [backMeta, backText, backState] = await Promise.all([

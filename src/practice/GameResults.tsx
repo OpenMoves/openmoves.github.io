@@ -1,16 +1,18 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { START_FEN, type Color } from '../pgn/types'
 import type { Repertoire, RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { lineText, moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Board } from '../ui/Board'
+import { EvalFrame, EvalLine } from '../ui/Evaluation'
 import { ExploreLines } from './StudyDialog'
 import { GameMode } from './GameQuiz'
 import { DepartureBoard } from './DepartureBoard'
+import { OpponentDeviations, type BookPart } from './DeviationReview'
 import { rankedDepartures, type DepartureGroup } from './departures'
 import { filterGames, gameIssue, type CheckedGame, type GameCheck, type GameRow } from './gameCheck'
 import { providers, type GameDates } from './gameSources'
-import { EncounterSettings, type EncounterSetting } from './ReviewOptions'
+import { EncounterSettings, ReplyWindowSettings, type EncounterSetting, type ReplyWindowSetting } from './ReviewOptions'
 import { recentPgn, type FileOrder } from './recent'
 import type { PublicSummary } from './publicGames'
 import type { ReviewResult } from './reviewGames'
@@ -21,9 +23,16 @@ export interface GameBatch {
   includeUnnamed: boolean
   source?: PublicSummary
   /** Saved accounts have already been filtered by their own usernames. */
-  local?: ReviewResult & { label: string; partial: string }
+  local?: ReviewResult & { label: string }
   history?: GameDates | null
   recent?: boolean
+  /** Opponent deviations instead of your own departures. Rows carry their scans. */
+  opponent?: boolean
+  /** Opponent deviations: the repertoire the rows were compared with. When it changes (a
+   * response was added), the same games are compared again. */
+  comparedWith?: Repertoire
+  /** Opponent deviations from a PGN: its text, kept in this tab to compare it again. */
+  pgn?: string
   quiz?: boolean
   quizOrder?: string[]
   order?: FileOrder
@@ -60,14 +69,19 @@ function gameLabel(row: GameRow) {
   return (row.provider ? providers[row.provider] + ' · ' : '') + 'Game ' + row.number + players + date
 }
 
-export function StartingBoard({ color, settings, children }: {
-  color: Color; settings?: PracticeSettings; children: React.ReactNode
+/** notices: warnings and errors, shown below the board. */
+export function StartingBoard({ color, settings, notices, children }: {
+  color: Color; settings?: PracticeSettings; notices?: ReactNode; children: ReactNode
 }) {
   return (
     <div className="review-placeholder">
-      <Board fen={START_FEN} orientation={color} coordinates={settings?.coordinates}
-        label={`Starting position · ${sideName(color)} at bottom`} />
+      <EvalFrame area="analysis" fen={START_FEN} orientation={color}>
+        <Board fen={START_FEN} orientation={color} coordinates={settings?.coordinates}
+          label={`Starting position · ${sideName(color)} at bottom`} />
+      </EvalFrame>
+      <EvalLine area="analysis" fen={START_FEN} />
       {children && <div className="muted" role="status">{children}</div>}
+      {notices}
     </div>
   )
 }
@@ -75,6 +89,10 @@ export function StartingBoard({ color, settings, children }: {
 interface Props {
   batch: GameBatch
   pgnSetting?: EncounterSetting
+  /** For opponent deviations. */
+  replySetting?: ReplyWindowSetting
+  parts?: BookPart[]
+  onAdded?(): void
   color: Color
   settings: PracticeSettings
   rep: Repertoire
@@ -83,6 +101,10 @@ interface Props {
   onChange(batch: GameBatch): void
   onCancel?(): void
   onReset?(): void
+  /** Saved games: what the review is missing, for the Partial label. */
+  partial?: string
+  /** Warnings and errors, shown below the board. */
+  notices?: ReactNode
 }
 
 // Ranks change during a scan. Keep existing questions in sequence and
@@ -98,11 +120,18 @@ function quizSequence(groups: DepartureGroup[], order: string[]) {
   return sequence.concat([...remaining.values()])
 }
 
-export function GameResults({ batch, pgnSetting, rep, color, settings, onChange, onReset, onCancel, practicing, onPractice }: Props) {
+export function GameResults({
+  batch, pgnSetting, replySetting, parts, onAdded, rep, color, settings, onChange, onReset, onCancel, practicing, onPractice,
+  ...props
+}: Props) {
+  const partial = batch.source?.partial ?? props.partial
   const { rows, player, includeUnnamed, detail, local, recent, order, loading } = batch
   const source = batch.source ?? local
+  const opponent = !!batch.opponent && !local && !!replySetting
   const [line, setLine] = useState<RNode | null>(null)
-  const quiz = !!batch.quiz && !practicing
+  // Results compared before an addition are compared again once the repertoire reloads.
+  const [added, setAdded] = useState<{ message: string; against?: Repertoire }>()
+  const quiz = !!batch.quiz && !practicing && !opponent
   const single = !source && rows.length === 1
   const { names, unnamed } = useMemo(() => {
     if (source || single) return { names: [], unnamed: 0 }
@@ -137,8 +166,8 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
   )
   const summary = source?.recent ?? pgn?.summary
   const groups = useMemo(
-    () => recent ? summary?.groups ?? [] : rankedDepartures(checked),
-    [recent, summary, checked],
+    () => recent ? summary?.groups ?? [] : opponent ? [] : rankedDepartures(checked),
+    [recent, summary, checked, opponent],
   )
   const sequence = quiz && batch.quizOrder ? quizSequence(groups, batch.quizOrder) : groups
   const index = batch.group ? sequence.findIndex((group) => group.key === batch.group?.key) : 0
@@ -165,7 +194,7 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
     window.scrollTo(0, 0)
     header.current?.focus({ preventScroll: true })
     // Fit the first board without scrolling a cancellation warning offscreen.
-    const board = panel.current?.querySelector('.analysis-board')
+    const board = panel.current?.querySelector('.analysis-board, .deviation-board .position-diagram')
     const bottom = panel.current?.querySelector('.game-quiz .departure-info')
     const warning = header.current?.parentElement?.querySelector('.warn')
     if (board) {
@@ -222,6 +251,20 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
     </section>
   ) : own ? null : description
   const waiting = !player && !includeUnnamed && (names.length > 0 || unnamed > 0)
+  // Opponent deviations: the board can first appear after a name is chosen or as games
+  // arrive. Fit it once, like the first board above, without scrolling past the results.
+  const fitted = useRef(false)
+  const boardShown = opponent && !waiting && count > 0
+  useLayoutEffect(() => {
+    if (!boardShown || fitted.current) return
+    const board = panel.current?.querySelector('.deviation-board .position-diagram')
+    if (!board) return
+    fitted.current = true
+    const warning = header.current?.parentElement?.querySelector('.warn')
+    const overflow = board.getBoundingClientRect().bottom + 12 - innerHeight
+    const limit = (warning ?? panel.current!).getBoundingClientRect().top - 12
+    if (overflow > 0 && limit > 0) window.scrollBy(0, Math.min(overflow, limit))
+  })
   const issues = waiting ? skipped.filter(({ game }) => gameIssue(game)) : skipped
   const excluded = source ? source.received - count : issues.length
   const noPosition = !count ? `No games could be checked as ${sideName(color)}${!recent ? ' for these dates' : ''}.`
@@ -244,7 +287,7 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
           </button>
         )}
       </div>
-      {!practicing && !local && (
+      {!practicing && !local && !opponent && (
         <GameMode quiz={quiz} onChange={(quiz) => change({
           ...batch, quiz, group: selected, quizOrder: undefined, detail: undefined, allGames: false, canResume: false,
         })} />
@@ -258,7 +301,7 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
       {!practicing && names.length > 0 && (
         <label className="game-player">
           Your player name
-          <select value={player} onChange={(e) => change({ rows, recent, quiz, player: e.target.value, includeUnnamed })}>
+          <select value={player} onChange={(e) => change({ rows, recent, opponent: batch.opponent, quiz, player: e.target.value, includeUnnamed })}>
             <option value="">Choose your name</option>
             {names.map(({ name }) => (
               <option key={name} value={name}>
@@ -273,7 +316,7 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
           <input
             type="checkbox"
             checked={includeUnnamed}
-            onChange={(e) => change({ rows, recent, quiz, player, includeUnnamed: e.target.checked })}
+            onChange={(e) => change({ rows, recent, opponent: batch.opponent, quiz, player, includeUnnamed: e.target.checked })}
           />
           I played {sideName(color)} in {unnamed === 1 ? 'the game' : 'all ' + unnamed + ' games'} without player names
         </label>
@@ -289,7 +332,7 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
           {pgn.missing ? 'Some dates are missing. How is this file ordered?' : 'File order for tied dates'}
           <select
             value={order ?? (pgn.missing ? '' : 'oldest')}
-            onChange={(e) => change({ rows, quiz, player, includeUnnamed, recent, order: e.target.value as FileOrder })}
+            onChange={(e) => change({ rows, quiz, player, includeUnnamed, recent, opponent: batch.opponent, order: e.target.value as FileOrder })}
           >
             {pgn.missing && <option value="" disabled>Choose order</option>}
             <option value="oldest">Oldest first</option>
@@ -327,13 +370,14 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
           {batch.source.openedLocally ? 'Saved copy · ' + new Date(batch.source.savedAt).toLocaleString() : 'Saved locally'}
         </span>
       )}
+      {opponent && replySetting && <ReplyWindowSettings {...replySetting} collapsed />}
       {pgnSetting && !practicing && !quiz && (
         <EncounterSettings limit={pgnSetting.limit} onChange={limit => {
           pgnSetting.onChange(limit)
-          change({ rows, recent, quiz, player, includeUnnamed, order })
+          change({ rows, recent, opponent: batch.opponent, quiz, player, includeUnnamed, order })
         }} />
       )}
-      {count > 0 && summary ? (
+      {opponent ? null : count > 0 && summary ? (
         <details className="game-method">
           <summary>{summary.limit === 1 ? 'Latest turn' : 'Last ' + summary.limit} · {groups.length} flagged / {plural(summary.positions, 'position')}</summary>
           <p className="muted">
@@ -345,21 +389,40 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
       ) : count > 0 && <span className="muted small">Current prep · No Stockfish evaluation.</span>}
       {summary && count > 0 && <span className="muted small">Rare positions may include older games.</span>}
       {pgn?.missing && order && <span className="muted small">Using file order for the whole PGN.</span>}
-      {batch.source?.partial && <p role="alert" className="warn">Partial results. {batch.source.partial}</p>}
-      {batch.source?.cacheWarning && <p className="warn" role="alert">{batch.source.cacheWarning}</p>}
     </div>
   )
+  // A search's own warnings and the added-move status also go below the board.
+  const searchNotices = batch.source?.partial || batch.source?.cacheWarning || added ? (
+    <div className="review-notices">
+      {batch.source?.partial && <p role="alert" className="warn">Partial results. {batch.source.partial}</p>}
+      {batch.source?.cacheWarning && <p className="warn" role="alert">{batch.source.cacheWarning}</p>}
+      {added && (
+        <p role="status" className="review-notice">
+          {added.message}{' '}
+          {!batch.comparedWith ? <>
+            The results here were checked before this change.{' '}
+            {source ? 'Update the games' : 'Check the PGN again'} to count it.
+          </> : batch.comparedWith === added.against ? 'Updating the results…'
+            : 'The games here were compared again with the updated repertoire.'}{' '}
+          <button className="link" onClick={() => setAdded(undefined)}>Dismiss</button>
+        </p>
+      )}
+    </div>
+  ) : null
+  const notices = props.notices && searchNotices ? <>{props.notices}{searchNotices}</> : props.notices ?? searchNotices
   return (
     <div className="study-panel game-results" data-quiz={quiz || undefined}>
-      {local?.partial && (
-        <details className="review-warning">
-          <summary><span role="alert">Partial results</span> · Details</summary>
-          <p>{local.partial}</p>
-        </details>
-      )}
       {!local && summaryCard}
       <div className="analysis-panel" ref={panel} tabIndex={-1}>
-        {selected ? (
+        {opponent ? (
+          waiting ? <p role="status">Choose your player name to find opponent deviations.</p>
+            : !count && !loading ? null
+            : <OpponentDeviations rows={checked} color={color} window={replySetting!.window} settings={settings}
+                loading={loading} partial={partial} notices={notices} parts={parts ?? []} onAdded={(message) => {
+                  setAdded({ message, against: batch.comparedWith })
+                  onAdded?.()
+                }} />
+        ) : selected ? (
           <DepartureBoard
             groups={sequence}
             encounterLimit={summary?.limit}
@@ -370,7 +433,8 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
             practicing={practicing}
             loading={!!loading}
             anchor={batch.group ?? selected}
-            partial={source?.partial}
+            partial={partial}
+            notices={notices}
             detail={own ? game : undefined}
             score={own && (
               <>
@@ -393,13 +457,15 @@ export function GameResults({ batch, pgnSetting, rep, color, settings, onChange,
             {extra}
           </DepartureBoard>
         ) : extra ?? (local ? (
-          <StartingBoard color={color} settings={settings}>{loading ? 'No departures found so far. Still checking games…' : noPosition}</StartingBoard>
+          <StartingBoard color={color} settings={settings} notices={notices}>{loading ? 'No departures found so far. Still checking games…' : noPosition}</StartingBoard>
         ) : loading ? (
           <p role="status">No departures found so far. Still checking games…</p>
         ) : count > 0 && (!recent || summary) && <p role="status">{noPosition}</p>)}
       </div>
+      {/* Without a board here, the notices still show, after the results. */}
+      {!(opponent ? !waiting && (count > 0 || !!loading) : selected || (!extra && local)) && notices}
       {local && summaryCard}
-      {!practicing && !quiz && !!displayed.length && !(single && !selected) && (
+      {!practicing && !quiz && !opponent && !!displayed.length && !(single && !selected) && (
         <section className="card checked-games">
           <div className="game-summary">
             <h2 ref={list} tabIndex={-1}>
@@ -504,14 +570,17 @@ function GameDetail({ game, color, settings, onView, onClose }: {
       {navigation}
       <div className="game-layout">
         <div>
-          <Board
-            fen={result.position.fen}
-            orientation={color}
-            coordinates={settings.coordinates}
-            lastMove={settings.highlightLastMove === false ? null : previous}
-            check={previous?.san.endsWith('+')}
-            label={`Position before ${moveText(played)}`}
-          />
+          <EvalFrame area="analysis" fen={result.position.fen} orientation={color}>
+            <Board
+              fen={result.position.fen}
+              orientation={color}
+              coordinates={settings.coordinates}
+              lastMove={settings.highlightLastMove === false ? null : previous}
+              check={previous?.san.endsWith('+')}
+              label={`Position before ${moveText(played)}`}
+            />
+          </EvalFrame>
+          <EvalLine area="analysis" fen={result.position.fen} />
           <p className="muted">
             Before {moveText(played)}
             {ply > 0 && ' · ' + shortLineText(moves.slice(0, ply))}

@@ -94,13 +94,21 @@ it('checks raw fallback games with the correct provider and account, even after 
   expect(fetchArchive).not.toHaveBeenCalled()
 })
 
-it('still marks a first import with an unresolved conflict as unsaved', async () => {
+it('saves a first import with an unresolved conflict only as a partial history', async () => {
   const kv = memoryKV(true)
   games[0].uuid = sample(9).uuid
   const result = await sync(kv)
-  expect(result.savedAt).toBe(0)
-  expect(result.partial).toContain('1 invalid game record. Partial results were not saved.')
-  expect(await readAccount(kv, account)).toBeNull()
+  expect(result.savedAt).toBeGreaterThan(0)
+  expect(result.partial).toBe('Partial history. Chess.com returned 1 invalid game record (1 with conflicting player names). ' +
+    'Valid games are saved. Update to retry.')
+  expect(result.games.map(g => g.id)).not.toContain(games[0].url)
+  expect(result.games).toHaveLength(4)
+  expect(await readAccount(kv, account)).toEqual(result)
+  // The month is fetched again and the conflict is still not saved.
+  const again = await sync(kv)
+  expect(fetchArchive).toHaveBeenCalledTimes(4)
+  expect(again.partial).toBe(result.partial)
+  expect(again.games).toEqual(result.games)
 })
 
 it.each([
@@ -134,4 +142,30 @@ it.each([
   games.push(bad)
   await expect(sync(kv)).rejects.toThrow(/unchanged/)
   expect(await readAccount(kv, account)).toEqual(previous)
+})
+
+it('recognizes the exact numeric archive link and an uncapturable en passant square after a double push', async () => {
+  const kv = memoryKV(true)
+  const record = sample(11)
+  const replaced = record.pgn.replace(record.uuid, '11')
+  expect(record.fen.split(' ')[3]).toBe('-')
+  games = [{ ...record, pgn: replaced, fen: record.fen.replace(' - ', ' c6 ') }]
+  // The final move was c7-c6, not a double push. Do not ignore an arbitrary right.
+  await expect(sync(kv)).rejects.toThrow(/invalid/)
+  const valid = { ...record, pgn: replaced.replace('c6 1-0', 'c5 1-0'),
+    fen: 'rnbqkbnr/pp2pppp/8/2pp4/2PP4/8/PP2PPPP/RNBQKBNR w KQkq c6 0 3' }
+  games = [valid]
+  const saved = await sync(kv)
+  expect(saved.partial).toBe('')
+  expect(saved.games[0].line?.moves.at(-1)).toBe('c7c5c5')
+  games = [{ ...valid, pgn: valid.pgn.replace('/live/11', '/live/12') }]
+  await expect(sync(kv)).rejects.toThrow(/unchanged/)
+  expect(await readAccount(kv, account)).toEqual(saved)
+})
+
+it('does not reconcile a mismatched final position that dropped a legal en passant capture', async () => {
+  const record = sample(12)
+  games = [{ ...record, pgn: record.pgn.replace('1. d4 d5 2. c4 c6', '1.e4 e6 2.e5 d5'),
+    fen: 'rnbqkbnr/ppp2ppp/4p3/3pP3/8/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3' }]
+  await expect(sync(memoryKV(true))).rejects.toThrow(/invalid/)
 })

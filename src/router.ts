@@ -15,6 +15,8 @@ export interface Route {
   /** Reduce the named Practice slot, including the original no-id slot. */
   editPractice?: true
   games?: true
+  /** Practice: a random quiz on this Study repertoire (#/practice/white/<id>/quiz). */
+  quiz?: true
   search?: true
   drill?: true
 }
@@ -38,6 +40,8 @@ export function parseRoute(hash: string): Route {
   if (drill) parts.pop()
   const games = parts[0] === 'practice' && parts.length >= 3 && parts.at(-1) === 'games'
   if (games) parts.pop()
+  const quiz = !games && !drill && parts[0] === 'practice' && parts.length >= 3 && parts.at(-1) === 'quiz'
+  if (quiz) parts.pop()
   const [page, side, id, extra] = parts
   const color = side === 'white' ? 'w' : side === 'black' ? 'b' : null
   const badPath = extra != null || (id != null && !validId(id))
@@ -48,6 +52,7 @@ export function parseRoute(hash: string): Route {
     ...(color && editPractice && !badPath ? { editPractice: true as const } : {}),
     ...(color && games && !badPath ? { games: true as const } : {}),
     ...(color && games && drill && !badPath ? { drill: true as const } : {}),
+    ...(color && quiz && !badPath ? { quiz: true as const } : {}),
   }
 }
 
@@ -56,7 +61,7 @@ export function routeHref(r: Route): string {
   if (r.page === 'games') return slot + (r.search ? '/search' : '') + (r.drill ? '/practice' : '')
   if (!r.color) return slot
   if (r.page === 'reduce') return r.editPractice ? slot + '/practice' : slot
-  if (!r.games) return slot
+  if (!r.games) return r.quiz ? slot + '/quiz' : slot
   return slot + (r.drill ? '/games/practice' : '/games')
 }
 

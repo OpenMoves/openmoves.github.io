@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- The engine loads from /engine/, like the app's own page. -->
+    <base href="/" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>OpenMoves opponent deviations with the real Stockfish</title>
+  </head>
+  <body>
+    <output id="result">Running opponent-deviation verdicts with Stockfish…</output>
+    <pre id="log"></pre>
+    <script type="module" src="/tests/engine.ts"></script>
+  </body>
+</html>

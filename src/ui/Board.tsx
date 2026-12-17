@@ -2,7 +2,8 @@
 import { memo, useId } from 'react'
 import type { Color } from '../pgn/types'
 
-export type ArrowTone = 'keep' | 'drop' | 'engine' | 'played'
+/** `mistake`: a move of yours that Stockfish judged a significant mistake. */
+export type ArrowTone = 'keep' | 'drop' | 'engine' | 'played' | 'mistake'
 
 export interface BoardArrow {
   key: string | number

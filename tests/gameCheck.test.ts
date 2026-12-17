@@ -52,7 +52,8 @@ describe('checking one played game', () => {
     expect(result.kind).toBe('covered')
     expect(result.moves.map((m) => m.san)).toEqual(['e4', 'e5', 'Nf3'])
     const study = await parsePgnAsync(pgn)
-    expect(study.games[0].root.children[0].children.map((m) => m.san)).toEqual(['c5', 'e6', 'e5'])
+    // The study keeps the side analysis, after the main reply: (1.e4 c5) repeats 1.e4.
+    expect(study.games[0].root.children[0].children.map((m) => m.san)).toEqual(['e5', 'c5', 'e6'])
     expect(study.warnings[0].message).toContain('Qz9')
   })
 

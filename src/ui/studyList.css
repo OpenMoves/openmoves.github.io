@@ -1,0 +1,9 @@
+/* Study repertoires listed on the Reduce page, below each side's import options (SlotCard). */
+.study-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+}
+.study-list > h3 {
+  font-size: 1rem;
+}

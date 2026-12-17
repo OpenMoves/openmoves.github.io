@@ -2,12 +2,12 @@
 // unseen moves and their retries. Only card progress is persisted.
 import { pathTo, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { plural } from '../ui/format'
+import { plural, timeAgo } from '../ui/format'
 import type { Exercise } from './deck'
 import { practiceLine } from './lines'
 import { pairedReview, type ReviewPick } from './pairedReview'
 import type { StartOverride } from './playback'
-import { MAX_RETRY_GAP, pickNext, type Attempt, type Progress } from './srs'
+import { countMoves, MAX_RETRY_GAP, pickNext, summarize, type Attempt, type Progress } from './srs'
 
 export interface Session {
   mode: 'review' | 'learn' | 'extra' | 'target'
@@ -41,26 +41,28 @@ export function positionSession(prepared: RNode[]): Session {
 
 const REVIEW_SIZE = 10
 
-/** Offer due and new material separately. Use the scheduler's priority for a
- * backlog and the deck's prerequisite-first order for new moves. */
-export function sessionChoices(deck: Exercise[], progress: Progress, now: number) {
-  const due: Exercise[] = []
-  const fresh: Exercise[] = []
-  for (const item of deck) {
-    const card = progress[item.key]
-    if (!card) {
-      fresh.push(item)
-    } else if (card.due <= now) due.push(item)
-  }
-
-  const choices: { session: Session; label: string }[] = []
-  if (due.length) {
-    // Stage zero contains moves just shown or missed.
-    due.sort((a, b) => {
+/** Moves due now, most urgent first: moves just shown or missed (stage zero), then by due date. */
+function dueMoves(deck: Exercise[], progress: Progress, now: number): Exercise[] {
+  return deck
+    .filter((item) => {
+      const card = progress[item.key]
+      return !!card && card.due <= now
+    })
+    .sort((a, b) => {
       const x = progress[a.key]
       const y = progress[b.key]
       return Number(y.stage === 0) - Number(x.stage === 0) || x.due - y.due
     })
+}
+
+/** Offer due and new material separately. Use the scheduler's priority for a
+ * backlog and the deck's prerequisite-first order for new moves. */
+export function sessionChoices(deck: Exercise[], progress: Progress, now: number) {
+  const due = dueMoves(deck, progress, now)
+  const fresh = deck.filter((item) => !progress[item.key])
+
+  const choices: { session: Session; label: string }[] = []
+  if (due.length) {
     const items = due.slice(0, REVIEW_SIZE)
     choices.push({
       session: { mode: 'review', items },
@@ -78,9 +80,26 @@ export function sessionChoices(deck: Exercise[], progress: Progress, now: number
         return x.stage - y.stage || x.last - y.last
       })
       .slice(0, REVIEW_SIZE)
-    choices.push({ session: { mode: 'extra', items }, label: 'Extra practice · ' + plural(items.length, 'move') })
+    choices.push({ session: { mode: 'extra', items }, label: 'Extra review · ' + plural(items.length, 'move') })
   }
   return choices
+}
+
+/**
+ * The next round of a review that has run out: moves due now that this review hasn't asked yet,
+ * as many as a new review takes. A move missed here stays due for a later review instead of
+ * coming back again and again, and new moves never join a review.
+ */
+export function moreReview(deck: Exercise[], progress: Progress, now: number, asked: ReadonlySet<string>): Exercise[] {
+  return dueMoves(deck.filter((item) => !asked.has(item.key)), progress, now).slice(0, REVIEW_SIZE)
+}
+
+/** The status shown on the repertoire's page when a review has nothing left to ask. */
+export function reviewFinished(session: Session, history: Attempt[], deck: Exercise[], progress: Progress, now: number): string {
+  if (sessionProgress(session, history).completed < session.items.length) return 'No more reviews in this selection.'
+  const { due, nextDue } = countMoves(summarize(deck, progress, now), now)
+  if (due) return `Review finished. ${plural(due, 'missed move')} ${due === 1 ? 'is' : 'are'} due again.`
+  return Number.isFinite(nextDue) ? `Review finished. Next review ${timeAgo(nextDue)}.` : 'Review finished.'
 }
 
 /** Count targets separately from repeat attempts and warm-ups. */

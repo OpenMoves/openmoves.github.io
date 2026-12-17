@@ -37,13 +37,12 @@ it.each(['review', 'warm-up', 'unguided new'])('hides titles, notes and alternat
       saveFailed: false,
       doc: { slot: { color: 'w' }, fileName: '1.e4 e5 2.Nf3.pgn', hash: '', rep, warnings: [], settings, progress },
       onAnswer() {},
-      onContinue() {},
       onSettings() {},
       onSave: async () => true,
       onExit() {},
     }),
   )
-  expect(html).toMatch(/<nav class="tabs" aria-label="Tools">.*?href="#\/practice" aria-current="page">Practice.*?href="#\/games">Review mistakes.*?href="#\/reduce">Reduce/s)
+  expect(html).toMatch(/<nav class="tabs" aria-label="Tools">.*?href="#\/practice" aria-current="page">Study.*?href="#\/games">Review mistakes.*?href="#\/reduce">Reduce/s)
   // Named chapters are still available in the player's settings.
   const question = html.match(/<section class="card drill-task".*?<\/section>/s)?.[0]
   expect(question).toContain('White to move')

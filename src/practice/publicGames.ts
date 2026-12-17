@@ -1,9 +1,10 @@
 import type { Color } from '../pgn/types'
 import type { Repertoire } from '../repertoire'
 import { checkLineNames, createLineChecker, noMovesPlayed, playerIssue, readPublicLine, type CheckedGame } from './gameCheck'
-import { HistoryWriter, readHistory, type HistoryGame, type HistoryOptions } from './gameHistory'
+import { historyKey, HistoryWriter, infoOf, readHistory, readIndex, type HistoryGame, type HistoryOptions } from './gameHistory'
 import { RecentEncounters, type RecentSummary } from './recent'
 import { failure, providers, publicRecords, validateQuery, type GameQuery } from './gameSources'
+import { plural } from '../ui/format'
 
 export const gameLimit = 500
 
@@ -40,11 +41,15 @@ export async function loadPublicGames(
   onSnapshot?: (data: PublicSnapshot) => void,
   history?: HistoryOptions,
   encounterLimit?: number,
+  /** Also look for opponent deviations (date-range mode only). Rows then carry their game's
+   * provider, id and time, for links and newest-first lists. */
+  deviations = false,
 ): Promise<PublicSnapshot> {
   const range = validateQuery(query, mode === 'recent')
   const recent = range.allHistory ? new RecentEncounters(encounterLimit) : null
   const site = providers[range.provider]
-  const check = createLineChecker(rep, color, range.allHistory)
+  const scanDeviations = deviations && !recent
+  const check = createLineChecker(rep, color, range.allHistory, scanDeviations)
   const local = history?.action === 'saved'
   const writer = history?.kv.persistent && !local ? new HistoryWriter() : null
   const seen = new Set<string>()
@@ -104,18 +109,26 @@ export async function loadPublicGames(
     const date = new Date(time).toISOString().slice(0, recent ? 19 : 16).replace('T', ' ')
     const validated = { number: ++checked, white, black, date, error: '', result: row.result }
     if (recent) recent.add({ ...validated, time, encounters: row.encounters }, time)
-    else rows.push(validated)
+    else if (scanDeviations) {
+      rows.push({ ...validated, provider: range.provider, sourceId: range.provider + ':' + id, time, deviation: row.deviation, line })
+    } else rows.push(validated)
     return ''
   }
 
   report()
+  // What is saved before loading. The index first: a save in between then counts as a change.
+  const before = writer && history ? await readIndex(history.kv, historyKey(query, color, range.allHistory)) : undefined
   const prior = history && (local || writer) ? await readHistory(history, range, color) : undefined
+  const base = { value: prior ? infoOf(prior) : before }
   signal.throwIfAborted()
   let lastYield = performance.now()
+  // Every record the source returned, to check that none of the saved games is left out.
+  const returned = new Set<string>()
   try {
     const records = local && prior ? prior.games : publicRecords(range, signal, report, color, prior)
     for await (const game of records) {
       signal.throwIfAborted()
+      if (game?.id) returned.add(game.id)
       const reason = await compare(game)
       writer?.add(game)
       received++
@@ -165,5 +178,12 @@ export async function loadPublicGames(
   if (!received) return history.action === 'refresh'
     ? { ...result, cacheWarning: 'Saved games are unchanged.' }
     : result
-  return { ...result, ...await writer.save(history.kv, result.query, color, !!recent, limited) }
+  // Never save a shorter list over saved games the source left out this time: Chess.com can
+  // serve a monthly archive from its cache for hours, without games already saved (by this or
+  // another tab). Lichess returns saved games it did not download again, so this never applies.
+  const omitted = prior && !limited ? prior.games.filter((game) => !returned.has(game.id)).length : 0
+  if (omitted) {
+    return { ...result, cacheWarning: `${site} omitted ${plural(omitted, 'saved game')}. Saved games are unchanged. Retry later or reload from scratch.` }
+  }
+  return { ...result, ...await writer.save(history.kv, result.query, color, !!recent, limited, base) }
 }

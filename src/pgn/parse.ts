@@ -120,9 +120,18 @@ export function tokenize(text: string, onWarning?: (message: string, line: numbe
 const RESULTS = new Set(['1-0', '0-1', '1/2-1/2', '½-½', '*'])
 const MOVE_NUMBER_RE = /^(\d+)(\.+|…+)(.*)$/
 const LOOKS_LIKE_MOVE = /^(?:[PNBRQK]?[a-h]?[1-8]?[x:-]?[a-h][1-8](?:=?[NBRQnbrq])?|[O0o]-[O0o](?:-[O0o])?|--)[+#]?$/
+// Longest first so that "+=" is one evaluation. A final N can be a promotion.
+const EVALUATIONS = Object.keys(SYMBOL_TO_NAG)
+  .filter((symbol) => !/^[!?N]/.test(symbol))
+  .sort((a, b) => b.length - a.length)
 const FIGURINES: Record<string, string> = {
   '♔': 'K', '♚': 'K', '♕': 'Q', '♛': 'Q', '♖': 'R', '♜': 'R',
   '♗': 'B', '♝': 'B', '♘': 'N', '♞': 'N', '♙': '', '♟': '',
+}
+
+interface MoveNumber {
+  full: number
+  dots: string
 }
 
 interface Level {
@@ -136,6 +145,13 @@ interface Level {
   pending: string[]
   /** A variation was just closed at this level. */
   afterVariation: boolean
+  /** Explicit move number inside a variation, possibly separated from its SAN by comments. */
+  number?: MoveNumber
+}
+
+function matchesNumber(fen: string, number: MoveNumber): boolean {
+  const [, turn, , , , full] = fen.split(' ')
+  return Number(full) === number.full && (turn === 'w' ? number.dots === '.' : /^(?:\.\.\.|…)$/.test(number.dots))
 }
 
 function newNode(san: string, from: string, to: string, fen: string): MoveNode {
@@ -164,6 +180,18 @@ function normalizeFen(fen: string): string {
   if (parts.length === 4) parts.push('0', '1')
   else if (parts.length === 5) parts.push('1')
   return parts.join(' ')
+}
+
+// Positions whose moves the main-line rule in onMove reordered, with their moves as written.
+const writtenOrders = new WeakMap<MoveNode, MoveNode[]>()
+
+/**
+ * A position's moves in the order the file wrote them. The same array as `children`
+ * except where a variation reached the position before its outer line continued there.
+ * Saved reviews number moves in this order, as the released parser did.
+ */
+export function writtenOrder(node: MoveNode): MoveNode[] {
+  return writtenOrders.get(node) ?? node.children
 }
 
 /** Parses the whole text at once. */
@@ -205,6 +233,12 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
   const chess = new Chess()
   let loadedFen = ''
   const parentOf = new Map<MoveNode, MoveNode>()
+  // The shallowest line that played each move: 0 for the written main line, then the
+  // variation depth. A variation can reach a move before its outer line continues from
+  // it: a numbered reply before the main reply, 1.e4 (1...c5) e5, or a variation that
+  // repeats the move it replaces, 1.e4 e5 (1...e5 2.Nf3) 2.Nc3. Either way the outer
+  // line's move stays first among its siblings, so a variation never becomes the main line.
+  const depthOf = new WeakMap<MoveNode, number>()
 
   // State of the game being read.
   let fileGameNo = 0 // 1-based number of the game in the file (also counts skipped games)
@@ -335,7 +369,27 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
   function onMove(word: string, raw: string, line: number): void {
     const lv = level
     if (lv.skip) return
+    if (lv.number) {
+      const number = lv.number
+      lv.number = undefined
+      if (!matchesNumber(lv.cur.fen, number)) {
+        // Standard RAVs replace the preceding move. Some study exports instead
+        // put a reply before the main reply: 1.e4 (1...c5) e5. Only the first
+        // move can select that position. Never search for a board where SAN fits.
+        const outer = stack[stack.length - 1]
+        if (!lv.last && outer.last && matchesNumber(outer.cur.fen, number)) {
+          lv.cur = outer.cur
+        } else {
+          const label = `${number.full}${number.dots}${word}`
+          warn(`Unexpected move number in "${label}" after ${describe(lv.cur)}. Skipped the rest of this line.`, line, 'line')
+          lv.skip = true
+          return
+        }
+      }
+    }
     let san = word.replace(/[♔♕♖♗♘♙♚♛♜♝♞♟]/g, (ch) => FIGURINES[ch])
+    const evaluation = EVALUATIONS.find((symbol) => san.endsWith(symbol))
+    if (evaluation) san = san.slice(0, -evaluation.length)
     let glyphNag = 0
     const g = /^(.+?)([!?]{1,2})$/.exec(san)
     if (g) {
@@ -343,7 +397,9 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
       san = g[1]
     }
     if (san === 'Z0' || san === '0000' || san === '@@@@') san = '--'
-    const r = play(lv.cur.fen, san)
+    // chess.js also accepts coordinate notation, and can match only part of
+    // a malformed token in permissive mode. Require a complete move here.
+    const r = LOOKS_LIKE_MOVE.test(san) ? play(lv.cur.fen, san) : null
     if (!r) {
       const what = LOOKS_LIKE_MOVE.test(san) ? 'Illegal move' : 'Couldn’t read'
       warn(`${what} "${raw}" after ${describe(lv.cur)}. Skipped the rest of this line.`, line, 'line')
@@ -351,17 +407,29 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
       return
     }
     const parent = lv.cur
+    const depth = stack.length
     let node = parent.children.find((c) => c.san === r.san)
     if (!node) {
       node = newNode(r.san, r.from, r.to, r.fen)
       parent.children.push(node)
+      writtenOrders.get(parent)?.push(node)
       parentOf.set(node, parent)
+    }
+    depthOf.set(node, Math.min(depthOf.get(node) ?? depth, depth))
+    // Only deeper variations played the current first move: this line's move goes first.
+    // Otherwise siblings keep the order in which they were written.
+    const first = parent.children[0]
+    if (first !== node && (depthOf.get(first) ?? 0) > depth) {
+      if (!writtenOrders.has(parent)) writtenOrders.set(parent, [...parent.children])
+      parent.children.splice(parent.children.indexOf(node), 1)
+      parent.children.unshift(node)
     }
     if (lv.pending.length) {
       pushUnique(node.commentsBefore, lv.pending)
       lv.pending = []
     }
     if (glyphNag) addNag(node, glyphNag)
+    if (evaluation) addNag(node, SYMBOL_TO_NAG[evaluation])
     lv.cur = node
     lv.last = node
     lv.afterVariation = false
@@ -378,9 +446,11 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
     let w = raw
     const m = MOVE_NUMBER_RE.exec(w)
     if (m) {
+      if (stack.length && !level.skip) level.number = { full: Number(m[1]), dots: m[2] }
       w = m[3]
       if (!w) return
     }
+    if (level.number && (w === '...' || w === '…')) level.number.dots = w
     if (/^\d+$/.test(w) || /^[.…]+$/.test(w)) return
     if (Object.hasOwn(SYMBOL_TO_NAG, w)) {
       if (!level.skip && level.last) addNag(level.last, SYMBOL_TO_NAG[w])

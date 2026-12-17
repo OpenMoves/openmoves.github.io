@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
 import { rankedDepartures } from '../practice/departures'
 import { GameAccount, useAccount } from '../practice/GameAccount'
@@ -6,7 +6,9 @@ import { GameChecker } from '../practice/GameChecker'
 import { providers } from '../practice/gameSources'
 import { GameMode } from '../practice/GameQuiz'
 import { GameResults, StartingBoard, type GameBatch } from '../practice/GameResults'
-import { ComparisonMode, EncounterSettings, useEncounterSetting } from '../practice/ReviewOptions'
+import type { CheckedGame } from '../practice/gameCheck'
+import { OpponentDeviations, type BookPart } from '../practice/DeviationReview'
+import { ComparisonMode, EncounterSettings, ReplyWindowSettings, useEncounterSetting, useReplyWindow } from '../practice/ReviewOptions'
 import { combineBooks, createReview, extendsReview, type ReviewSource } from '../practice/reviewGames'
 import type { Repertoire } from '../repertoire'
 import { navigate, routeHref, type Route } from '../router'
@@ -16,9 +18,11 @@ import { AppHeader, Footer } from '../ui/Chrome'
 import { repertoireName, sideName } from '../ui/format'
 import { openPractice, useSlotInfos } from './actions'
 import { LoadingScreen, useTitle } from './common'
+import { useDismissed, warningKey } from './reviewNotices'
 import './games.css'
 
-type Book = { rep: Repertoire; settings: PracticeSettings }
+type Book = { rep: Repertoire; settings: PracticeSettings; parts: BookPart[] }
+type Mode = 'recent' | 'first' | 'opponent'
 type Selection = Record<Color, string[] | null>
 const slotId = (info: SlotInfo) => info.slot.id ?? 'legacy'
 
@@ -35,10 +39,10 @@ export function GamesPage({ route }: { route: Route }) {
     <LoadingScreen page="games" title="Opening repertoires" progress={null}
       error={failed ? 'Couldn’t read your repertoires.' : null} retry={refresh} />
   )
-  return <Workspace route={route} infos={infos} />
+  return <Workspace route={route} infos={infos} refresh={refresh} />
 }
 
-function Workspace({ route, infos }: { route: Route; infos: SlotInfo[] }) {
+function Workspace({ route, infos, refresh }: { route: Route; infos: SlotInfo[]; refresh(): Promise<void> }) {
   const [color, setColor] = useState<Color>(() => {
     if (route.color) return route.color
     const saved = preference('side')
@@ -53,7 +57,11 @@ function Workspace({ route, infos }: { route: Route; infos: SlotInfo[] }) {
     !selection[color] || selection[color].includes(slotId(info))), [selection, books, color])
   const [opened, setOpened] = useState<{ selected: SlotInfo[]; book?: Book; error?: string }>()
   const [retry, setRetry] = useState(0)
-  const book = opened?.selected === selected ? opened.book : undefined
+  // After a repertoire is saved, the same selection is read again. Until then, keep showing
+  // the book that is open, so an open search and its results stay on screen.
+  const ids = selected.map(slotId).join('\n')
+  const current = opened?.selected === selected || (!!opened?.book && opened.selected.map(slotId).join('\n') === ids)
+  const book = current ? opened?.book : undefined
   const error = opened?.selected === selected ? opened.error : undefined
 
   // Read the playable PGNs only when the book selection changes. Never save
@@ -68,7 +76,8 @@ function Workspace({ route, infos }: { route: Route; infos: SlotInfo[] }) {
     })).then((docs) => {
       if (!active) return
       const rep = docs.length === 1 ? docs[0].rep : combineBooks(docs.map((doc) => doc.rep))
-      setOpened({ selected, book: { rep, settings: docs[0].settings } })
+      const parts = docs.map((doc) => ({ slot: doc.slot, name: repertoireName(doc.fileName), rep: doc.rep }))
+      setOpened({ selected, book: { rep, settings: docs[0].settings, parts } })
     }).catch((err: Error) => {
       if (active) setOpened({ selected, error: err.message })
     })
@@ -99,7 +108,7 @@ function Workspace({ route, infos }: { route: Route; infos: SlotInfo[] }) {
         </div>
       </div>
       {!books.length ? (
-        <a className="link" href="#/practice">Add a {sideName(color)} repertoire in Practice</a>
+        <a className="link" href="#/practice">Add a {sideName(color)} repertoire in Study</a>
       ) : (
         <>
           <div className="book-list">
@@ -142,9 +151,10 @@ function Workspace({ route, infos }: { route: Route; infos: SlotInfo[] }) {
       <AppHeader page="games" />
       <main className="start-main game-page games-hub">
         {route.search && book ? (
-          <CustomSearch route={route} book={book} color={color} />
+          <CustomSearch route={route} book={book} color={color} onChanged={() => void refresh()} />
         ) : (
-          <SavedReview book={book} route={route} color={color} controls={controls} hasBooks={!!books.length} />
+          <SavedReview book={book} route={route} color={color} controls={controls} hasBooks={!!books.length}
+            onChanged={() => void refresh()} />
         )}
       </main>
       <Footer />
@@ -168,7 +178,7 @@ function ReviewHeading({ route, color, children }: { route: Route; color: Color;
           <>
             {route.color && (
               <a className="link small" href={routeHref({ page: 'practice', color: route.color, id: route.id })}>
-                ← Back to practice
+                ← Back to Study
               </a>
             )}
             {children}
@@ -192,28 +202,93 @@ function useDrill(route: Route, batch: GameBatch | null, change: (batch: GameBat
   return { practicing, start }
 }
 
-function CustomSearch({ route, book, color }: { route: Route; book: Book; color: Color }) {
+function CustomSearch({ route, book, color, onChanged }: { route: Route; book: Book; color: Color; onChanged(): void }) {
   const [batch, setBatch] = useState<GameBatch | null>(null)
   const drill = useDrill(route, batch, setBatch)
   return (
     <>
       <ReviewHeading route={route} color={color} />
       <GameChecker {...book} color={color} batch={batch} setBatch={setBatch}
-        practicing={drill.practicing} onPractice={drill.start} />
+        practicing={drill.practicing} onPractice={drill.start} onChanged={onChanged} />
     </>
   )
 }
 
-function SavedReview({ book, color, route, controls, hasBooks }: {
-  book?: Book; color: Color; route: Route; controls: React.ReactNode; hasBooks: boolean
+function siteMessage(site: string, message: string) {
+  return message.startsWith(site) ? message : site + ' · ' + message
+}
+
+// Errors keep a visible status even after closing the explanation. A
+// different source or failed request gets a fresh disclosure.
+function ReviewNotice({ title, messages }: { title: string; messages: string[] }) {
+  const [expanded, setExpanded] = useState(true)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const id = useId()
+  function dismiss() {
+    setExpanded(false)
+    trigger.current?.focus({ preventScroll: true })
+  }
+  return (
+    <section className="review-warning" aria-label="Review status" onKeyDown={e => {
+      if (e.key === 'Escape' && expanded) {
+        e.preventDefault()
+        dismiss()
+      }
+    }}>
+      <button className="link" ref={trigger} aria-expanded={expanded} aria-controls={id}
+        onClick={() => setExpanded(!expanded)}>
+        <span aria-hidden="true">{expanded ? '▾ ' : '▸ '}</span>{title}{!expanded && ' · Details'}
+      </button>
+      <div id={id} hidden={!expanded}>
+        {messages.map(message => <p key={message}>{message}</p>)}
+      </div>
+      {expanded && <button type="button" className="notice-close" aria-label="Dismiss review notice" onClick={dismiss}>
+        <span aria-hidden="true">×</span>
+      </button>}
+    </section>
+  )
+}
+
+// A closed warning leaves nothing behind, here or after a reload, until it changes.
+function PartialNotice({ messages, onDismiss }: { messages: string[]; onDismiss(): void }) {
+  return (
+    <section className="review-warning partial-notice" aria-label="Partial results" onKeyDown={e => {
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        e.preventDefault()
+        onDismiss()
+      }
+    }}>
+      <div>
+        <p className="notice-title">Partial results</p>
+        {messages.map(message => <p key={message}>{message}</p>)}
+      </div>
+      <button type="button" className="notice-close" aria-label="Close the partial results warning" onClick={onDismiss}>
+        <span aria-hidden="true">×</span>
+      </button>
+    </section>
+  )
+}
+
+function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
+  book?: Book; color: Color; route: Route; controls: React.ReactNode; hasBooks: boolean; onChanged(): void
 }) {
   const lichess = useAccount('lichess')
   const chesscom = useAccount('chesscom')
   const accounts = [lichess, chesscom]
-  const [recent, setRecent] = useState(() => preference('comparison') !== 'first')
+  const [mode, setMode] = useState<Mode>(() => {
+    const saved = preference('comparison')
+    return saved === 'first' || saved === 'opponent' ? saved : 'recent'
+  })
+  const recent = mode === 'recent'
+  // Opponent deviations look at the first departure in each game, from your opponent's side.
+  const opponent = mode === 'opponent'
   const encounters = useEncounterSetting()
+  const replies = useReplyWindow()
   const { limit } = encounters
-  const [quiz, setQuiz] = useState(false)
+  const [quizChoice, setQuiz] = useState(false)
+  const quiz = quizChoice && !opponent
+  const [notice, setNotice] = useState('')
+  const dismissed = useDismissed()
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 800px)').matches)
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
@@ -245,8 +320,8 @@ function SavedReview({ book, color, route, controls, hasBooks }: {
   const filterKey = JSON.stringify(included.map(a => [
     a.provider, a.username.trim(), a.selection?.source.start ?? 0, a.selection?.source.end ?? Infinity,
   ]))
-  const compare = useMemo(() => book && createReview(book.rep, color, recent, limit),
-    [book, color, recent, limit, filterKey])
+  const compare = useMemo(() => book && createReview(book.rep, color, recent, limit, opponent),
+    [book, color, recent, limit, opponent, filterKey])
   const job = useMemo(() => {
     if (!compare || invalid) return null
     const sources: ReviewSource[] = []
@@ -326,7 +401,7 @@ function SavedReview({ book, color, route, controls, hasBooks }: {
             keep = group ? { ...keep, group, detail: undefined } : undefined
           }
           return { job: active, batch: {
-            ...keep, rows: local.rows, local: { ...local, label, partial: '' }, player: '', includeUnnamed: false, recent,
+            ...keep, rows: local.rows, local: { ...local, label }, player: '', includeUnnamed: false, recent,
           } }
         })
       } catch (err) {
@@ -343,12 +418,55 @@ function SavedReview({ book, color, route, controls, hasBooks }: {
     }
   }, [active])
 
-  const partial = included.filter((a) => a.loaded?.history.partial).map((a) => a.site + ' · ' + a.loaded!.history.partial)
-  if (missing && job) partial.push('No saved games included from ' + missing + '.')
+  // An idle account is setup, and a busy account may still be between
+  // monthly archives. Neither is evidence that a comparison failed.
+  const warnings = included.flatMap(a => a.loaded?.history.partial
+    ? [{ key: warningKey(a.loaded.history), text: siteMessage(a.site, a.loaded.history.partial) }] : [])
+  const shown = warnings.filter(w => !dismissed.keys.includes(w.key))
+  const failed = included.filter(a => a.error)
+  const errors = failed.map(a => siteMessage(a.site, a.error))
+  if (error) errors.push(error)
+  // Results without a failed account are partial too. Closing a warning never hides that.
+  const missed = failed.filter(a => job && !a.loaded)
+  const partial = [...warnings.map(w => w.text), ...missed.map(a => siteMessage(a.site, a.error))].join(' ') || undefined
+  const errorTitle = missed.length ? 'Partial results' : 'Review error'
+  const errorKey = JSON.stringify([errors, failed.map(a => [a.provider, a.username, a.issueVersion])])
+  const announcement = [
+    errors.length ? errorTitle + '. ' + errors.join(' ') : '',
+    shown.length ? 'Partial results. ' + shown.map(w => w.text).join(' ') : '',
+  ].filter(Boolean).join(' ')
+  const progress = showFilters ? [] : accounts.filter(a => a.busy || a.message)
+  const notices = progress.length || errors.length || shown.length || notice ? (
+    // Below the board, so a notice never moves it.
+    <div className="review-notices">
+      {progress.map((a) => a.busy ? (
+        <div className="game-summary" key={a.provider}>
+          <span role="status">{siteMessage(a.site, a.progress)}</span>
+          <button className="btn" disabled={a.progress === 'Saving games…'} onClick={a.cancel}>Cancel</button>
+        </div>
+      ) : (
+        <p key={a.provider} className="muted" role="status">{siteMessage(a.site, a.message)}</p>
+      ))}
+      {!!errors.length && <ReviewNotice key={errorKey} title={errorTitle} messages={errors} />}
+      {!!shown.length && <PartialNotice messages={shown.map(w => w.text)} onDismiss={() => {
+        dismissed.dismiss(shown.map(w => w.key))
+        stage.current?.focus({ preventScroll: true })
+      }} />}
+      {notice && (
+        <p role="status" className="review-notice">
+          {notice} <button className="link" onClick={() => setNotice('')}>Dismiss</button>
+        </p>
+      )}
+    </div>
+  ) : null
   const comparison = (
-    <ComparisonMode recent={recent} onChange={next => {
-      setRecent(next)
+    <ComparisonMode recent={recent} opponent={opponent} onChange={next => {
+      setMode(next ? 'recent' : 'first')
       remember('comparison', next ? null : 'first')
+    }} onOpponent={() => {
+      if (batch) change({ ...batch, detail: undefined, allGames: false, canResume: false })
+      setMode('opponent')
+      remember('comparison', 'opponent')
     }} />
   )
   const sources = (
@@ -365,42 +483,43 @@ function SavedReview({ book, color, route, controls, hasBooks }: {
   )
   const choices = <div className="review-choices">{comparison}{controls}</div>
   return (
-    <>
-      <ReviewHeading route={route} color={color}>
-        {!drill.practicing && (
-          <GameMode quiz={quiz} onChange={(next) => {
-            if (batch) change({ ...batch, detail: undefined, allGames: false, canResume: false })
-            setDrawer(false)
-            setQuiz(next)
-          }} />
-        )}
-        {!unaided && (narrow || job) && (
-          <button className="btn filter-toggle" ref={toggle} aria-controls="review-filters"
-            aria-expanded={below ? undefined : showFilters}
-            onClick={() => {
-              if (!narrow) setCollapsed(!collapsed)
-              else if (drawer) closeDrawer(false)
-              else {
-                setEditingSetup(false)
-                setDrawer(true)
-                requestAnimationFrame(() => {
-                  // A tap or Tab may already have reached the username field.
-                  // Do not redirect its next keystroke to the drawer.
-                  if (!filters.current || filters.current.hidden || filters.current.contains(document.activeElement)) return
-                  const input = setup && filters.current.querySelector<HTMLInputElement>('.account-name input:enabled')
-                  const target = input || filters.current
-                  target?.focus({ preventScroll: true })
-                  target?.scrollIntoView({ block: 'nearest' })
-                })
-              }
-            }}>
-            {narrow ? drawer ? 'Close filters' : setup ? 'Set up games' : 'Filters'
-              : showFilters ? 'Hide filters' : 'Show filters'}
-          </button>
-        )}
-      </ReviewHeading>
-
-      <div className="review-workspace" data-filters={showFilters || undefined} data-below={below || undefined}>
+    <div className="review-workspace" data-filters={showFilters || undefined} data-below={below || undefined}>
+      {/* The left column: the heading, its mode switches and the filters. */}
+      <div className="review-side">
+        <ReviewHeading route={route} color={color}>
+          {!drill.practicing && !opponent && (
+            <GameMode quiz={quiz} onChange={(next) => {
+              if (batch) change({ ...batch, detail: undefined, allGames: false, canResume: false })
+              setDrawer(false)
+              setQuiz(next)
+            }} />
+          )}
+          {!unaided && (narrow || job) && (
+            <button className="btn filter-toggle" ref={toggle} aria-controls="review-filters"
+              aria-expanded={below ? undefined : showFilters}
+              onClick={() => {
+                if (!narrow) setCollapsed(!collapsed)
+                else if (drawer) closeDrawer(false)
+                else {
+                  setEditingSetup(false)
+                  setDrawer(true)
+                  requestAnimationFrame(() => {
+                    // A tap or Tab may already have reached the username field.
+                    // Do not redirect its next keystroke to the drawer.
+                    if (!filters.current || filters.current.hidden || filters.current.contains(document.activeElement)) return
+                    const input = setup && filters.current.querySelector<HTMLInputElement>('.account-name input:enabled')
+                    const target = input || filters.current
+                    target?.focus({ preventScroll: true })
+                    target?.scrollIntoView({ block: 'nearest' })
+                  })
+                }
+              }}>
+              {narrow ? drawer ? 'Close filters' : setup ? 'Set up games' : 'Filters'
+                : showFilters ? 'Hide filters' : 'Show filters'}
+            </button>
+          )}
+        </ReviewHeading>
+        {unaided && !drill.practicing && comparison}
         {!unaided && (
           <aside id="review-filters" className="review-filters" ref={filters} aria-label="Review filters"
             tabIndex={-1} hidden={!showFilters}
@@ -416,44 +535,42 @@ function SavedReview({ book, color, route, controls, hasBooks }: {
             }}>
             {choices}
             {sources}
-            {recent && <EncounterSettings {...encounters} />}
+            {opponent ? <ReplyWindowSettings {...replies} /> : recent && <EncounterSettings {...encounters} />}
             {narrow && (drawer || (editingSetup && !setup)) && (
               <button className="btn primary view-board" onClick={() => closeDrawer(true)}>View board</button>
             )}
           </aside>
         )}
-        <div className="review-stage" ref={stage} tabIndex={-1} role="region" aria-label="Game review">
-          {unaided && !drill.practicing && comparison}
-          {!showFilters && accounts.map((a) => a.busy ? (
-            <div className="game-summary" key={a.provider}>
-              <span role="status">{a.site} · {a.progress}</span>
-              <button className="btn" disabled={a.progress === 'Saving games…'} onClick={a.cancel}>Cancel</button>
-            </div>
-          ) : (a.error || a.message) && (
-            <p key={a.provider} className={a.error ? 'error' : 'muted'} role={a.error ? 'alert' : 'status'}>
-              {a.site} · {a.error || a.message}
-            </p>
-          ))}
-          {error && <p role="alert" className="error">{error}</p>}
-          {batch?.local && book ? (
-            <GameResults batch={{ ...batch, local: { ...batch.local, partial: partial.join(' ') } }}
-              rep={book.rep} settings={book.settings} color={color} onChange={change}
-              practicing={drill.practicing} onPractice={drill.start} />
-          ) : (
-            <StartingBoard color={color} settings={book?.settings}>
-              {reading && !job ? 'Reading saved games…'
-                : loading && !job && !invalid && book ? 'Loading ' + loading + '…'
-                : job ? !error && (status || 'Comparing saved games…')
-                : invalid ? 'Check the dates and times in Filters.'
-                : !hasBooks ? !showFilters || below ? <a className="link" href="#/practice">Add a {sideName(color)} repertoire in Practice</a> : null
-                : !book ? 'Select a repertoire to review.'
-                : setup ? 'Load games from Lichess or Chess.com, or use a PGN.'
-                : missing ? 'Load games for ' + missing + '.'
-                : 'Select Lichess, Chess.com or both.'}
-            </StartingBoard>
-          )}
-        </div>
       </div>
-    </>
+      <div className="review-stage" ref={stage} tabIndex={-1} role="region" aria-label="Game review">
+        {/* Always mounted, so a new warning or error is announced wherever it is shown. */}
+        <div className="review-live" aria-live="polite" aria-atomic="true">{announcement}</div>
+        {batch?.local && book && opponent ? (
+          <OpponentDeviations rows={batch.rows.filter((row): row is CheckedGame => !!row.result)}
+            color={color} window={replies.window} settings={book.settings} loading={batch.loading}
+            parts={book.parts} partial={partial} notices={notices}
+            onAdded={(message) => {
+              setNotice(message + ' Games through this position now count as prepared.')
+              onChanged()
+            }} />
+        ) : batch?.local && book ? (
+          <GameResults batch={batch} partial={partial} notices={notices}
+            rep={book.rep} settings={book.settings} color={color} onChange={change}
+            practicing={drill.practicing} onPractice={drill.start} />
+        ) : (
+          <StartingBoard color={color} settings={book?.settings} notices={notices}>
+            {reading && !job ? 'Reading saved games…'
+              : loading && !job && !invalid && book ? 'Loading ' + loading + '…'
+              : job ? !error && (status || 'Comparing saved games…')
+              : invalid ? 'Check the dates and times in Filters.'
+              : !hasBooks ? !showFilters || below ? <a className="link" href="#/practice">Add a {sideName(color)} repertoire in Study</a> : null
+              : !book ? 'Select a repertoire to review.'
+              : setup ? 'Load games from Lichess or Chess.com, or use a PGN.'
+              : missing ? 'Load games for ' + missing + '.'
+              : 'Select Lichess, Chess.com or both.'}
+          </StartingBoard>
+        )}
+      </div>
+    </div>
   )
 }

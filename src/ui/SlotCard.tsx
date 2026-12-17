@@ -1,4 +1,4 @@
-import { useState, type DragEvent } from 'react'
+import { useId, useState, type DragEvent } from 'react'
 import { removeSlot, useSlotInfos, useSlotUpload } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { countMoves } from '../practice/srs'
@@ -7,22 +7,27 @@ import { renameSlot, SIDES, store, type SlotInfo, type Tool } from '../storage/s
 import { ImportPanel } from './ImportPanel'
 import { RepertoireMenu } from './RepertoireMenu'
 import { formatSize, plural, repertoireName, sideName, timeAgo } from './format'
+import './studyList.css'
 
 export function RepertoireLibrary({ tool, library }: { tool: Tool; library: ReturnType<typeof useSlotInfos> }) {
   const { infos, failed, refresh } = library
   const reduced = useSlotInfos(tool === 'practice' ? 'reduce' : null)
+  // Reduce also lists the repertoires saved in Study, each opening its Reduce view.
+  const study = useSlotInfos(tool === 'reduce' ? 'practice' : null)
   if (failed)
     return (
       <LibraryError
         onRetry={() => {
           void refresh()
           if (reduced.failed) void reduced.refresh()
+          if (study.failed) void study.refresh()
         }}
       />
     )
   return (
     <>
       {reduced.failed && <LibraryError reduced onRetry={reduced.refresh} />}
+      {study.failed && <LibraryError study onRetry={study.refresh} />}
       <div className="slots">
         {SIDES.map((color) => (
           <SlotCard
@@ -31,6 +36,7 @@ export function RepertoireLibrary({ tool, library }: { tool: Tool; library: Retu
             color={color}
             files={infos?.filter((i) => i.slot.color === color)}
             reduced={reduced.infos?.filter((i) => i.slot.color === color) ?? []}
+            study={study.infos?.filter((i) => i.slot.color === color)}
             refresh={refresh}
           />
         ))}
@@ -39,10 +45,10 @@ export function RepertoireLibrary({ tool, library }: { tool: Tool; library: Retu
   )
 }
 
-function LibraryError({ reduced, onRetry }: { reduced?: boolean; onRetry(): void }) {
+function LibraryError({ reduced, study, onRetry }: { reduced?: boolean; study?: boolean; onRetry(): void }) {
   return (
     <div className="read-error" role="alert">
-      {reduced ? 'Couldn’t load reduced copies.' : 'Couldn’t read your repertoires.'}
+      {reduced ? 'Couldn’t load reduced copies.' : study ? 'Couldn’t load your Study repertoires.' : 'Couldn’t read your repertoires.'}
       <button className="btn" onClick={onRetry}>
         Retry
       </button>
@@ -55,10 +61,12 @@ interface Props {
   color: Color
   files?: SlotInfo[]
   reduced: SlotInfo[]
+  /** On the Reduce page: this side's repertoires saved in Study. */
+  study?: SlotInfo[]
   refresh(): Promise<void>
 }
 
-function SlotCard({ tool, color, files, reduced, refresh }: Props) {
+function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
   const { busy, error, upload, cancel, clearError } = useSlotUpload(tool)
   const [dragging, setDragging] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -151,6 +159,42 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
           )}
         </article>
       ))}
+      {!!study?.length && <StudyList files={study} disabled={!!busy || !!replace} />}
+    </section>
+  )
+}
+
+/** Study repertoires on the Reduce page. Each opens the same Reduce view as its Study card. */
+function StudyList({ files, disabled }: { files: SlotInfo[]; disabled: boolean }) {
+  const title = useId()
+  return (
+    <section className="study-list" aria-labelledby={title}>
+      <h3 id={title}>From Study</h3>
+      {files.map((info) => {
+        const name = repertoireName(info.meta.fileName)
+        return (
+          <article key={info.slot.id ?? 'legacy'} className="saved-repertoire" aria-label={info.meta.fileName}>
+            <div className="file-line">
+              <span className="file-icon" aria-hidden="true">
+                ♞
+              </span>
+              <div>
+                <strong title={info.meta.fileName}>{name}</strong>
+              </div>
+            </div>
+            <div className="row-actions">
+              <button
+                className="btn small primary"
+                disabled={disabled}
+                aria-label={'Reduce ' + name}
+                onClick={() => navigate({ page: 'reduce', ...info.slot, editPractice: true })}
+              >
+                Reduce →
+              </button>
+            </div>
+          </article>
+        )
+      })}
     </section>
   )
 }
@@ -239,10 +283,14 @@ function SavedFile({
             disabled={disabled}
             onClick={() => navigate({ page: tool, ...info.slot })}
           >
-            {tool === 'practice' ? 'Practice →' : info.review ? 'Continue →' : 'Review →'}
+            {tool === 'practice' ? 'Study →' : info.review ? 'Continue →' : 'Review →'}
           </button>
           {tool === 'practice' && (
             <>
+              <button className="btn small" disabled={disabled}
+                onClick={() => navigate({ page: 'practice', ...info.slot, quiz: true })}>
+                Practice
+              </button>
               <button className="btn small" disabled={disabled}
                 onClick={() => navigate({ page: 'reduce', ...info.slot, editPractice: true })}>
                 Reduce

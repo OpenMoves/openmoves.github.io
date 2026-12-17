@@ -1,11 +1,15 @@
-import { useEffect, useId, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useState } from 'react'
 import {
   DEFAULT_PRACTICE,
+  DefaultsChangedError,
   readSavedPracticeDefaults,
   savePracticeDefaults,
   store,
   type PracticeSettings,
+  type SeenDefaults,
 } from '../storage/slots'
+import { PRACTICE_DEFAULTS_KEY } from '../storage/keys'
+import { confirm } from '../ui/dialogs'
 import { ADVANCE_DELAYS, PAUSES, PLAYBACK_SPEEDS, playbackSpeed } from './playback'
 import { previewSounds, stopSounds, unlockAudio } from './sound'
 import { MAX_RETRY_GAP } from './srs'
@@ -214,7 +218,7 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
             />
           )}
           <Toggle
-            label="Practice positions I mix up"
+            label="Study positions I mix up"
             checked={s.comparePositions !== false}
             change={(comparePositions) => update({ comparePositions })}
           />
@@ -360,17 +364,50 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
   )
 }
 
+/** The defaults for new repertoires as the practice page last read or saved them. */
+export const DefaultsSeen = createContext<SeenDefaults | null>(null)
+
+/** Saves over the defaults the page last saw, or asks before replacing ones saved elsewhere. */
+async function saveDefaults(settings: PracticeSettings, seen: SeenDefaults | null): Promise<boolean> {
+  const own = seen ?? { value: await store().get(PRACTICE_DEFAULTS_KEY) }
+  for (;;) {
+    try {
+      await savePracticeDefaults(store(), settings, own)
+      return true
+    } catch (error) {
+      if (!(error instanceof DefaultsChangedError)) throw error
+      // Asked about these: they count as seen whatever the answer.
+      own.value = error.current
+      const replace = await confirm({
+        title: 'Replace the defaults saved in another tab?',
+        body: (
+          <p>
+            Settings for new repertoires were saved in another tab after this page opened. Replace them with
+            the settings shown here?
+          </p>
+        ),
+        ok: 'Replace',
+      })
+      if (!replace) return false
+    }
+  }
+}
+
 function Defaults({ settings, onSettings }: Pick<Props, 'settings' | 'onSettings'>) {
+  const seen = useContext(DefaultsSeen)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const apply = async (action: 'save' | 'load' | 'restore') => {
     setBusy(true)
     try {
       if (action === 'save') {
-        await savePracticeDefaults(store(), settings)
+        if (!(await saveDefaults(settings, seen))) {
+          setMessage('Defaults unchanged: the ones from the other tab stay.')
+          return
+        }
         setMessage(store().persistent ? 'Saved for new repertoires.' : 'Saved until you close this page.')
       } else {
-        const prefs = action === 'restore' ? DEFAULT_PRACTICE : await readSavedPracticeDefaults(store())
+        const prefs = action === 'restore' ? DEFAULT_PRACTICE : await readSavedPracticeDefaults(store(), seen ?? undefined)
         if (!prefs) {
           setMessage('No saved defaults yet.')
           return

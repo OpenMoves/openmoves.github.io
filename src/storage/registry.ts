@@ -74,7 +74,7 @@ export function localCategory(key: string): LocalCategory | null {
   if (key.startsWith(USERNAME_PREFIX) && Object.hasOwn(providers, key.slice(USERNAME_PREFIX.length))) return 'username'
   if (key.startsWith(REVIEW_PREFIX)) {
     const name = key.slice(REVIEW_PREFIX.length)
-    if (['side', 'comparison', 'encounters', 'books.w', 'books.b'].includes(name) || Object.hasOwn(providers, name) ||
+    if (['side', 'comparison', 'encounters', 'replyWindow', 'dismissed', 'books.w', 'books.b'].includes(name) || Object.hasOwn(providers, name) ||
         /^dates\.(lichess|chesscom)\.[a-z0-9_-]+$/i.test(name)) return 'review'
   }
   return null

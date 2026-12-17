@@ -2,6 +2,7 @@
 // https://lichess.org/api#tag/Games/operation/apiGamesUser
 // https://www.chess.com/news/view/published-data-api
 import { START_FEN, type Color } from '../pgn/types'
+import { invalidMoves, noMovesPlayed } from './gameCheck'
 
 export const providers = { lichess: 'Lichess', chesscom: 'Chess.com' }
 export type Provider = keyof typeof providers
@@ -161,6 +162,7 @@ interface LichessGame {
   initialFen?: string
   players?: { white?: LichessPlayer; black?: LichessPlayer }
   moves?: string
+  turns?: number
   error?: string
 }
 
@@ -178,6 +180,9 @@ function lichessGame(line: string): RecordData | null {
   if (!game || typeof game !== 'object') return null
   if (game.error) throw new Error('Lichess could not export these games. Check the username and dates.')
   const unfinished = ['created', 'started', 'aborted', 'noStart'].includes(field(game.status))
+  // An absent move list alone cannot prove a zero-ply result.
+  const empty = game.moves === '' && game.turns === 0 &&
+    ['resign', 'timeout', 'outoftime', 'draw'].includes(field(game.status))
   const standard = game.variant === 'standard' && (!game.initialFen || game.initialFen === START_FEN)
   return {
     id: field(game.id),
@@ -186,7 +191,7 @@ function lichessGame(line: string): RecordData | null {
     white: lichessName(game.players?.white),
     black: lichessName(game.players?.black),
     pgn: field(game.moves),
-    error: unfinished ? 'Unfinished or aborted' : standard ? '' : 'Non-standard games',
+    error: unfinished ? 'Unfinished or aborted' : !standard ? 'Non-standard games' : empty ? noMovesPlayed : '',
   }
 }
 
@@ -232,7 +237,7 @@ export async function* lichessById(ids: string[], signal: AbortSignal) {
     const batch = ids.slice(i, i + 300)
     const expected = new Set(batch)
     for await (const game of lichessRecords(url, signal, true, batch)) {
-      if (!game || !expected.has(game.id)) throw new Error('Invalid response checking unfinished Lichess games.')
+      if (!game || !expected.has(game.id)) throw new Error('Invalid response checking individual Lichess games.')
       yield game
     }
   }
@@ -319,7 +324,22 @@ async function archiveIndex(name: string, signal: AbortSignal) {
 
 type Stage = (message: string) => void
 
-async function* chessCom(range: RequestRange, signal: AbortSignal, stage: Stage, saved: RecordData[], limited: boolean, checkedAt?: number) {
+/** Called before each selected month, saved or fetched, then with null once
+ * every month has been yielded and before the final consistency checks. */
+export type MonthVisit = (month: string | null) => void
+
+export interface SavedRecords {
+  games: RecordData[]
+  limited: boolean
+  checkedAt?: number
+  /** Months known to be complete. When given, only these are reused. */
+  months?: ReadonlySet<string>
+}
+
+async function* chessCom(
+  range: RequestRange, signal: AbortSignal, stage: Stage, saved: RecordData[], limited: boolean,
+  checkedAt?: number, complete?: ReadonlySet<string>, visit?: MonthVisit,
+) {
   const { base, months, invalid } = await archiveIndex(range.name, signal)
   const selected = range.allHistory ? months : months.filter((month) => {
     const date = month.replace('/', '-')
@@ -343,11 +363,16 @@ async function* chessCom(range: RequestRange, signal: AbortSignal, stage: Stage,
     // A recent archive can still be cached by Chess.com after UTC month
     // rollover. Revisit it until a check at least a day after closing.
     const [year, monthNumber] = month.split('/').map(Number)
-    const settled = !checkedAt || checkedAt >= Date.UTC(year, monthNumber, 1) + day
-    const reuse = settled && month !== latest && month !== oldest && cached.get(month)
+    // A partial save names the months it finished; only those count as settled.
+    const settled = complete ? complete.has(month) : !checkedAt || checkedAt >= Date.UTC(year, monthNumber, 1) + day
+    // Revisit a damaged month on an explicit update, without redownloading
+    // the other closed archives or treating unsupported variants as damage.
+    const prior = cached.get(month)
+    const reuse = settled && month !== latest && month !== oldest && prior && !prior.some(g => g.error === invalidMoves)
     stage(`Chess.com · ${month} (${++n}/${selected.length})${reuse ? ' · saved' : ''}`)
+    visit?.(month)
     if (reuse) {
-      yield* reuse
+      yield* prior
       continue
     }
     const games: ChessComGame[] = await archive(base + month, signal, 'games')
@@ -361,6 +386,7 @@ async function* chessCom(range: RequestRange, signal: AbortSignal, stage: Stage,
       yield game
     }
   }
+  visit?.(null)
   if (saved.length && [...cached.keys()].some((month) => !selected.includes(month)))
     throw new Error('Saved months are missing from the Chess.com index. Retry or reload from scratch.')
   if (invalid) throw new Error(`Invalid Chess.com archive links (${invalid}). Some months could not be checked.`)
@@ -371,12 +397,13 @@ export function publicRecords(
   signal: AbortSignal,
   stage: Stage,
   color?: Color,
-  saved?: { games: RecordData[]; limited: boolean; checkedAt?: number },
+  saved?: SavedRecords,
+  visit?: MonthVisit,
 ) {
   const games = saved?.games ?? []
   return range.provider === 'lichess'
     ? lichess(range, signal, color, games, stage)
-    : chessCom(range, signal, stage, games, !!saved?.limited, saved?.checkedAt)
+    : chessCom(range, signal, stage, games, !!saved?.limited, saved?.checkedAt, saved?.months, visit)
 }
 
 export function failure(err: unknown, site: string) {

@@ -114,7 +114,9 @@ describe('parsePgn', () => {
     const { games } = parsePgn('1. e4 e5 (1... e5 2. Nf3) (1... c5) 2. Bc4 *')
     const e4 = games[0].root.children[0]
     expect(sans(e4)).toEqual(['e5', 'c5'])
-    expect(sans(e4.children[0])).toEqual(['Nf3', 'Bc4'])
+    // The written main line continues 2.Bc4; the variation's 2.Nf3 stays a variation.
+    expect(sans(e4.children[0])).toEqual(['Bc4', 'Nf3'])
+    expect(mainline(games[0].root)).toEqual(['e4', 'e5', 'Bc4'])
   })
 
   it('starts from a FEN header', () => {
@@ -200,6 +202,117 @@ describe('parsePgn', () => {
     const { games, warnings } = parsePgn(SAMPLE_PGN)
     expect(warnings).toEqual([])
     expect(games.length).toBeGreaterThan(0)
+  })
+})
+
+describe('annotated study exports', () => {
+  it('keeps attached evaluations, quality marks, comments and the following moves', () => {
+    const { games, warnings } = parsePgn(
+      '1.e4 e5 (1...c5!?⩲ {note} 2.Nf3⩱ d6!= 3.d4± cxd4∓ 4.Nxd4∞) 2.Nf3+- Nc6-+ *',
+    )
+    expect(warnings).toEqual([])
+    const e4 = games[0].root.children[0]
+    let node = e4.children[1]
+    expect(node.commentsAfter).toEqual(['note'])
+    for (const nags of [[5, 14], [15], [1, 10], [16], [17], [13]]) {
+      expect(node.nags).toEqual(nags)
+      node = node.children[0]
+    }
+    const nf3 = e4.children[0].children[0]
+    expect(nf3.nags).toEqual([18])
+    expect(nf3.children[0].nags).toEqual([19])
+    const text = writeGame([], games[0].root, '*', { comments: true, nags: true })
+    expect(shape(parsePgn(text).games[0].root)).toEqual(shape(games[0].root))
+  })
+
+  it('keeps check, mate, promotion, castling and disambiguation separate from symbols', () => {
+    const { games, warnings } = parsePgn('1.f3 e5 2.g4 Qh4#-+ *\n' +
+      '[FEN "7k/4P3/8/8/8/8/8/K7 w - - 0 40"]\n40.e8=Q+!± (40.e8=N⩱) *\n' +
+      '1.d4 d5 2.Nf3 Nf6 3.Nbd2⩲ e6 4.e3 Be7 5.Bd3 O-O∓ *')
+    expect(warnings).toEqual([])
+    expect(mainline(games[0].root).at(-1)).toBe('Qh4#')
+    expect(sans(games[1].root)).toEqual(['e8=Q+', 'e8=N'])
+    expect(games[1].root.children.map((n) => n.nags)).toEqual([[1, 16], [15]])
+    expect(mainline(games[2].root).slice(4)).toEqual(['Nbd2', 'e6', 'e3', 'Be7', 'Bd3', 'O-O'])
+  })
+
+  it('distinguishes replacements from early replies, including nested and adjacent variations', () => {
+    const { games, warnings } = parsePgn(
+      '1.e4 ({before} 1... {more} c5 (2.Nf3 (2…Nc6) d6) (1...e6) 2.Nc3 Nc6)' +
+      ' (1. d4 d5) (1… d5) {main} e5 2.Nf3 *',
+    )
+    expect(warnings).toEqual([])
+    const root = games[0].root
+    expect(mainline(root)).toEqual(['e4', 'e5', 'Nf3'])
+    expect(sans(root)).toEqual(['e4', 'd4'])
+    const e4 = root.children[0]
+    expect(sans(e4)).toEqual(['e5', 'c5', 'e6', 'd5'])
+    expect(e4.children[0].commentsBefore).toEqual(['main'])
+    const c5 = e4.children[1]
+    expect(c5.commentsBefore).toEqual(['before', 'more'])
+    expect(sans(c5)).toEqual(['Nc3', 'Nf3'])
+    expect(sans(c5.children[1])).toEqual(['d6', 'Nc6'])
+  })
+
+  it('uses the numbered side even when both sides could play the SAN', () => {
+    const { games, warnings } = parsePgn('1.e4 e6 2.d4 d5 (3.e5 c5) (2...e5) 3.Nc3 *')
+    expect(warnings).toEqual([])
+    const d4 = games[0].root.children[0].children[0].children[0]
+    expect(sans(d4)).toEqual(['d5', 'e5'])
+    expect(d4.children[1].from).toBe('e6')
+    expect(sans(d4.children[0])).toEqual(['Nc3', 'e5'])
+    expect(d4.children[0].children[1].from).toBe('e4')
+  })
+
+  it('keeps the principal continuation first across duplicate reply prefixes and custom starts', () => {
+    const { games, warnings } = parsePgn(
+      '[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 17"]\n' +
+      '17...c5 (18. Nf3 d6) (17...e5) 18.Nf3 Nc6 *',
+    )
+    expect(warnings).toEqual([])
+    expect(mainline(games[0].root)).toEqual(['c5', 'Nf3', 'Nc6'])
+    expect(sans(games[0].root.children[0].children[0])).toEqual(['Nc6', 'd6'])
+  })
+
+  it('rejects wrong sides and incompatible numbers without guessing another legal position', () => {
+    const { games, warnings } = parsePgn(
+      '1.e4 (c5) (1...d4) (1.d5) (2...e5) (1...c5 2.Nf3 2.d6) (1...e6) e5 *',
+    )
+    expect(warnings).toHaveLength(5)
+    expect(warnings.every((w) => w.skipped === 'line')).toBe(true)
+    expect(warnings[3].message).toContain('Unexpected move number')
+    expect(warnings[4].message).toContain('2.d6')
+    const root = games[0].root
+    expect(sans(root)).toEqual(['e4'])
+    expect(sans(root.children[0])).toEqual(['e5', 'c5', 'e6'])
+    expect(mainline(root.children[0].children[1])).toEqual(['Nf3'])
+  })
+
+  it('stops at an illegal or malformed token and resumes only at a real boundary', () => {
+    const { games, warnings } = parsePgn(
+      '1.e4 e5 (1...c5 2.Nf3 Nc6 (2...Qz9⩲ {) (} 2...d6 (2...e6)) (2...g6) 3.d4)\n' +
+      '(1...e7e6junk±) (1...e4!⩲) (1...d5) 2.Nf3 Nc6 *\n' +
+      '1.d4 d5 2.Qz9 (2.c4) 2.Nf3 *\n[Event "Next"]\n1.c4 c5 *',
+    )
+    expect(warnings.map((w) => [w.game, w.line])).toEqual([[1, 1], [1, 2], [1, 2], [2, 3]])
+    expect(warnings.every((w) => w.message.includes('Skipped the rest of this line.'))).toBe(true)
+    const e4 = games[0].root.children[0]
+    expect(sans(e4)).toEqual(['e5', 'c5', 'd5'])
+    const nf3 = e4.children[1].children[0]
+    expect(sans(nf3)).toEqual(['Nc6', 'g6'])
+    expect(mainline(nf3)).toEqual(['Nc6', 'd4'])
+    expect(games.map((g) => mainline(g.root))).toEqual([['e4', 'e5', 'Nf3', 'Nc6'], ['d4', 'd5'], ['c4', 'c5']])
+  })
+
+  it('keeps study analysis out of played games, including before the main reply', async () => {
+    const pgn = '1. e4 (1. ... c5 ; ignore )\n2.Nf3) (1...Qz9) 1. e5 2.Nf3 *'
+    const study = await parsePgnAsync(pgn)
+    expect(study.warnings).toHaveLength(1)
+    expect(sans(study.games[0].root.children[0])).toEqual(['e5', 'c5'])
+    const played = await parsePgnAsync(pgn, undefined, { mainlineOnly: true })
+    expect(played.warnings).toEqual([])
+    expect(mainline(played.games[0].root)).toEqual(['e4', 'e5', 'Nf3'])
+    expect(sans(played.games[0].root.children[0])).toEqual(['e5'])
   })
 })
 

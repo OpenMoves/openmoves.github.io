@@ -4,15 +4,23 @@ import { TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
 import { moveComments, uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
+import { EvalFrame, EvalLine, ReviewEngine } from '../ui/Evaluation'
 import { lineText, moveText, sideName } from '../ui/format'
 import { playMove, unlockAudio } from './sound'
 
+export type KeyboardEntry = { open: boolean; setOpen(open: boolean): void }
+
 interface Props {
+  entry?: KeyboardEntry
   start: RNode
   moveNo: number
   color: Color
   settings: PracticeSettings
   practicing: boolean
+  /** Where wide layouts show the analysis, beside the board. */
+  engineSlot?: HTMLElement | null
+  /** That place, when it is the top of this position's details. */
+  slot?: ReactNode
   keyboard: boolean
   toolbar: ReactNode
   feedback: ReactNode
@@ -23,7 +31,7 @@ interface Props {
 /** Follow the repertoire graph one move at a time. Transposed branches can
  * come from other chapters, so carry forward the game's move number. */
 export function Continuation({
-  start, moveNo, color, settings, practicing, keyboard, toolbar, feedback, onReplay, onPractice,
+  start, moveNo, color, settings, practicing, engineSlot, slot, keyboard, entry, toolbar, feedback, onReplay, onPractice,
 }: Props) {
   const [path, setPath] = useState([start])
   const [typing, setTyping] = useState(keyboard)
@@ -37,6 +45,8 @@ export function Continuation({
   const number = (i: number) => moveNo + Math.floor((i + (color === 'b' ? 1 : 0)) / 2)
   const notation = (move: RNode, i: number) => ({ san: move.san, color: move.color, moveNo: number(i) })
   const line = lineText(path.map(notation))
+  const fen = attempt?.after ?? current.fen
+  const area = practicing ? 'drill' : 'analysis'
 
   useEffect(() => {
     if (!attempt) return
@@ -73,19 +83,22 @@ export function Continuation({
   return (
     <>
       <div className="position-diagram">
-        <div role="group" className="analysis-board" aria-label={line + ' · ' + sideName(current.turn) + ' to move'}>
-          <TrainingBoard
-            fen={attempt?.after ?? current.fen}
-            last={attempt ?? current}
-            color={color}
-            playBoth
-            enabled={!attempt && !!options.length}
-            coordinates={settings.coordinates}
-            showLegalMoves={settings.showLegalMoves}
-            highlightLastMove={settings.highlightLastMove}
-            onPlay={(move) => play(move)}
-          />
-        </div>
+        <EvalFrame area={area} fen={fen} orientation={color}>
+          <div role="group" className="analysis-board" aria-label={line + ' · ' + sideName(current.turn) + ' to move'}>
+            <TrainingBoard
+              fen={fen}
+              last={attempt ?? current}
+              color={color}
+              playBoth
+              enabled={!attempt && !!options.length}
+              coordinates={settings.coordinates}
+              showLegalMoves={settings.showLegalMoves}
+              highlightLastMove={settings.highlightLastMove}
+              onPlay={(move) => play(move)}
+            />
+          </div>
+        </EvalFrame>
+        {practicing ? <EvalLine area={area} fen={fen} /> : <ReviewEngine fen={fen} slot={engineSlot} />}
         <div className="drill-path">
           <span>{line}</span>
           {path.length > 1 && (
@@ -94,6 +107,7 @@ export function Continuation({
         </div>
       </div>
       <section className="card study-panel departure-info">
+        {slot}
         {toolbar}
         <div className="analysis-feedback" aria-live="polite">
           {path.length === 1 ? feedback : <h2>In prep · {moveText(notation(current, path.length - 1))}</h2>}
@@ -127,6 +141,7 @@ export function Continuation({
               )}
               <MoveEntry
                 key={path.length}
+                entry={entry}
                 fen={current.fen}
                 busy={!!attempt}
                 autoFocus={typing}
@@ -135,21 +150,30 @@ export function Continuation({
             </>
           )}
         </div>
-        <button className="btn" onClick={onReplay}>Play again</button>
-        {!practicing && <button className="btn" onClick={onPractice}>Practice this position</button>}
+        <div className="continuation-actions">
+          <button className="btn" onClick={onReplay}>Play again</button>
+          {!practicing && <button className="btn" onClick={onPractice}>Practice this position</button>}
+        </div>
       </section>
     </>
   )
 }
 
-export function MoveEntry({ fen, busy, autoFocus, onPlay }: {
+/**
+ * entry: a typed move behind a "Type a move" control. reveal: that control is out of
+ * sight until the keyboard reaches it, so pointer and touch players see only the board.
+ */
+export function MoveEntry({ fen, busy, autoFocus, entry, reveal, onPlay }: {
+  entry?: KeyboardEntry
+  reveal?: boolean
   fen: string
   busy: boolean
   autoFocus?: boolean
   onPlay(move: Move): void
 }) {
   const [invalid, setInvalid] = useState(false)
-  return (
+  const [opened, setOpened] = useState(false)
+  const form = (
     <form
       className="analysis-move"
       onSubmit={(event) => {
@@ -171,10 +195,25 @@ export function MoveEntry({ fen, busy, autoFocus, onPlay }: {
         onPlay(move)
       }}
     >
-      <input autoFocus={autoFocus} aria-label="Your move" placeholder="Type a move" autoComplete="off" autoCapitalize="off" spellCheck={false}
+      <input autoFocus={autoFocus || opened} aria-label="Your move" placeholder="Type a move" autoComplete="off" autoCapitalize="off" spellCheck={false}
         required readOnly={busy} onInput={() => setInvalid(false)} aria-invalid={invalid} />
       <button className="btn" disabled={busy}>Play</button>
       {invalid && <span role="alert" className="error">Enter a legal move in chess notation.</span>}
     </form>
+  )
+  if (!entry) return form
+  if (reveal) return entry.open ? form : (
+    <button type="button" className="link move-keyboard-reveal" onClick={() => {
+      setOpened(true)
+      entry.setOpen(true)
+    }}>
+      Type a move
+    </button>
+  )
+  return (
+    <details className="move-keyboard" open={entry.open} onToggle={e => entry.setOpen(e.currentTarget.open)}>
+      <summary>Type a move</summary>
+      {form}
+    </details>
   )
 }

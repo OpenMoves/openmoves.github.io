@@ -117,7 +117,7 @@ function inventoryLines(inventory: Inventory): [label: string, detail: string][]
     const white = items.filter((r) => r.color === 'w').length
     const sides = [white && `${white} White`, items.length - white && `${items.length - white} Black`].filter(Boolean)
     const extra = tool === 'practice' ? ', with progress and settings' : ', with your review'
-    const label = tool === 'practice' ? 'Practice' : 'Reduce'
+    const label = tool === 'practice' ? 'Study' : 'Reduce'
     const count = `${plural(items.length, 'repertoire')} (${sides.join(', ')})`
     lines.push([label, `${count}${extra}: ${names(items.map((r) => r.name))}`])
   }
@@ -596,10 +596,7 @@ export function DataPage() {
       <main className="start-main data-page">
         <section className="hero">
           <h1>Your data</h1>
-          <p>
-            OpenMoves saves your repertoires, progress and settings in this browser only. There’s no account or online
-            copy. A backup file keeps them safe and moves them to another browser or device.
-          </p>
+          <p>Saved in this browser only, with no account or online copy. A backup file keeps it safe or moves it to another device.</p>
         </section>
         {stale?.here && !pending && !deleting && (
           <p className="warn" role="alert">
@@ -613,8 +610,8 @@ export function DataPage() {
         )}
         {!persistent && (
           <p className="warn" role="alert">
-            <strong>Temporary session.</strong> This browser isn’t saving OpenMoves data, so everything here disappears
-            when you reload or close the tab. Create a backup before you leave.
+            <strong>Temporary session.</strong> Nothing is being saved: reloading or closing this tab loses it. Back up
+            before you leave.
           </p>
         )}
 
@@ -625,19 +622,19 @@ export function DataPage() {
           <h2 id="data-saved">Saved in this browser</h2>
           <InventoryList
             inventory={inventory}
-            empty="Nothing yet. Repertoires, progress and settings appear here once you add a repertoire."
+            empty="Nothing yet. Your repertoires, progress and settings appear here."
           />
         </section>
 
         <div className="data-actions">
           <section className="card data-card" aria-labelledby="data-backup">
             <h2 id="data-backup">Back up</h2>
-            <p>Download everything above as one file: repertoires, progress, saved games, usernames and settings.</p>
+            <p>Download everything above as one file.</p>
             <BackupButton primary />
           </section>
           <section className="card data-card" aria-labelledby="data-restore">
             <h2 id="data-restore">Restore</h2>
-            <p>Replace the data in this browser with a backup file. You’ll see what it contains first.</p>
+            <p>Replace this browser’s data with a backup. You’ll see what it contains first.</p>
             <button
               className="btn"
               disabled={!persistent || !!stale}
@@ -673,10 +670,7 @@ export function DataPage() {
 
         <section className="card data-card data-danger" aria-labelledby="data-delete">
           <h2 id="data-delete">Delete all data</h2>
-          <p>
-            Permanently delete everything OpenMoves saved in this browser. Backup files you’ve downloaded aren’t
-            affected.
-          </p>
+          <p>Permanently deletes everything saved here. Downloaded backups aren’t affected.</p>
           {!persistent && <p className="muted small">Deletion needs access to saved data. Close this tab to discard temporary changes.</p>}
           <button className="btn danger-outline" disabled={!persistent || !!stale} onClick={() => { selection.current++; setDeleting(true) }}>
             Delete all data…

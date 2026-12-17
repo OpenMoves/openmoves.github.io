@@ -25,7 +25,7 @@ function ReduceHome() {
         <section className="hero">
           <h1>Choose lines to keep</h1>
           {library.infos?.length === 0 && (
-            <p>Choose a side and import a repertoire. Remove variations before you practice or export.</p>
+            <p>Choose a side and import a repertoire. Remove variations before you study or export.</p>
           )}
         </section>
         <StorageNote />

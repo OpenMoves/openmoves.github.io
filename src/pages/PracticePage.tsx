@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Color } from '../pgn/types'
 import { PracticeScreen } from '../practice/PracticeScreen'
-import { navigate } from '../router'
+import { navigate, useRoute } from '../router'
 import type { Guard } from '../storage/generation'
 import { currentStore, storageGuard, type Slot } from '../storage/slots'
 import { BrowseOpenings } from '../ui/BrowseOpenings'
@@ -45,8 +45,9 @@ type State =
 function PracticeSlot({ color, id }: Slot) {
   const [state, setState] = useState<State>({ kind: 'loading', progress: null })
   const [attempt, setAttempt] = useState(0)
+  const { quiz } = useRoute()
   // A pasted repertoire can be named after the exact moves we're asking for.
-  useTitle(`OpenMoves · Practice · ${sideName(color)}`)
+  useTitle(`OpenMoves · ${quiz ? 'Practice' : 'Study'} · ${sideName(color)}`)
 
   useEffect(() => {
     // Keep delayed saves bound to the storage generation that opened this file,

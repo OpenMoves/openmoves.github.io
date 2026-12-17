@@ -186,13 +186,14 @@ describe('what OpenMoves saves', () => {
     saveGameUsername('chesscom', 'Robin_2')
     remember('comparison', 'first')
     remember('encounters', '9')
-    for (const key of ['lichess', 'chesscom', 'books.w', 'books.b', 'side']) remember(key, 'test')
+    remember('replyWindow', '5')
+    for (const key of ['lichess', 'chesscom', 'books.w', 'books.b', 'side', 'dismissed']) remember(key, 'test')
     rememberWindow(
       { provider: 'lichess', username: 'Wren' },
       { from: '2020-01-01', to: '2024-12-31' },
       { dates: { from: '2021-01-01', to: '2024-12-31' }, times: { from: '00:00', to: '23:59' } },
     )
-    expect(ls.map.size).toBe(12)
+    expect(ls.map.size).toBe(14)
     for (const key of ls.map.keys()) {
       expect(localCategory(key), key).not.toBeNull()
       expect(localCategory(key), key).not.toBe('unknown')
@@ -389,8 +390,8 @@ describe('older and partial backups', () => {
     }
     const parsed = parseBackup(JSON.stringify(file))
     expect(parsed.skipped).toEqual([
-      'Practice White: damaged progress',
-      'Practice Black: damaged PGN',
+      'Study White: damaged progress',
+      'Study Black: damaged PGN',
       'Unrecognized item: practice/white/nothex/meta',
       'Damaged saved games: Lichess · wren',
       'Unrecognized preference: openmoves.review.v1.comparison',

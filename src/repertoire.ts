@@ -12,10 +12,11 @@
 //    your 3.Nf3 lines transpose into).
 
 import { chapterTitles } from './pgn/headers'
+import { writtenOrder } from './pgn/parse'
 import type { Color, Game, MoveNode } from './pgn/types'
 
 export interface RNode {
-  /** Preorder index in the tree; stable for a given PGN text. */
+  /** Preorder index in the tree; stable for a given PGN text. Saved reviews use `savedIds`. */
   id: number
   san: string
   from: string
@@ -191,6 +192,53 @@ export function buildRepertoire(games: Game[]): Repertoire {
   }
   rep.original = { ...totals(rep), chapters: games.length }
   return rep
+}
+
+/** Saved ids of the tree nodes and positions, by id, and the nodes and positions by saved id. */
+export interface SavedIds {
+  node: number[]
+  position: number[]
+  nodes: RNode[]
+  positions: PNode[]
+}
+
+const savedIdCache = new WeakMap<Repertoire, SavedIds | null>()
+
+/**
+ * Saved reviews number nodes and positions with every position's moves in the order the
+ * file wrote them, as the released parser kept them. The parser now moves an outer line's
+ * move first when a variation reached that position earlier (1.e4 e5 (1...e5 2.Nf3) 2.Nc3),
+ * so those files number differently in memory. Null when the numbering is the same.
+ */
+export function savedIds(rep: Repertoire): SavedIds | null {
+  const cached = savedIdCache.get(rep)
+  if (cached !== undefined) return cached
+  let ids: SavedIds | null = null
+  if (rep.nodes.some((n) => n.sources.some((s) => writtenOrder(s) !== s.children))) {
+    // Number the tree as buildRepertoire does, with each game's moves in written order.
+    const nodes: RNode[] = []
+    const stack = [...rep.roots].reverse()
+    while (stack.length) {
+      const n = stack.pop()!
+      nodes.push(n)
+      const children: RNode[] = []
+      for (const src of n.sources) {
+        for (const child of writtenOrder(src)) {
+          const d = rep.nodeOf.get(child)!
+          if (!children.includes(d)) children.push(d)
+        }
+      }
+      for (let i = children.length - 1; i >= 0; i--) stack.push(children[i])
+    }
+    const positions = [...new Set(nodes.map((n) => n.pos))]
+    const node: number[] = []
+    const position: number[] = []
+    nodes.forEach((n, i) => (node[n.id] = i))
+    positions.forEach((p, i) => (position[p.id] = i))
+    ids = { node, position, nodes, positions }
+  }
+  savedIdCache.set(rep, ids)
+  return ids
 }
 
 // ---- switches ---------------------------------------------------------------------------

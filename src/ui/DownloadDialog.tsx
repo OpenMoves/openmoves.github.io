@@ -118,7 +118,7 @@ export function DownloadDialog({ rep, fileName, title, onPractice, practiceIssue
             className="btn primary"
             disabled={!!practiceIssue}
             onClick={() => onPractice(result.text, mode)}
-            title={practiceIssue ?? 'Open this PGN in Practice'}
+            title={practiceIssue ?? 'Open this PGN in Study'}
           >
             Add to my repertoire
           </button>

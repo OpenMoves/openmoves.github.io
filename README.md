@@ -1,21 +1,22 @@
 # OpenMoves
 
-Practice your opening repertoire one decision at a time. Trim it to the variations you want to learn.
+Study and practice your opening repertoire one decision at a time. Trim it to the variations you want to learn.
 
 [OpenMoves](https://openmoves.github.io/) · [Source on GitHub](https://github.com/OpenMoves/openmoves.github.io)
 
-OpenMoves opens in **Practice**. It mixes positions from your PGN and schedules reviews for
-each move you play. **Review mistakes** shows where your games departed from your
+OpenMoves opens in **Study**. It mixes positions from your PGN and schedules reviews for
+each move you play. **Practice** quizzes you on random positions from the same selection
+without changing that schedule. **Review mistakes** shows where your games departed from your
 current repertoire. **Reduce** lets you switch off variations and download a smaller
-PGN or send it straight to Practice.
+PGN or send it straight to Study.
 
-Practice and Reduce let you save multiple repertoires for White and Black. Each repertoire has
+Study and Reduce let you save multiple repertoires for White and Black. Each repertoire has
 its own settings, progress and link in this browser. OpenMoves needs no account.
 
 ## Next shortcuts
 
 Press **→**, **↓**, **Space** or **Enter** (Return) to activate the enabled
-**Next** button in Practice, Review mistakes, Explore lines or Reduce. In a
+**Next** button in Study, Practice, Review mistakes, Explore lines or Reduce. In a
 paired review the first press opens the comparison and the next continues.
 In game review, Next changes the position even while you explore a reply.
 The ranked list keeps its arrow keys, Home and End. Space and Enter still
@@ -24,9 +25,9 @@ Move focus out of the field to use the shortcuts.
 
 ## Add a repertoire
 
-Choose White or Black in Practice or Reduce. To add another repertoire on that side, click
+Choose White or Black in Study or Reduce. To add another repertoire on that side, click
 **+ Add repertoire**. Scroll the list of public Lichess openings for that side or search by name,
-moves (e.g. `1.e4 c5`) or author. In Practice, **Browse openings** searches both sides.
+moves (e.g. `1.e4 c5`) or author. In Study, **Browse openings** searches both sides.
 Click the author’s name to view the source on Lichess. **Import** adds a new repertoire
 for the side shown in the current tool.
 
@@ -37,16 +38,16 @@ You can also **Upload PGN**, use a **Lichess link**, **Paste PGN**, drop a file 
 side you want or try a sample.
 For pasted PGNs, enter a name or let OpenMoves use the PGN headers or first moves.
 If an invalid move cuts a line short, **Partial PGN import** shows where it stopped.
-You can practice the valid moves or use **Replace** to import a corrected copy.
+You can study the valid moves or use **Replace** to import a corrected copy.
 
 For Lichess, paste a public study link or its eight-character ID. A chapter link imports
 the whole study by default. Select **Only this chapter** to import just the linked chapter.
 OpenMoves downloads a copy through the [Lichess study export API](https://lichess.org/api#tag/Studies/operation/studyAllChaptersPgn).
 Edits on Lichess won’t change that copy automatically. Use **Replace** to import an update.
 For a private study, upload the exported PGN if you have access to it. OpenMoves never sends
-your PGN files or practice history to Lichess.
+your PGN files or Study progress to Lichess.
 
-## Practice
+## Study
 
 1. Open any repertoire, including a PGN with several moves for your side in one position.
    To use a saved reduction, select the repertoire and choose **Use reduced copy**.
@@ -55,7 +56,7 @@ your PGN files or practice history to Lichess.
    **Learn** continues through the new moves in your selection, with one retry for
    each shown or missed move. When the drill runs out of moves, you return to setup.
    **End session** stops early. To switch tools, use the tabs above the board.
-   OpenMoves waits for your answers to save before you leave. **Keep practicing**
+   OpenMoves waits for your answers to save before you leave. **Keep studying**
    returns to the current position. Leaving ends the session.
 3. By default, play your side from the start to reach each new move. The trainer plays the
    opponent's replies. Once you reach the new move, play it to finish the exercise.
@@ -70,15 +71,34 @@ your saved preferences. These shortcuts leave your preferences unchanged.
 
 **Explore lines** shows both sides of a chapter. Use the arrow keys to step through
 the moves, select a variation, or jump to the next PGN comment. **View** beside a
-move opens its source line. During practice, the trainer shows chapter names and
+move opens its source line. During Study, the trainer shows chapter names and
 source notes after you answer.
+
+## Practice
+
+**Practice** is a random quiz on a Study repertoire. Choose **Practice** on its card or on the
+Study overview. It uses the max depth and chapters selected in Study and asks each position
+where you have a move once per round, in random order. The moves that led there are shown
+under the board. The prepared move stays hidden until you play or choose **Show answer**.
+
+- Play on the board or type a move and press Enter. Any enabled move in your repertoire for
+  that position counts, including moves from chapters outside the selection.
+- A wrong move shows **Incorrect**. Choose **Try again** to keep looking, **Show answer** to
+  see the prepared move with an arrow, or **Next** to move on.
+- The tally counts your first try at each position. When a round ends, retry the positions
+  you missed or start a new round in a different order.
+- Practice is unscored and never changes Study progress or review dates. Study's
+  **Advance automatically**, board and sound settings apply.
+- While Practice is open, its own **Practice** tab next to **Study** is highlighted.
+  **End practice** returns to the Study overview, and browser Back to the page you opened
+  Practice from. Reloading starts a new round.
 
 ## Review mistakes
 
 To review opening deviations, pick White or Black and check the
 repertoires you want to use. At each position, a move in **any** selected
 repertoire counts as prepared, including moves reached by transposition.
-**Review deviations** on a Practice card or inside Practice starts with just
+**Review deviations** on a Study card or inside Study starts with just
 that repertoire selected.
 
 Enter a public username for Lichess, Chess.com or both. Select **Load all games**
@@ -172,6 +192,84 @@ Positions are ranked by the number of departures in those encounters. The
 ranking shows the last departure date. Select a position for the dates, moves,
 and individual encounters in reverse chronological order.
 
+#### Opponent deviations
+
+**Opponent deviations** in **Review mistakes** lists games where your opponent left
+your selected repertoires at a position where you still had a reply prepared. It works
+with your saved Lichess and Chess.com games, a **custom search** (date range, up to 500
+games, like **First departure**) and a pasted or uploaded **PGN**. Your opponent's move
+itself is never judged. A different move order into a prepared position is a
+transposition, not a deviation. Once you leave your repertoire yourself, nothing later
+in that game counts; such games, and games where your prepared line had already ended,
+are counted separately under **How this is counted**.
+
+A game can have more than one deviation, for example when it returns to your
+repertoire and your opponent leaves it again, but a position counts once per game.
+Games are grouped by the position after your opponent's move, so the same position
+reached by different move orders is one entry. Each entry shows how many games reached
+it, the move orders, your replies and every source game. Games with a recognized
+Lichess or Chess.com id (saved games, custom searches, or a PGN `Site`/`Link` header)
+link to the game; the link is rebuilt from the id, never copied from the file.
+
+**Mistake check → Your moves after the deviation** sets how many of your own moves
+(not your opponent's) are checked: 1–10, default 3. The check runs through the whole
+window, including moves played after the game returns to your repertoire, until the
+window is full or the game ends. If your opponent deviates again within the window,
+your later moves belong to the newer deviation, so no move is counted twice.
+
+Stockfish scores each of your moves against its best move in the same position, from
+your side, at the depth you choose. A move that scores more than one pawn (100
+centipawns) worse is a mistake, comparing full scores with no cap, so +12 to +10 is a
+two-pawn loss. A forced mate is never given a pawn value: mate for you ranks above any
+score and mate against you below any score. Missing a forced mate or allowing one is a
+mistake, shown without a pawn loss; a slower mate, or being mated anyway, is not. A move
+counts only after both searches for its position finish at the chosen depth; until then
+it shows **Not scored**.
+
+The position on screen is scored automatically while Stockfish is on. **Score all**
+scores up to 40 more positions at a time and can be stopped. **Turn off Stockfish**
+stops all analysis; it is the same setting as in Reduce. On a phone, and on a tablet
+with the filter column, the board comes first, followed by the summary, the position's
+games and the list of positions; on wider screens the summary and the position's games
+sit beside the board.
+
+**Add a response to your repertoire** adds one of your replies, Stockfish's move or a
+move you type after your opponent's move, to a repertoire you choose. Nothing changes
+until you confirm. OpenMoves appends a new chapter named "Added in Review · …" with
+the route to that position; existing chapters, progress, settings and the file name
+stay as they are. If Study uses selected chapters, the new chapter is added to them.
+For a reduced copy, the move is also added to its full source with your Reduce switches
+kept. A response already in the repertoire is reported instead of added again, and a
+line through a position you switched off in Reduce is left to Reduce. The write checks,
+in the same database transaction, that the repertoire, its settings and Reduce data are
+exactly as they were when you confirmed: if another tab saved any of them in the
+meantime, or restored or deleted data, nothing is written and you can try again. The
+games on screen are then compared again with the changed repertoire: saved games, a
+custom search (from the moves already downloaded, without downloading again) and a PGN
+(kept in the tab). The player you chose and your place in the list stay; when the
+position you were on no longer has a deviation, the next one in the list takes its place.
+
+Every other change to a repertoire is guarded the same way against another open tab:
+Study settings and chapter choices, Reduce switches, renaming, removing, replacing a
+file and updating a Study copy from Reduce. Each is written over what is stored at that
+moment, keeping changes the other tab saved (its chapters, switches, settings or added
+responses), or refused with a message when that isn't possible, for example a chapter
+choice for a file that changed in the meantime. Updating a Study copy from Reduce names
+any responses added in Review that the update would remove, and suggests a new copy
+instead. A tab of an older OpenMoves version that is still open stops saving after this
+version changes a repertoire, its progress, the defaults for new repertoires or saved
+games, and asks to be reloaded, instead of saving over it.
+
+Study progress is shared the same way. Each tab saves only the answers given in it, on
+top of what is stored, so answers from two tabs are both kept. **Reset progress** clears
+the answers saved until then from every tab, including answers another tab gave before
+the reset and saves later; answers given after it count. A tab with Study open then
+says that progress was reset in another tab. **Save for new repertoires** asks before
+replacing defaults that another tab saved after the page opened. A load or update of
+saved games that finds the same games saved by another tab in the meantime saves nothing
+and says so; the account card then shows the newer saved games, and **Update games**
+saves both. **Remove saved games** still removes whatever is saved.
+
 #### Public games and PGNs
 
 - [Lichess](https://lichess.org/api#tag/Games/operation/apiGamesUser) uses UTC
@@ -199,7 +297,7 @@ player named require separate confirmation. **Skipped games** lists the original
 numbers and reasons, including incomplete headers and invalid moves.
 
 OpenMoves checks the played moves against the full repertoire, including chapters and
-depths hidden from practice. It ignores analysis variations. Browser Back and
+depths hidden from Study. It ignores analysis variations. Browser Back and
 Forward keep the board and selection while the repertoire is open. After a
 reload, reopen your saved public games or supply the PGN again.
 
@@ -225,17 +323,17 @@ move counts. After you play, choose a saved reply or play either side on the
 board to follow the line. **Back one move** lets you try another branch.
 **Play again** returns to the original position. OpenMoves waits while a line
 has replies, when you play during loading or when inspecting a specific game.
-Otherwise your Practice timing settings apply. **Return to results**
+Otherwise your Study timing settings apply. **Return to results**
 or browser Back restores the details for your current selection. All moves
 here are unscored and leave review dates unchanged.
 
-### Practice settings
+### Study settings
 
-Change settings on the overview or expand **Practice settings** during a session.
+Change settings on the overview or expand **Study settings** during a session.
 Each repertoire remembers its own choices. **Reset progress** is under **Advanced settings**
 on the overview.
 
-- **Max depth** and **Chapters** limit the positions you practice. Hidden moves keep
+- **Max depth** and **Chapters** limit the positions you study and practice. Hidden moves keep
   their progress. **Playback speed** adjusts both replies and replays from 0.5× to 2×.
 - **Before a new move** and **Before a review** let you warm up, watch a replay or
   go directly to the position. Reviews can also replay the last one or two opponent
@@ -246,7 +344,7 @@ Under **Advanced settings** you can adjust the following.
 - **Hints** lets you turn off **Show new moves** to try them from memory. **Automatic**
   reveals the answer after one mistake on a new move and two on a review or warm-up.
 - **Review settings** lets you adjust or disable the pause when an opponent changes replies.
-- **Practice positions I mix up** pairs a missed move with a familiar position where
+- **Study positions I mix up** pairs a missed move with a familiar position where
   your answer would have worked. By default, both answers must be legal on both
   boards. **Include move-order comparisons** also allows pairs where one answer
   has already been played in the other line. Choose a limit of 2, 4 or 6 differing
@@ -257,7 +355,7 @@ Under **Advanced settings** you can adjust the following.
 - **Board & sound** controls coordinates, legal destinations, last-move highlights,
   volume and the **Standard** or **Soft** sounds. **Preview** plays a move and a capture.
 - **Timing** waits for **Next** by default. Turn on **Advance automatically** for hands-free
-  practice. Automatic timing waits for Next on PGN notes. A chosen delay also applies
+  sessions. Automatic timing waits for Next on PGN notes. A chosen delay also applies
   to notes. Pressing Next manually cancels the pending advance.
 - **Defaults** saves your choices for new repertoires. You can also apply those choices
   or restore the original settings for the open repertoire. Both keep the current
@@ -278,8 +376,8 @@ Under **Advanced settings** you can adjust the following.
   A demonstrated move comes back after three. With fewer questions left, the gap shortens.
   Further misses stay due for a future review.
 - At standard frequency, successful recall extends the interval to 4 hours, 1 day, 3 days, 1 week,
-  2 weeks, 30 days, 90 days and finally 180 days. Practicing early leaves the due date
-  unchanged. **Extra practice** covers up to 10 weaker moves when no reviews or new moves remain.
+  2 weeks, 30 days, 90 days and finally 180 days. Studying early leaves the due date
+  unchanged. **Extra review** covers up to 10 weaker moves when no reviews or new moves remain.
 
 | Control | Action |
 | --- | --- |
@@ -320,15 +418,15 @@ Under **Advanced settings** you can adjust the following.
    it as a dotted blue arrow. The branch point on screen is analysed first and the next
    three in the background, so **Next** usually shows scores straight away. Depth 14, 18
    (the default) or 22, and an on/off switch, are in the Stockfish bar.
-4. **Add to my repertoire** saves the enabled lines to Practice. This also works for
-   a single line. From a standalone Reduce file you can update its latest Practice copy
+4. **Add to my repertoire** saves the enabled lines to Study. This also works for
+   a single line. From a standalone Reduce file you can update its latest Study copy
    or add a separate one. **Download PGN** exports the enabled lines, with options for
    chapters, comments and annotations.
 
-To change a Practice repertoire, choose **Reduce** on its card or **Reduce this repertoire**
-in Practice. Select **Add to my repertoire** to apply your changes to that same repertoire.
+To change a Study repertoire, choose **Reduce** on its card or **Reduce this repertoire**
+in Study. Select **Add to my repertoire** to apply your changes to that same repertoire.
 OpenMoves keeps the original PGN, switches and review history in this browser and in backups.
-Switch a move back on and save to practice it again. Older copies can recover disabled lines
+Switch a move back on and save to study it again. Older copies can recover disabled lines
 when their linked Reduce file still matches. Otherwise only the saved moves are available.
 
 Switching a move off removes everything after it. Branch points inside a removed line
@@ -357,7 +455,7 @@ under another kept line is not duplicated.
 OpenMoves saves each repertoire in this browser’s IndexedDB. Open **⋯** to rename, replace
 or remove a repertoire. **Remove** deletes only that
 entry and its progress. Replacing a file with different content in Reduce starts its review
-over. In Practice, moves that are in both files keep their progress.
+over. In Study, moves that are in both files keep their progress.
 
 **Your data**, the small link after the tools, lists what OpenMoves has saved in this
 browser: repertoires with their progress, settings and Reduce reviews, saved games,
@@ -378,7 +476,7 @@ that reports a change. Other builds can still write without this check.
 
 Current backups include the last-encounter count, review filters and per-repertoire timing
 settings. The four Next shortcuts are fixed and have no separate preference. Your data is
-available beside the tools during Practice. Leaving ends that session after a save check.
+available beside the tools during Study and Practice. Leaving a Study session ends it after a save check.
 
 **Moving from OpenUp?** Browsers keep data separate for each hostname and browser profile.
 While you can still open the old site in the original profile, use **Create backup** there.
@@ -413,7 +511,7 @@ src/
   export.ts             builds the downloadable PGN (separate chapters or merged)
   doc.ts                parse cache, file checks, whose repertoire a file looks like
   lichess.ts            study links and PGN downloads
-  router.ts             pages in the URL hash (#/practice/white/<id>, #/reduce/black/<id>)
+  router.ts             pages in the URL hash (Study #/practice/white/<id>, Practice …/<id>/quiz, #/reduce/black/<id>)
   storage/keys.ts       repertoire IDs, storage keys and legacy key handling
   storage/kv.ts         small key-value store on IndexedDB (in memory if unavailable)
   storage/slots.ts      repertoire library, progress, settings, migration from older versions
@@ -431,8 +529,9 @@ src/
   practice/deck.ts      unique move exercises and depth filtering
   practice/playback.ts  turns for new moves, review playback and timing
   practice/srs.ts       spaced repetition and choosing the next position
+  practice/quiz.ts      random Practice rounds and accepted answers
   practice/sound.ts     playback and caching of board sounds
-  practice/*.tsx        overview, move browser, training controls and trainer
+  practice/*.tsx        overview, move browser, training controls, trainer and Practice quiz
   board/TrainingBoard.tsx  Chessground integration and promotion picker
   engine/uci.ts         UCI conversation with Stockfish in a Web Worker
   engine/analysis.ts    what to analyse and when, results cache, React hook
