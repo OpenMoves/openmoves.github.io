@@ -1,5 +1,3 @@
-import { BOARD_SPRITE } from '../board/pieceFit'
-
 /** A trunk that forks in two; one branch kept, one pruned. */
 export function Logo() {
   return (
@@ -18,15 +16,6 @@ export function Logo() {
       <circle cx="16" cy="25" r="3" fill="#fff" />
       <circle cx="9.5" cy="9.5" r="3.2" fill="#fff" />
       <circle cx="22.5" cy="9.5" r="2.6" fill="none" stroke="#fff" strokeOpacity=".55" strokeWidth="1.6" />
-    </svg>
-  )
-}
-
-/** The piece artwork, defined once for every board and icon on the page. */
-export function PieceSprite() {
-  return (
-    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" focusable="false">
-      <defs dangerouslySetInnerHTML={{ __html: BOARD_SPRITE }} />
     </svg>
   )
 }

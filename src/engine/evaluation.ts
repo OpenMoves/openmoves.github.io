@@ -1,6 +1,6 @@
 // Evaluation bars: Stockfish's view of the position a board shows, like Lichess's
-// analysis board. Off by default on every board, except in Reduce, where it also scores
-// the moves to choose from. The switches only live in memory, so a test board never starts
+// analysis board. Off by default, except in Reduce, where it also scores the moves to
+// choose from, and in Opponent deviations, which is about what Stockfish thinks of your moves. The switches only live in memory, so a test board never starts
 // revealing scores after a reload.
 
 import { Chess } from 'chess.js'
@@ -14,13 +14,14 @@ import type { Score } from './uci'
  * analysing, never reveals scores in another.
  * `openings` is the position behind an opening-list preview, opened on request.
  */
-export type EvalArea = 'practice' | 'quiz' | 'drill' | 'analysis' | 'reduce' | 'openings'
+export type EvalArea = 'practice' | 'quiz' | 'drill' | 'analysis' | 'opponent' | 'reduce' | 'openings'
 
 const switches: Record<EvalArea, boolean> = {
   practice: false,
   quiz: false,
   drill: false,
   analysis: false,
+  opponent: true,
   reduce: true,
   openings: false,
 }

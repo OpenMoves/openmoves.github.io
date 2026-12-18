@@ -3,25 +3,16 @@ import type { Api } from '@lichess-org/chessground/api'
 import type { DrawShape } from '@lichess-org/chessground/draw'
 import type { Dests, Key, SquareClasses } from '@lichess-org/chessground/types'
 import '@lichess-org/chessground/assets/chessground.base.css'
+import '@lichess-org/chessground/assets/chessground.brown.css'
+import '@lichess-org/chessground/assets/chessground.cburnett.css'
 import { Chess, type Move } from 'chess.js'
-import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
-import { BOARD_SPRITE } from './pieceFit'
 import './training-board.css'
 
 const roles: Record<string, string> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
 const team = (c: Color): 'white' | 'black' => (c === 'w' ? 'white' : 'black')
-
-// Use the project's existing, trusted Cburnett sprite for Chessground's CSS pieces, drawn across
-// the whole square like the static board's, at Lichess's scale.
-const pieceStyles = Array.from(
-  BOARD_SPRITE.matchAll(/<symbol id="op-([wb])([kqrbnp])"[^>]*>(.*?)<\/symbol>/g),
-  ([, color, role, body]) => {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">${body}</svg>`
-    return `.training-board piece.${team(color as Color)}.${roles[role]}{background-image:url("data:image/svg+xml,${encodeURIComponent(svg)}")}`
-  },
-).join('\n')
 
 /** Keep chess.js in charge of legality, notation, en passant and promotion choices. `only`: UCI moves. */
 export function boardMoves(fen: string, only?: readonly string[]) {
@@ -48,13 +39,23 @@ export function boardMoves(fen: string, only?: readonly string[]) {
   return { dests, moves, check: chess.inCheck(), turnColor: team(chess.turn()) }
 }
 
-export interface MoveArrow {
-  from: string
-  to: string
-  color: string
-  opacity: number
-  /** In 64ths of a square, like Lichess's. */
-  width: number
+/**
+ * An arrow in one of Lichess's own styles. On every page green is your repertoire's move, red your
+ * mistake, and pale blue and grey Stockfish's. Reduce has blue for the moves you can choose between.
+ */
+export const arrow = (
+  { from, to }: { from: string; to: string },
+  brush: 'green' | 'paleGreen' | 'blue' | 'paleBlue' | 'red' | 'paleGrey',
+  lineWidth?: number,
+): DrawShape => ({ orig: from as Key, dest: to as Key, brush, modifiers: { lineWidth } })
+
+/** Stockfish's moves in a position. A board showing that position adds them to its own arrows. */
+export const EngineArrows = createContext<{ fen: string; arrows: DrawShape[] } | null>(null)
+
+/** One of Lichess's pieces, as an icon. */
+export function PieceIcon({ color, piece }: { color: Color; piece: string }) {
+  return <span className="cg-wrap piece-icon" aria-hidden="true"
+    dangerouslySetInnerHTML={{ __html: `<piece class="${team(color)} ${roles[piece]}"></piece>` }} />
 }
 
 interface Props {
@@ -62,8 +63,10 @@ interface Props {
   color: Color
   last?: { from: string; to: string }
   mark?: { sq: string; tone: 'wrong' | 'other' | 'right' | 'hint' }
-  arrow?: { from: string; to: string }
-  arrows?: readonly MoveArrow[]
+  /** Squares to outline. */
+  outlined?: readonly string[]
+  /** null: no arrows at all, not even Stockfish's. */
+  arrows?: readonly DrawShape[] | null
   /** Only these moves (UCI) can be played, and each piece goes back: the position stays. */
   choices?: readonly string[]
   label?: string
@@ -72,8 +75,9 @@ interface Props {
   settings?: Partial<Pick<PracticeSettings, 'coordinates' | 'showLegalMoves' | 'highlightLastMove'>>
   /** Analysis can follow both sides without flipping the board. */
   playBoth?: boolean
-  enabled: boolean
-  onPlay(move: Move): void
+  enabled?: boolean
+  /** Without it the board only shows the position. */
+  onPlay?(move: Move): void
 }
 
 export function TrainingBoard({
@@ -81,17 +85,19 @@ export function TrainingBoard({
   color,
   last,
   mark,
-  arrow,
+  outlined = [],
   arrows = [],
   choices,
   label = 'Chess board',
   speed = 1,
   settings,
-  enabled,
+  enabled = false,
   playBoth = false,
   onPlay,
 }: Props) {
   const { coordinates = true, showLegalMoves = true, highlightLastMove = true } = settings ?? {}
+  const engine = useContext(EngineArrows)
+  const shapes = arrows && engine?.fen === fen ? [...arrows, ...engine.arrows] : arrows
   const boardFocus = useRef<HTMLDivElement>(null)
   const el = useRef<HTMLDivElement>(null)
   const api = useRef<Api | null>(null)
@@ -108,7 +114,7 @@ export function TrainingBoard({
     else finish(options[0])
   })
   const finish = (move: Move) => {
-    onPlay(move)
+    onPlay?.(move)
     if (choices) api.current?.set(position(true))
   }
 
@@ -117,7 +123,7 @@ export function TrainingBoard({
     const board = Chessground(el.current!, {
       fen,
       orientation: team(color),
-      ranksPosition: 'left',
+      viewOnly: !onPlay,
       disableContextMenu: true,
       // Animation: set by the next effect, before anything moves.
       premovable: { enabled: false },
@@ -169,23 +175,14 @@ export function TrainingBoard({
   }, [fen, legal, movable, enabled, last?.from, last?.to])
 
   useLayoutEffect(() => {
-    const custom: SquareClasses = new Map()
+    const custom: SquareClasses = new Map(outlined.map((sq) => [sq as Key, 'outlined']))
     if (mark) custom.set(mark.sq as Key, 'feedback-' + mark.tone)
     api.current!.set({ highlight: { custom } })
-  }, [mark?.sq, mark?.tone])
+  }, [mark?.sq, mark?.tone, outlined.join()])
 
   useLayoutEffect(() => {
-    const board = api.current!
-    const shapes: DrawShape[] = arrow ? [{ orig: arrow.from as Key, dest: arrow.to as Key, brush: 'green' }] : []
-    for (const { from, to, color, ...line } of arrows) {
-      const percent = Math.round(line.opacity * 20) * 5
-      const lineWidth = Math.round(line.width)
-      const key = [color.slice(1), percent, lineWidth].join('-')
-      board.state.drawable.brushes[key] = { key, color, opacity: percent / 100, lineWidth }
-      shapes.push({ orig: from as Key, dest: to as Key, brush: key })
-    }
-    board.setAutoShapes(shapes)
-  }, [arrow?.from, arrow?.to, JSON.stringify(arrows)])
+    api.current!.setAutoShapes([...shapes ?? []])
+  }, [JSON.stringify(shapes)])
 
   const cancel = () => {
     setPromotions(null)
@@ -193,8 +190,7 @@ export function TrainingBoard({
   }
 
   return (
-    <div ref={boardFocus} tabIndex={-1} className="training-board" data-coordinates={coordinates} role="group" aria-label={label}>
-      <style>{pieceStyles}</style>
+    <div ref={boardFocus} tabIndex={-1} className="training-board" data-coordinates={coordinates} role={onPlay ? 'group' : 'img'} aria-label={label}>
       <div ref={el} className="cg-wrap" />
       {promotions && (
         <div
@@ -217,9 +213,7 @@ export function TrainingBoard({
                 finish(promotions.find((move) => move.promotion === p)!)
               }}
             >
-              <svg viewBox="0 0 40 40" aria-hidden="true">
-                <use href={`#op-${legal.turnColor[0]}${p}`} />
-              </svg>
+              <PieceIcon color={legal.turnColor === 'white' ? 'w' : 'b'} piece={p} />
             </button>
           ))}
         </div>

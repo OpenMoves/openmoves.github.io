@@ -16,31 +16,15 @@
   height: 100%;
 }
 .training-board cg-board {
-  /* The same corners and shadow as the static board (styles.css .board). */
-  border-radius: 4px;
+  border-radius: 7px;
+  /* The squares on lichess.org: the library's own dark ones are greyer. */
   background: conic-gradient(var(--sq-dark) 25%, var(--sq-light) 0 50%, var(--sq-dark) 0 75%, var(--sq-light) 0) 0 0 /
     25% 25%;
   box-shadow: var(--shadow);
-  touch-action: none;
   -webkit-tap-highlight-color: transparent;
 }
-.training-board square.last-move {
-  background: rgb(155 199 0 / 41%);
-}
-.training-board square.selected {
-  background: rgb(20 85 30 / 50%);
-}
-.training-board square.move-dest {
-  background: radial-gradient(rgb(20 85 30 / 52%) 20%, transparent 23%);
-}
-.training-board square.move-dest.oc {
-  background: radial-gradient(transparent 79%, rgb(20 85 30 / 50%) 80%);
-}
-.training-board square.move-dest:hover {
-  background: rgb(20 85 30 / 35%);
-}
-.training-board square.check {
-  background: radial-gradient(ellipse, #f00 15%, #b50000b3 42%, transparent 70%);
+.manipulable cg-board {
+  touch-action: none;
 }
 .training-board square.feedback-wrong {
   background: #d63131a6;
@@ -52,45 +36,44 @@
 .training-board square.feedback-right {
   background: #22953a91;
 }
+.training-board square.outlined {
+  background: #ffd34a99;
+  box-shadow: inset 0 0 0 0.8cqw #964000;
+}
 
 /* Toggling labels must not rebuild the board during an active move. */
 .training-board[data-coordinates='false'] .cg-wrap coords {
   display: none;
 }
+/* Like lichess.org: ranks at the top right of their squares, files at the bottom left. */
 .training-board .cg-wrap coords {
-  font: 700 2.15cqw/1 var(--font);
+  font: 700 clamp(8px, 1.8cqw, 12px) / 1.4 var(--font);
   opacity: 1;
-  z-index: 1;
+  text-align: left;
+  text-transform: none;
 }
 .training-board .cg-wrap coords.ranks {
-  top: 0;
-  left: 0;
-  width: 12.5%;
-  align-items: stretch;
+  top: 1px;
+  right: 0;
+  left: auto;
+  width: 0.9em;
 }
 .training-board .cg-wrap coords.files {
   bottom: 0;
   left: 0;
-  height: 12.5%;
-  text-transform: lowercase;
+  height: 1.4em;
 }
 .training-board .cg-wrap coords coord {
   flex: 1 1 0;
-}
-.training-board .cg-wrap coords.ranks coord {
-  padding: 6% 0 0 6%;
   transform: none;
 }
 .training-board .cg-wrap coords.files coord {
-  display: flex;
-  align-items: end;
-  justify-content: end;
-  padding: 0 0.65% 0.65% 0;
+  padding-left: 4px;
 }
-.training-board .coord-light {
-  color: var(--sq-dark);
+.training-board .cg-wrap coords .coord-light {
+  color: #946f51;
 }
-.training-board .coord-dark {
+.training-board .cg-wrap coords .coord-dark {
   color: var(--sq-light);
 }
 .training-board .promote {
@@ -113,7 +96,10 @@
 .training-board .promote button:hover {
   background: #c9e2b3;
 }
-.training-board .promote svg {
-  display: block;
+.piece-icon {
+  aspect-ratio: 1;
+}
+.piece-icon piece {
   width: 100%;
+  height: 100%;
 }

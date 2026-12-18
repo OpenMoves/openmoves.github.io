@@ -12,7 +12,6 @@ import type { KV } from './storage/kv'
 import { initStorage, currentStore } from './storage/slots'
 import { AppHeader, SkipLink } from './ui/Chrome'
 import { DialogHost } from './ui/dialogs'
-import { PieceSprite } from './ui/Logo'
 
 export function App() {
   const route = useRoute()
@@ -42,7 +41,6 @@ export function App() {
   return (
     <Theme>
       <SkipLink />
-      <PieceSprite />
       {!opened || opened === 'failed' || loading ? (
         <>
           <AppHeader page={route.page} />

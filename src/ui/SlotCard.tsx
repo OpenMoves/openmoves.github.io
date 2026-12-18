@@ -1,5 +1,6 @@
 import { Button, TextInput } from '@mantine/core'
 import { useEffect, useId, useState, type DragEvent } from 'react'
+import { PieceIcon } from '../board/TrainingBoard'
 import { removeSlot, useSlotInfos, useSlotUpload } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { countMoves } from '../practice/srs'
@@ -140,9 +141,7 @@ function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
       {...drop}
     >
       <header className="slot-head">
-        <svg className="slot-king" viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
-          <use href={`#op-${color}k`} />
-        </svg>
+        <div className="slot-king"><PieceIcon color={color} piece="k" /></div>
         <h2>{sideName(color)}</h2>
         {!!files?.length && !replace && !busy && (
           <Button size="sm" aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>

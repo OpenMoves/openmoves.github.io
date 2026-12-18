@@ -81,7 +81,7 @@ export function Continuation({
     <>
       <div className="position-diagram">
         <EvalFrame area={area} fen={fen} orientation={color}>
-          <div role="group" className="analysis-board" aria-label={line + ' · ' + sideName(current.turn) + ' to move'}>
+          <div role="group" aria-label={line + ' · ' + sideName(current.turn) + ' to move'}>
             <TrainingBoard
               fen={fen}
               last={attempt ?? current}

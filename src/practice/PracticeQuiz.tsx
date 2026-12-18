@@ -5,7 +5,7 @@
 import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
-import { TrainingBoard } from '../board/TrainingBoard'
+import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import type { RNode } from '../repertoire'
@@ -255,7 +255,7 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
             fen={board.fen}
             last={board.last}
             mark={'mark' in board ? board.mark : undefined}
-            arrow={state.kind === 'shown' ? accepted[0] : undefined}
+            arrows={state.kind === 'shown' ? [arrow(accepted[0], 'green')] : undefined}
             enabled={playable}
             settings={settings}
             onPlay={(move) => play(move, false)}

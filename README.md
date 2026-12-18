@@ -113,7 +113,7 @@ domain root or under a subpath, because it uses a relative base (`./`) and hash 
   to OpenMoves over UCI.
 - Pieces by Colin M.L. Burnett ([Cburnett](https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces/Standard)),
   [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/), as packaged in
-  [cm-chessboard](https://github.com/shaack/cm-chessboard).
+  Chessground.
 - Move validation by [chess.js](https://github.com/jhlywa/chess.js) (BSD-2-Clause).
 - The **Standard** and **Soft** sounds are original, synthesized and informed by
   [chess-sounds-gen](https://github.com/chessvault-app/chess-sounds-gen)'s measurements. To

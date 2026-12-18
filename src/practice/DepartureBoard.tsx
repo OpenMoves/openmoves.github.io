@@ -1,10 +1,11 @@
+import type { DrawShape } from '@lichess-org/chessground/draw'
 import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { START_FEN, type Color } from '../pgn/types'
 import { positionKey, uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import type { BoardArrow } from '../ui/Board'
+import { arrow } from '../board/TrainingBoard'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Continuation } from './Continuation'
 import { QuizTurn, type QuizVerdict } from './GameQuiz'
@@ -85,15 +86,14 @@ export function DepartureBoard({
 
   if (result.kind !== 'own' && result.kind !== 'prepared') return null
   const { played, prepared, moves, ply } = result
-  const arrows = new Map<string, BoardArrow>()
-  if (!quiz && !practicing) {
-    for (const { result: game } of detail ? [detail] : retired ? [] : group.games) {
-      if (game.kind !== 'own') continue
-      const { from, to } = game.played
-      arrows.set(from + to, { key: from + to, from, to, tone: 'played' })
-    }
-    for (const { from, to } of prepared)
-      arrows.set(from + to, { key: from + to, from, to, tone: 'keep' })
+  const arrows: DrawShape[] = []
+  if (!quiz && !practicing && arrowsVisible) {
+    // The move you left your repertoire with (the one you played most) and the prepared one. The card lists them all.
+    const left = (detail ? [detail] : retired ? [] : group.games)
+      .flatMap(({ result: game }) => (game.kind === 'own' ? [game.played] : []))
+    const most = left.find((move) => move.san === group.moves[0]?.san) ?? left[0]
+    if (most) arrows.push(arrow(most, 'red'))
+    arrows.push(arrow(prepared[0], 'green'))
   }
 
   const sound = () => unlockFor(settings)
@@ -164,6 +164,7 @@ export function DepartureBoard({
             color={color}
             settings={settings}
             practicing={practicing}
+            arrows={practicing || arrowsVisible ? arrows : null}
             onNext={() => {
               // Inspecting a particular game pins it until the player navigates.
               if (!detail) select(index + 1)
@@ -188,7 +189,7 @@ export function DepartureBoard({
               <>
                 <PositionDiagram area={practicing ? 'drill' : 'analysis'} fen={fen} color={color} slot={engineSlot} onSound={sound}
                   label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(result)}`}
-                  board={board} arrows={!practicing && !busy && arrowsVisible ? [...arrows.values()] : null}>
+                  board={board}>
                   {practicing && path}
                 </PositionDiagram>
                 <PositionCard tools={toolbar} feedback={feedback} done={done} doneNote={<p className="muted">End of saved line.</p>}
@@ -207,7 +208,7 @@ export function DepartureBoard({
                           <div className="departure-moves">
                             <span>Off prep</span>
                             {group.moves.map(({ san, count }) => (
-                              <strong key={san}>{moveText({ ...played, san })} <span className="muted">×{count}</span></strong>
+                              <strong key={san} className="off-prep">{moveText({ ...played, san })} <span className="muted">×{count}</span></strong>
                             ))}
                           </div>
                         </>

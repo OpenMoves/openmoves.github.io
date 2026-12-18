@@ -4,6 +4,7 @@ import { NativeSelect, Switch } from '@mantine/core'
 import { Chess } from 'chess.js'
 import { useId, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { EngineArrows } from '../board/TrainingBoard'
 import { analysis, DEPTHS, UNLIMITED, useAnalysis } from '../engine/analysis'
 import {
   setEvaluation,
@@ -18,20 +19,26 @@ import { formatScore } from '../engine/score'
 import { uciMove } from '../engine/uci'
 import type { Color } from '../pgn/types'
 import { lineText } from './format'
+import { engineArrows } from './moveArrows'
 import { releaseFocus } from './NextButton'
 import './evaluation.css'
 
-/** Puts the bar beside a board while the evaluation is on. The board itself is never remounted. */
+/** Puts the bar beside a board, and Stockfish's moves on it, while the evaluation is on. The board itself is never remounted. */
 export function EvalFrame({ area, fen, orientation, children }: {
   area: EvalArea
   fen: string
   orientation: Color
   children: ReactNode
 }) {
+  const on = useEvaluationSwitch(area)
+  const lines = useEngineLines(fen, on)?.lines
+  const arrows = useMemo(() => lines ? { fen, arrows: engineArrows(fen, lines) } : null, [fen, lines])
   return (
-    <EvalBoardFrame on={useEvaluationSwitch(area)} fen={fen} orientation={orientation}>
-      {children}
-    </EvalBoardFrame>
+    <EngineArrows value={arrows}>
+      <EvalBoardFrame on={on} fen={fen} orientation={orientation}>
+        {children}
+      </EvalBoardFrame>
+    </EngineArrows>
   )
 }
 
@@ -52,7 +59,7 @@ export function EvalBoardFrame({ on, fen, orientation, children }: {
     if (!on || !wrap || !outer || typeof ResizeObserver === 'undefined') return
     let drawn: Element | null = null
     const measure = () => {
-      const el = wrap.querySelector('cg-container, svg.board')
+      const el = wrap.querySelector('cg-container')
       if (el !== drawn) {
         if (drawn) observer.unobserve(drawn)
         if (el) observer.observe(el)

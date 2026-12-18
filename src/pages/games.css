@@ -275,7 +275,7 @@
   margin: 0.6rem 0 0;
 }
 .deviation-info .engine-move {
-  color: var(--arrow-engine);
+  color: var(--mine);
 }
 .dev-reply {
   display: inline-flex;

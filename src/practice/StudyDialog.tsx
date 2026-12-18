@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
 import { pathTo, sourceComments, type Repertoire, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { Board } from '../ui/Board'
+import { TrainingBoard } from '../board/TrainingBoard'
 import { Dialog } from '../ui/Dialog'
 import { EvalFrame, EvalLine } from '../ui/Evaluation'
 import { NextButton, plainKey } from '../ui/NextButton'
@@ -115,12 +115,11 @@ function Explorer({ initial, rep, color, settings }: Pick<Props, 'rep' | 'color'
     <div className="study-grid">
       <div>
         <EvalFrame area="analysis" fen={node.fen} orientation={color}>
-          <Board
+          <TrainingBoard
             fen={node.fen}
-            orientation={color}
-            coordinates={settings.coordinates}
-            lastMove={settings.highlightLastMove === false ? null : node}
-            check={/[+#]$/.test(node.san)}
+            color={color}
+            settings={settings}
+            last={node}
             label={`${moveText(node)}, ${sideName(node.turn)} to move`}
           />
         </EvalFrame>

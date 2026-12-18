@@ -8,7 +8,7 @@ import { useEffect, useEffectEvent, type ReactNode, type Ref, type RefObject } f
 import type { EvalArea } from '../engine/evaluation'
 import { START_FEN, type Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
-import { Arrow, Board, type BoardArrow } from '../ui/Board'
+import { TrainingBoard } from '../board/TrainingBoard'
 import { BoardEngine, BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
 import { plainKey } from '../ui/NextButton'
@@ -37,16 +37,16 @@ export function LoadingLabel({ loading }: { loading?: string }) {
 }
 
 /** notices: warnings and errors, shown below the board. actions: controls after the status. */
-export function StartingBoard({ color, settings, notices, actions, children }: {
-  color: Color; settings?: PracticeSettings; notices?: ReactNode; actions?: ReactNode; children: ReactNode
+export function StartingBoard({ area = 'analysis', color, settings, notices, actions, children }: {
+  area?: EvalArea; color: Color; settings?: PracticeSettings; notices?: ReactNode; actions?: ReactNode; children: ReactNode
 }) {
   return (
     <div className="review-placeholder">
-      <EvalFrame area="analysis" fen={START_FEN} orientation={color}>
-        <Board fen={START_FEN} orientation={color} coordinates={settings?.coordinates}
+      <EvalFrame area={area} fen={START_FEN} orientation={color}>
+        <TrainingBoard fen={START_FEN} color={color} settings={settings}
           label={`Starting position · ${sideName(color)} at bottom`} />
       </EvalFrame>
-      <BoardPanel area="analysis" fen={START_FEN} />
+      <BoardPanel area={area} fen={START_FEN} />
       {children && <div className="muted" role="status">{children}</div>}
       {actions}
       {notices}
@@ -55,24 +55,16 @@ export function StartingBoard({ color, settings, notices, actions, children }: {
 }
 
 /**
- * The board with its arrows (none drawn for null) and its Evaluation, whose details go to `slot`
- * on wide layouts. A tap or key press on it starts audio (`onSound`).
+ * The board and its Evaluation, whose details go to `slot` on wide layouts. A tap or key press on it starts audio (`onSound`).
  */
-export function PositionDiagram({ area, fen, color, label, board, arrows, slot, onSound, children }: {
-  area: EvalArea; fen: string; color: Color; label: string; board: ReactNode; arrows: BoardArrow[] | null
+export function PositionDiagram({ area, fen, color, label, board, slot, onSound, children }: {
+  area: EvalArea; fen: string; color: Color; label: string; board: ReactNode
   slot: HTMLElement | null; onSound(): void; children?: ReactNode
 }) {
   return (
     <div className="position-diagram" onPointerDownCapture={onSound} onKeyDownCapture={onSound}>
       <EvalFrame area={area} fen={fen} orientation={color}>
-        <div role="group" className="analysis-board" aria-label={label}>
-          {board}
-          {arrows && (
-            <svg className="analysis-arrows" viewBox="0 0 800 800" aria-hidden="true">
-              {arrows.map((a) => <Arrow key={a.key} a={a} orientation={color} />)}
-            </svg>
-          )}
-        </div>
+        <div role="group" aria-label={label}>{board}</div>
       </EvalFrame>
       <BoardEngine area={area} fen={fen} slot={slot} />
       {children}

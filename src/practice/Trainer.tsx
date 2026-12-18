@@ -1,7 +1,8 @@
+import type { DrawShape } from '@lichess-org/chessground/draw'
 import { Button } from '@mantine/core'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { Move } from 'chess.js'
-import { TrainingBoard } from '../board/TrainingBoard'
+import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { uciOf, type RNode } from '../repertoire'
@@ -284,6 +285,8 @@ interface AnalysisProps {
   previous?: { from: string; to: string }
   practicing: boolean
   loading: boolean
+  /** Shown until you play a move. null: the arrows are off. */
+  arrows: DrawShape[] | null
   onNext(): void
   children(turn: {
     board: ReactNode
@@ -562,7 +565,7 @@ function Question({
       last={last}
       speed={changed ? speed * 0.7 : playback ? speed : 1}
       enabled={!busy}
-      arrow={!reviewing && !busy && hint === 2 ? move : undefined}
+      arrows={analysis?.arrows === null ? null : busy ? undefined : reviewing ? analysis.arrows : hint === 2 ? [arrow(move, 'green')] : undefined}
       mark={mark}
       onPlay={play}
     />

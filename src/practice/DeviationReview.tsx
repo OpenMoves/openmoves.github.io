@@ -5,17 +5,18 @@
 // the moves from your games. Viewing, playing and scoring never change a repertoire. Adding a
 // response is a separate, confirmed step (see addResponse.ts).
 
+import type { DrawShape } from '@lichess-org/chessground/draw'
 import { Button, Radio, TextInput } from '@mantine/core'
 import { Chess, type Move } from 'chess.js'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { TrainingBoard } from '../board/TrainingBoard'
+import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import { useAnalysis, type Target } from '../engine/analysis'
 import { formatScore } from '../engine/score'
+import { uciMove } from '../engine/uci'
 import type { Color } from '../pgn/types'
 import { getLive, type PNode, type Repertoire } from '../repertoire'
 import { StaleDataError } from '../storage/kv'
 import { store, type PracticeSettings, type Slot } from '../storage/slots'
-import type { BoardArrow } from '../ui/Board'
 import { Choice } from '../ui/Choice'
 import { ask } from '../ui/dialogs'
 import { PositionNav } from '../ui/PositionNav'
@@ -290,7 +291,7 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
       : left.length ? 'No mistakes found so far.'
       : `No mistakes in ${plural(plan.targets.length, 'position')}.`
     board = (
-      <StartingBoard color={color} settings={settings} notices={notices} actions={plan.targets.length > 0 && status}>
+      <StartingBoard area="opponent" color={color} settings={settings} notices={notices} actions={plan.targets.length > 0 && status}>
         {empty}
       </StartingBoard>
     )
@@ -384,13 +385,11 @@ function MistakeBoard({
   const moves = movesAt(visits, judge)
   const scored = moves.map((m) => m.verdict).find((v) => v.status === 'scored')
   const best = scored?.status === 'scored' ? scored.best : null
-  const arrows: BoardArrow[] = []
+  const arrows: DrawShape[] = []
   if (arrowsOn) {
-    for (const m of pinned ? moves.filter((m) => m.uci === pinned.reply.uci) : moves) {
-      if (m.uci === best?.uci) continue
-      arrows.push({ key: 'p' + m.uci, from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), tone: m.verdict.mistake ? 'mistake' : 'played' })
-    }
-    if (best) arrows.push({ key: 'e' + best.uci, from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), tone: 'engine' })
+    // The mistake you made most. The card lists every move, and the Evaluation draws Stockfish's.
+    const wrong = moves.find((m) => m.verdict.mistake && (!pinned || m.uci === pinned.reply.uci))
+    if (wrong) arrows.push(arrow(uciMove(wrong.uci), 'red'))
   }
   const last = index === total - 1
   const first = visits.filter((v) => v.nth === 1)
@@ -436,13 +435,13 @@ function MistakeBoard({
   return (
     <section className="departure-board deviation-board" aria-label="Your mistakes after opponent deviations">
       {nav}
-      <TryMove key={position.key + '|' + (pinned ? visitId(pinned) : '')} fen={fen} color={color} settings={settings}
+      <TryMove key={position.key + '|' + (pinned ? visitId(pinned) : '')} fen={fen} color={color} settings={settings} arrows={arrowsOn ? arrows : null}
         before={before && { from: before.from, to: before.to }} verdictOf={verdictOf} onTry={onTry}>
         {({ board, fen: boardFen, busy, done, feedback, play, replay }) => (
           <>
-            <PositionDiagram area="analysis" fen={boardFen} color={color} slot={slot} onSound={sound}
+            <PositionDiagram area="opponent" fen={boardFen} color={color} slot={slot} onSound={sound}
               label={`Position ${index + 1}, ${sideName(color)} to move · ${lineTo(shown)}`}
-              board={board} arrows={!busy && arrows.length > 0 ? arrows : null} />
+              board={board} />
             <PositionCard className="deviation-info" feedback={feedback} done={done} onReplay={replay} entry={entry} fen={fen}
               busy={busy} arrows={{ on: arrowsOn, onToggle: () => setArrowsOn(!arrowsOn) }}
               tools={(
@@ -523,10 +522,12 @@ interface Turn {
  * stays on the board, a mistake is shown and taken back. A move no game played here is checked
  * by Stockfish first.
  */
-function TryMove({ fen, color, settings, before, verdictOf, onTry, children }: {
+function TryMove({ fen, color, settings, arrows, before, verdictOf, onTry, children }: {
   fen: string
   color: Color
   settings?: PracticeSettings
+  /** Shown until you try a move. null: the arrows are off. */
+  arrows: DrawShape[] | null
   /** The move that led here. */
   before?: { from: string; to: string }
   verdictOf(uci: string): MoveVerdict
@@ -590,7 +591,7 @@ function TryMove({ fen, color, settings, before, verdictOf, onTry, children }: {
   const board = (
     <TrainingBoard color={color} fen={tried ? tried.after : fen} last={tried ? { from: tried.from, to: tried.to } : before}
       mark={tried && good ? { sq: tried.to, tone: 'right' } : tried && wrong ? { sq: tried.to, tone: 'wrong' } : undefined}
-      settings={settings}
+      settings={settings} arrows={tried && arrows ? undefined : arrows}
       enabled={!tried} onPlay={play} />
   )
   return children({

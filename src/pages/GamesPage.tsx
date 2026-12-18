@@ -601,7 +601,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             rep={book.rep} settings={book.settings} color={color} onChange={change}
             practicing={drill.practicing} onPractice={drill.start} />
         ) : (
-          <StartingBoard color={color} settings={book?.settings} notices={notices}>
+          <StartingBoard area={opponent ? 'opponent' : 'analysis'} color={color} settings={book?.settings} notices={notices}>
             {reading && !job ? 'Reading saved games…'
               : loading && !job && !invalid && book ? 'Loading ' + loading + '…'
               : job ? !error && (status || 'Comparing saved games…')

@@ -63,7 +63,7 @@ export function QuizTurn({ fen, color, judge, onPending, unscored, settings, loa
     <>
       <div className="position-diagram">
         <EvalFrame area="drill" fen={shown} orientation={color}>
-          <div className="analysis-board" role="group" aria-label={sideName(color) + ' to move'}>
+          <div role="group" aria-label={sideName(color) + ' to move'}>
             <TrainingBoard
               color={color}
               fen={shown}

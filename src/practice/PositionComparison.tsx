@@ -1,7 +1,7 @@
 import { Chess, type Square } from 'chess.js'
+import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
 import { useEvaluationSwitch, usePositionEval } from '../engine/evaluation'
-import { Board } from '../ui/Board'
 import { DepthSelect, EvalFrame, EvalSwitch, Readout } from '../ui/Evaluation'
 import { NextButton } from '../ui/NextButton'
 import { lineText, moveText, sideName } from '../ui/format'
@@ -54,12 +54,12 @@ export function PositionComparison({ a, b, color, coordinates, onNext }: Props) 
         {examples.map(({ item, response, path, difference }) => (
           <figure key={item.key}>
             <EvalFrame area="practice" fen={item.position.fen} orientation={color}>
-              <Board
+              <TrainingBoard
                 fen={item.position.fen}
-                orientation={color}
-                coordinates={coordinates}
-                highlights={squares}
-                arrows={[{ key: 'answer', from: item.move.from, to: item.move.to, tone: 'keep', focus: true }]}
+                color={color}
+                settings={{ coordinates }}
+                outlined={squares}
+                arrows={[arrow(item.move, 'green')]}
                 label={`${difference}. Play ${response}.`}
               />
             </EvalFrame>

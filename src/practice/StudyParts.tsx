@@ -8,7 +8,7 @@ import type { PracticeDoc } from '../pages/actions'
 import { START_FEN, type Color } from '../pgn/types'
 import { routeHref } from '../router'
 import type { PracticeSettings } from '../storage/slots'
-import { Board } from '../ui/Board'
+import { TrainingBoard } from '../board/TrainingBoard'
 import { AppHeader } from '../ui/Chrome'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { repertoireName, sideName } from '../ui/format'
@@ -65,7 +65,7 @@ export function StudyEnd({ area, color, settings, children }: {
     <>
       <section className="drill-board">
         <EvalFrame area={area} fen={START_FEN} orientation={color}>
-          <Board fen={START_FEN} orientation={color} coordinates={settings.coordinates}
+          <TrainingBoard fen={START_FEN} color={color} settings={settings}
             label={`Starting position · ${sideName(color)} at bottom`} />
         </EvalFrame>
       </section>

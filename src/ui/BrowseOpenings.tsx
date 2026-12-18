@@ -4,7 +4,7 @@ import { setEvaluation } from '../engine/evaluation'
 import { openingPreview, searchOpenings, type OpeningStudy } from '../openings'
 import { useSlotUpload } from '../pages/actions'
 import { turnOf, type Color } from '../pgn/types'
-import { Board } from './Board'
+import { TrainingBoard } from '../board/TrainingBoard'
 import { Dialog } from './Dialog'
 import { EvalFrame, EvalLine } from './Evaluation'
 import { plural, sideName } from './format'
@@ -226,9 +226,9 @@ function OpeningAnalysis({ study, onClose }: { study: OpeningStudy; onClose(): v
           <strong>{preview.notation}</strong> · {sideName(turn)} to move
         </p>
         <EvalFrame area="openings" fen={preview.fen} orientation={study.color}>
-          <Board
+          <TrainingBoard
             fen={preview.fen}
-            orientation={study.color}
+            color={study.color}
             label={`${study.name} after ${preview.notation}, ${sideName(turn)} to move`}
           />
         </EvalFrame>
@@ -254,7 +254,7 @@ const OpeningDetails = memo(function OpeningDetails({ study, inline, onAnalyze }
         title="Analyze this position"
         onClick={() => onAnalyze(study, analyze.current)}
       >
-        <Board fen={preview.fen} orientation={study.color} coordinates={false} />
+        <TrainingBoard fen={preview.fen} color={study.color} settings={{ coordinates: false }} />
       </div>
       <div className="opening-info">
         <h3>{study.name}</h3>

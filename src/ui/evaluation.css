@@ -138,7 +138,7 @@
 .opening-preview {
   cursor: pointer;
 }
-.opening-preview:hover .board {
+.opening-preview:hover .training-board {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
