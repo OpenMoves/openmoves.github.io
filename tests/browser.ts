@@ -18,6 +18,13 @@ function button(label: string, scope: Element = document.querySelector('#root')!
   return found
 }
 
+/** A button, or a link styled as one (the repertoire page's ways out are links). */
+function control(label: string, scope: Element = document.querySelector('#root')!) {
+  const found = Array.from(scope.querySelectorAll<HTMLElement>('button, a.btn')).find((b) => b.textContent?.trim() === label)
+  check(found instanceof HTMLElement, `Missing control ${label}`)
+  return found
+}
+
 const nextKeys = ['ArrowRight', 'ArrowDown', ' ', 'Enter']
 
 function sendKey(target: Element, key: string, options: KeyboardEventInit = {}) {
@@ -77,7 +84,10 @@ async function run() {
   dataEntry.click()
   await waitFor(() => document.title === 'OpenMoves · Your data', 'Your data did not open')
   check(document.querySelector('.data-entry[aria-current="page"]'), 'Your data is not marked current')
-  check(button('Restore backup…').disabled && !button('Create backup').disabled, 'Unsafe temporary backup controls')
+  // Nothing is saved yet, so there is nothing to back up; restoring is never offered in a
+  // temporary session. Once it holds something, Create backup is offered (checked below).
+  check(button('Restore backup…').disabled && button('Create backup').disabled &&
+    !!document.querySelector('.data-page')?.textContent?.includes('Nothing to back up yet.'), 'Unsafe temporary backup controls')
   check(document.querySelector('.data-page [role="alert"]')?.textContent?.includes('Temporary session'), 'Missing temporary warning')
   checkWidth()
   // No shared write lock in temporary mode. A tab with memory-only data
@@ -122,6 +132,12 @@ async function run() {
 
   // A failed read must not look like an empty library. Retry must show the original file.
   await saveFile(kv, 'reduce', 'w', 'Example.pgn', '1.e4 {Source note.} e5 *')
+  // Something to keep now: the temporary library can be backed up, and still not restored over.
+  document.querySelector<HTMLAnchorElement>('.app-head a.data-entry')!.click()
+  await waitFor(() => document.title === 'OpenMoves · Your data' && !button('Create backup').disabled, 'Temporary library cannot be backed up')
+  check(button('Restore backup…').disabled, 'Unsafe temporary restore')
+  history.back()
+  await waitFor(() => document.querySelector('.import-panel'), 'Library did not come back after Your data')
   const keys = kv.keys
   let rejectRead!: (error: Error) => void
   const pending = new Promise<string[]>((_, reject) => {
@@ -214,7 +230,7 @@ async function run() {
   location.hash += '/games'
   await waitFor(() => analysis(), 'Missing game check')
   check(!study() && location.hash.endsWith('/games'), 'Checker did not open on its own page')
-  check(analysis()?.querySelector('h1')?.textContent === 'Review deviations', 'Missing game checker title')
+  check(analysis()?.querySelector('h1')?.textContent === 'Review mistakes', 'Missing game checker title')
   const sources = Array.from(analysis()!.querySelectorAll('[aria-label="Game source"] button'), (b) => b.textContent)
   check(sources.join('|') === 'Lichess|Chess.com|PGN', 'Wrong source order')
   check(button('Lichess').getAttribute('aria-pressed') === 'true', 'Lichess was not selected by default')
@@ -232,12 +248,11 @@ async function run() {
   async function leaveGames() {
     button('← Back to Study').click()
     await waitFor(() => document.querySelector('.session-actions'), 'Could not return to Study')
-    await waitFor(() => document.activeElement === button('Review deviations'), 'Did not restore Review deviations focus')
+    await waitFor(() => document.activeElement === control('Review mistakes'), 'Did not restore Review mistakes focus')
     check(!analysis() && !location.hash.endsWith('/games'), 'Stale game view')
   }
   await choosePgn()
-  check(visible().includes('Paste or upload a PGN with one or more games'), 'Missing multi-game PGN guidance')
-  check(visible().includes('For multiple games, you’ll choose your player name'), 'Missing player selection guidance')
+  check(visible().includes('Check games from a PGN against your'), 'Missing PGN guidance')
   check(visible().includes('Games stay in this tab'), 'Missing local-only notice')
   checkWidth()
   const pasteGame = (text: string) => {
@@ -413,7 +428,7 @@ async function run() {
     await waitFor(() => results().length === 2, 'Incorrect number of PGN departures')
     check(groups().length === 2 && selected() === groups()[0], 'Expected highest frequency position first')
     check(visible().includes('3.e3') && visible().includes('3.g3') && visible().includes('3.c4'), 'Missing moves')
-    check(visible().includes('No Stockfish evaluation'), 'Unclear comparison type')
+    check(visible().includes('not engine-scored'), 'Unclear comparison type')
     check(results().every((row) => row.innerText.includes('3.')), 'Matching games included other positions')
     const board = () => analysis()!.querySelector('.analysis-board')!
     check(board().getAttribute('aria-label')?.includes('2.Nf3 Nf6'), 'Missing transposed line')
@@ -472,7 +487,10 @@ async function run() {
     await waitFor(() => results().length === 6, 'Incorrect number of games as White')
     const moves = ['1.d4', '1…c5', 'Line ended before 2.Nf3', 'Full match', '3.e3', '3.g3']
     check(results().every((r, i) => r.innerText.includes(moves[i])), 'Wrong game order or departure')
-    const skipped = analysis()!.querySelector('details')!
+    // By its summary: on a phone, the open "Type a move" disclosure comes first.
+    const skipped = Array.from(analysis()!.querySelectorAll('details'))
+      .find((details) => /\bskipped\b/.test(details.querySelector('summary')?.textContent ?? ''))!
+    check(skipped, 'Missing skipped games')
     skipped.open = true
     for (const reason of ['You played Black', 'Qz9', 'Missing player names', 'Duplicate game']) {
       check(skipped.innerText.includes(reason), 'Missing reason for skipping a game')
@@ -522,15 +540,19 @@ async function run() {
   choose(analysis()!.querySelector('select')!, 'Robin')
   await waitFor(() => visible().includes('Some dates are missing'), 'Missing chronology warning')
   check(!groups().length, 'Guessed order of undated games')
-  const order = analysis()!.querySelectorAll<HTMLSelectElement>('.game-player select')[1]
-  choose(order, 'oldest')
+  // Read again each time: below the widest layout, choosing a position moves the summary with
+  // these controls after the board, which replaces them.
+  const order = () => analysis()!.querySelectorAll<HTMLSelectElement>('.game-player select')[1]
+  choose(order(), 'oldest')
   await waitFor(() => visible().includes('No deviations in the latest'), 'Five matches did not clear departure')
   choose(recentLimit(), '6')
   await waitFor(() => results().length === 6 && visible().includes('1 deviation in 6 encounters'), 'Lost the sixth encounter')
   choose(recentLimit(), '1')
   await waitFor(() => !groups().length && visible().includes('No deviations in the latest encounter'), 'Old PGN result persisted')
-  choose(order, 'newest')
+  order().focus()
+  choose(order(), 'newest')
   await waitFor(() => results().length === 1 && visible().includes('1 deviation in 1 encounter'), 'Wrong latest encounter')
+  check(document.activeElement === order(), 'Changing the file order lost focus')
   choose(recentLimit(), '5')
   await waitFor(() => results().length === 5, 'Could not reverse file order')
   check(visible().includes('1 deviation in 5 encounters') && visible().includes('Date unknown'), 'Incorrect undated visits')
@@ -1084,7 +1106,7 @@ async function run() {
     check(location.hash === '#/practice/white/' + slot.id, 'Wrong Practice identity after saving')
     check((await readText(kv, 'practice', slot))?.includes('Nf3') === enabled, 'Unexpected playable moves')
     check(JSON.stringify(await readProgress(kv, slot)) === JSON.stringify(saved), 'Lost scheduled review')
-    if (!enabled) button('Reduce this repertoire').click()
+    if (!enabled) control('Reduce this repertoire').click()
   }
 
   // Cached review uses the same position matcher, with one validated union of books.
@@ -1105,7 +1127,7 @@ async function run() {
     })).join('\n'))
   }
   try {
-    button('Review deviations').click()
+    control('Review mistakes').click()
     const provider = () => document.querySelector('.account-card[data-provider=lichess]')!
     const otherBook = () => Array.from(document.querySelectorAll('.book-list label'))
       .find((label) => label.textContent === 'Second')?.querySelector('input')
@@ -1123,6 +1145,11 @@ async function run() {
         items[3].getAttribute('data-provider') === 'chesscom' && items[4].textContent === 'PGN or custom search' &&
         items[5].classList.contains('encounter-settings'), 'Review filters moved')
       check(items[0].querySelector('button')?.textContent === 'Last few encounters', 'Recent mode must be first')
+      // One Advanced settings: the encounter limit and the switch for several accounts per site.
+      const summaries = Array.from(filterPanel().querySelectorAll('summary'), (s) => s.textContent)
+      check(items[5].querySelector('summary')?.textContent === 'Advanced settings' &&
+        !!items[5].querySelector('select') && !!items[5].querySelector('.account-options input[type="checkbox"]') &&
+        summaries.filter((s) => s?.startsWith('Advanced')).length === 1, 'Review should have one Advanced settings')
     }
     checkOrder()
     const setup = filterPanel().getBoundingClientRect()
@@ -1131,20 +1158,20 @@ async function run() {
     button('Load all games', provider()).click()
     await waitFor(() => visible().includes('2 of 2') && groups().length === 1, 'Missing first repertoire departures')
     checkOrder()
-    const notice = () => document.querySelector<HTMLElement>('.review-warning')
+    // A partial history is its own warning (errors use the expandable Review status). Closing it
+    // leaves nothing behind until it changes, while the results stay marked Partial.
+    const notice = () => document.querySelector<HTMLElement>('.review-warning.partial-notice')
     await waitFor(() => notice()?.innerText.includes('Skipped 1 game'), 'Missing partial history notice')
     check(!notice()?.innerText.includes('Chess.com') && !provider().textContent?.includes('unreadable'),
       'A missing optional source or a duplicate warning appeared in Review')
-    const trigger = notice()!.querySelector<HTMLButtonElement>('button[aria-expanded]')!
-    notice()!.querySelector<HTMLButtonElement>('[aria-label="Dismiss review notice"]')!.click()
-    await waitFor(() => document.activeElement === trigger && trigger.getAttribute('aria-expanded') === 'false',
-      'Dismissing the notice did not restore focus')
-    check(notice()?.innerText.includes('Partial results') && !notice()?.innerText.includes('unreadable'),
-      'The compact status should keep access to partial results')
-    trigger.click()
-    await waitFor(() => notice()?.innerText.includes('unreadable'), 'Cannot reopen skipped details')
-    sendKey(trigger, 'Escape')
-    await waitFor(() => trigger.getAttribute('aria-expanded') === 'false', 'Escape did not close the explanation')
+    check(notice()!.innerText.includes('Partial results') && notice()!.innerText.includes('unreadable'),
+      'The partial notice should name the skipped game')
+    notice()!.querySelector<HTMLButtonElement>('[aria-label="Close the partial results warning"]')!.click()
+    await waitFor(() => !notice() && document.activeElement === document.querySelector('.review-stage'),
+      'Closing the partial notice did not return focus to the board')
+    const marker = document.querySelector<HTMLElement>('.review-stage .partial-label')
+    check(marker?.textContent === 'Partial' && marker.title.includes('unreadable'),
+      'The results should stay marked partial, with the skipped game, after closing the notice')
     const diagram = () => document.querySelector<HTMLElement>('.review-stage .analysis-board')!
     const boardBox = diagram().getBoundingClientRect()
     const details = document.querySelector<HTMLElement>('.departure-info')!
@@ -1186,14 +1213,16 @@ async function run() {
     await waitFor(() => !document.querySelector('.game-results'), 'Deselected source still visible')
     sourceToggle.click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Could not restore local source')
-    check(notice()?.innerText.includes('Skipped 1 game'), 'Newly selected partial source stayed dismissed')
+    // The same warning stays closed when its source is selected again; the results stay partial.
+    check(!notice() && document.querySelector('.review-stage .partial-label')?.getAttribute('title')?.includes('unreadable'),
+      'A reselected source should keep its closed warning closed and its results marked partial')
     check(recentLimit().value === '5', 'Recent limit missing after changing modes')
     choose(recentLimit(), '1')
     await waitFor(() => groups()[0]?.innerText.includes('1 of 1'), 'Cached comparison kept older moves')
     choose(recentLimit(), '20')
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Short history used the limit as the denominator')
     choose(recentLimit(), '5')
-    await waitFor(() => visible().includes('Last 5 · 1 flagged'), 'Did not restore five encounters')
+    await waitFor(() => visible().includes('Last 5 per position · 1 flagged'), 'Did not restore five encounters')
     check(downloads === 1, 'Local comparison triggered another download')
     checkWidth()
     button('Update games', provider()).click()
@@ -1209,11 +1238,11 @@ async function run() {
     }
     document.querySelector<HTMLAnchorElement>('nav a[href="#/practice"]')!.click()
     await waitFor(() => document.querySelector('article[aria-label="Batch.pgn"]'), 'Missing review shortcut')
-    button('Review deviations', document.querySelector('article[aria-label="Batch.pgn"]')!).click()
+    button('Review mistakes', document.querySelector('article[aria-label="Batch.pgn"]')!).click()
     await waitFor(() => analysis() && groups()[0]?.innerText.includes('2 of 2'), 'Card did not reuse the right local history')
     document.querySelector<HTMLAnchorElement>('nav a[href="#/games"]')!.click()
     await waitFor(() => otherBook()?.checked && groups()[0]?.innerText.includes('1 of 2'), 'Review did not use all books')
-    check(location.hash === '#/games' && document.querySelector('h1')?.textContent === 'Review deviations',
+    check(location.hash === '#/games' && document.querySelector('h1')?.textContent === 'Review mistakes',
       'Review should show opening departures at the existing route')
     check(Number(downloads) === 2, 'Navigation caused a download')
     check(JSON.stringify(await readProgress(kv, slot)) === JSON.stringify(saved), 'Comparison changed review data')

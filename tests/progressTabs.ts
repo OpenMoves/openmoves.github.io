@@ -1,5 +1,5 @@
 // Open /tests/progressTabs.html on the Vite dev server through the CDP driver
-// (cdp-run.mjs), in a throwaway browser profile only: moves are played on the real board with
+// (tests/drivers/cdp-run.mjs), in a throwaway browser profile only: moves are played on the real board with
 // trusted input, which the board library requires. The app runs on a test-only IndexedDB
 // database (its open request is redirected before any app module loads); other connections
 // to it stand in for another tab of this version and for a tab of the released version.
@@ -274,7 +274,7 @@ async function run() {
   await snap('defaults-replaced')
   console.info('defaults: asked before replacing; kept on Cancel, replaced on Replace; released tab fenced')
 
-  // ---- 5. Review deviations: the other tab saved the same games while these loaded ---------
+  // ---- 5. Review mistakes: the other tab saved the same games while these loaded ---------
   location.hash = '#/practice/white/' + SLOT.id + '/games'
   const username = await waitFor(() => document.querySelector<HTMLInputElement>('#game-username'), 'Missing username')
   type(username, 'Wren')

@@ -1,6 +1,6 @@
 // Saved-game loads in Review mistakes on the real screens, with synthetic data only.
 // Open /tests/loadState.html on the Vite dev server in a throwaway browser profile; a driver
-// reads the result from the page title. The page reloads itself between some steps and keeps
+// (tests/drivers/cdp-run.mjs) reads the result from the page title. The page reloads itself between some steps and keeps
 // its place in sessionStorage. The app's database is redirected to a test database that a new
 // run deletes first. Lichess and Chess.com are stand-ins: a long Lichess history streamed in
 // chunks, and six monthly Chess.com archives. Either can be held at a given point.

@@ -1,5 +1,5 @@
-// Open /tests/studyReview.html on the Vite dev server through the CDP driver (cdp-run.mjs with
-// trusted keys), in a throwaway browser profile only. The app runs on a test-only IndexedDB
+// Open /tests/studyReview.html on the Vite dev server through the CDP driver (tests/drivers/cdp-run.mjs
+// with trusted keys), in a throwaway browser profile only. The app runs on a test-only IndexedDB
 // database (its open request is redirected before any app module loads). Synthetic repertoires
 // and progress only.
 //

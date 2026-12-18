@@ -1,6 +1,6 @@
 // The synthetic app of reviewApp.ts, plus a White repertoire with a choice at your own move and
 // a settled position like it, so Reduce lists a similar position. Driven over the DevTools
-// protocol (boardui scenario); every fixture here is made up.
+// protocol (tests/drivers/review-drive.mjs, boardui scenario); every fixture here is made up.
 import './reviewApp'
 
 const header = (title: string) => `[Event "${title}"]\n[Result "*"]\n\n`

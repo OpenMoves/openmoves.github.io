@@ -1,5 +1,5 @@
 // Open /tests/reduceLanding.html on the Vite dev server through a CDP driver that sends trusted
-// clicks or taps and keys, in a throwaway browser profile. Synthetic data only: storage is
+// clicks or taps and keys (tests/drivers/cdp-run.mjs), in a throwaway browser profile. Synthetic data only: storage is
 // temporary (IndexedDB is refused, localStorage is absent), as in tests/deviations.ts, so nothing
 // here reads or writes real browser data.
 //

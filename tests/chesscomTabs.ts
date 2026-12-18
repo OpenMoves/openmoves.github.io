@@ -1,4 +1,4 @@
-// Open /tests/chesscomTabs.html on the Vite dev server through the CDP driver (cdp-run.mjs), in a
+// Open /tests/chesscomTabs.html on the Vite dev server through the CDP driver (tests/drivers/cdp-run.mjs), in a
 // throwaway browser profile only. The app runs on a test-only IndexedDB database (its open
 // request is redirected before any app module loads); other connections to it stand in for
 // another tab of this version and for a tab of the released version (7f3364c). Chess.com is a

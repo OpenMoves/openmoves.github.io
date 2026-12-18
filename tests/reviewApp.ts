@@ -1,5 +1,5 @@
 // Harness for the Review layout, notice and Quiz checks, driven over the DevTools protocol by
-// the review-drive.mjs script in the evidence folder. It runs the real app on its own origin,
+// tests/drivers/review-drive.mjs (see tests/drivers/README.md). It runs the real app on its own origin,
 // in a throwaway browser profile, with synthetic data only: repertoires saved through the
 // app's own storage, a Lichess stand-in that answers per username (newline-delimited JSON, like
 // https://lichess.org/api#tag/Games/operation/apiGamesUser) and a scripted Stockfish worker.
@@ -109,6 +109,8 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 }) as typeof fetch
 
 // ---- a scripted engine: the first legal move, a small edge for the side to move --------------
+// Opponent deviations score your moves at depth 12, apart from Reduce and Evaluation (18): there,
+// a move that isn't the engine's choice scores well below it, so there are mistakes to show.
 
 class ScriptedStockfish {
   onmessage: ((event: { data: string }) => void) | null = null
@@ -140,7 +142,8 @@ class ScriptedStockfish {
         this.say('bestmove (none)')
         return
       }
-      asked.forEach((m, i) => this.say(`info depth ${depth} seldepth ${depth} multipv ${i + 1} score cp ${30 - i * 60} nodes 1 pv ${m}`))
+      const top = depth === 12 && cmd.includes(' searchmoves ') ? -90 : 30
+      asked.forEach((m, i) => this.say(`info depth ${depth} seldepth ${depth} multipv ${i + 1} score cp ${top - i * 60} nodes 1 pv ${m}`))
       this.say('bestmove ' + asked[0])
     }
   }
