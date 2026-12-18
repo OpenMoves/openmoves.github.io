@@ -486,6 +486,51 @@ scenarios.dismiss = async () => {
   await page.close()
 }
 
+// Opponent deviations keeps Stockfish's scores in the app's store: after a reload, the same
+// results come back without a single scoring search (depth 12; the board's Evaluation is apart).
+scenarios.keptscores = async () => {
+  const page = await fresh('keptscores')
+  await page.viewport(1024, 664)
+  await seeded(page)
+  await page.goto(origin + '/tests/reviewApp.html#/games')
+  await loadLichess(page, 'SynthA')
+  await settled(page)
+  await page.click(byText('.comparison-mode button', 'Opponent deviations'))
+  const status = `(document.querySelector('.deviation-engine')?.innerText ?? '')`
+  const ranking = `(document.querySelector('.position-ranking')?.innerText ?? '')`
+  const scoring = `window.__searches.filter((c) => / depth 12( |$)/.test(c))`
+  const kept = `new Promise((ok, no) => { const r = indexedDB.open('openup'); r.onerror = () => no(r.error); r.onsuccess = () => {
+    const db = r.result; const g = db.transaction('kv').objectStore('kv').get('engine-scores/v1');
+    g.onsuccess = () => { db.close(); ok(g.result ? Object.keys(g.result.positions).length : 0) }; g.onerror = () => { db.close(); no(g.error) } } })`
+  await page.waitFor(`!!document.querySelector('.deviation-board :is(.cg-wrap, svg.board)')`, 'deviation board', 15000)
+  await page.waitFor(`/All scored/.test(${status})`, 'all scored', 20000)
+  const first = { searches: (await page.eval(scoring)).length, status: await page.eval(status), ranking: await page.eval(ranking) }
+  log('first visit', JSON.stringify({ searches: first.searches, status: first.status }))
+  check(first.searches > 0, 'nothing was scored on the first visit')
+  check(first.ranking.length > 0, 'no results on the first visit')
+  // Saved a moment after the results.
+  await sleep(3000)
+  const positions = await page.eval(kept)
+  log('positions saved', positions)
+  check(positions > 0, 'no scores saved')
+  await page.shot('keptscores-first')
+
+  await page.reload()
+  await page.waitFor(`!!document.querySelector('.deviation-board :is(.cg-wrap, svg.board), .departure-board .cg-wrap')`, 'review after reload', 15000)
+  if (!(await page.eval(`!!document.querySelector('.deviation-board')`))) await page.click(byText('.comparison-mode button', 'Opponent deviations'))
+  await page.waitFor(`!!document.querySelector('.deviation-board :is(.cg-wrap, svg.board)')`, 'deviation board after reload', 15000)
+  await page.waitFor(`/All scored/.test(${status})`, 'all scored after reload', 15000)
+  await sleep(1500)
+  const again = { searches: await page.eval(scoring), status: await page.eval(status), ranking: await page.eval(ranking) }
+  log('after reload', JSON.stringify({ searches: again.searches.length, status: again.status }))
+  check(!again.searches.length, `${again.searches.length} scoring searches after the reload: ${again.searches.slice(0, 5).join(' | ')}`)
+  check(again.status === first.status, `status changed: ${first.status} → ${again.status}`)
+  check(again.ranking === first.ranking, 'results changed after the reload')
+  await page.shot('keptscores-after-reload')
+  check(!page.problems.length, 'page problems: ' + JSON.stringify(page.problems))
+  await page.close()
+}
+
 // Without localStorage the warning stays closed for this tab, through in-app navigation.
 scenarios.nostorage = async () => {
   const page = await fresh('nostorage')

@@ -28,6 +28,7 @@ import {
   LEGACY_KEYS,
   localCategory,
   ownedLocalItems,
+  SCORES_KEY,
   type LocalStore,
 } from '../src/storage/registry'
 import { deleteAllData } from '../src/storage/reset'
@@ -318,6 +319,7 @@ describe('backup and restore', () => {
     ['a username', {}, { 'openmoves.checkGames.username.lichess': 'Synth' }, false],
     ['a Review choice', {}, { 'openmoves.review.v1.encounters': '7' }, false],
     ['a review from the first version', {}, { 'openup.session.v1': '{}' }, false],
+    ['Stockfish’s saved scores', { [SCORES_KEY]: { engine: 'test', positions: {} } }, {}, true],
   ] as const)('counts %s alike for Create backup and the backup itself', async (_, data, local, empty) => {
     const kv = memoryKV(true)
     if (Object.keys(data).length) await kv.put({ ...data })
@@ -642,6 +644,33 @@ describe('deleting all data', () => {
     expect(inventory.total).toBe((await kv.keys()).length - 1 + 10)
   })
 
+  it('deletes Stockfish’s saved scores too, but never backs them up or restores over them', async () => {
+    const kv = memoryKV(true)
+    const ls = fakeLocal()
+    await populate(kv, ls)
+    const scores = { engine: 'test', positions: {} }
+    await kv.put({ [SCORES_KEY]: scores })
+    expect(entryCategory(SCORES_KEY)).toBe('cache')
+    const inventory = await readInventory(kv, ls)
+    expect(inventory.scores).toBe(true)
+
+    const backup = await makeBackup(kv, ls)
+    expect(backup.data[SCORES_KEY]).toBeUndefined()
+    // They don't depend on your repertoires: a restore leaves them.
+    await restoreBackup(kv, ls, parseBackup(fileText(backup)))
+    expect(await kv.get(SCORES_KEY)).toEqual(scores)
+
+    const report = await deleteAllData(kv, ls)
+    expect(report.remainingEntries).toEqual([])
+    expect(await kv.keys()).toEqual([])
+    expect(await readInventory(kv, ls)).toMatchObject({ scores: false, total: 0 })
+
+    // Scores alone are nothing to back up, but still something to delete.
+    await kv.put({ [SCORES_KEY]: scores })
+    expect(await readInventory(kv, null)).toMatchObject({ scores: true, total: 0 })
+    expect(await deleteAllData(kv, null)).toMatchObject({ entries: 1, remainingEntries: [] })
+  })
+
   it('shows an unknown game count for a game list left without its index', async () => {
     const kv = memoryKV(true)
     await kv.put({ 'game-history/v1/lichess/owl/w/games': { games: [] }, 'game-history/v1/lichess/kite/range-b': { count: 'x' } })
@@ -685,6 +714,29 @@ describe('other tabs and unfinished work', () => {
     activateGuard(other)
     expect(() => assertWritable()).toThrow(StaleDataError)
     expect(await raw.keys()).toEqual([])
+  })
+
+  it('saves Stockfish’s scores without a new revision or a message to other tabs', async () => {
+    const raw = memoryKV(true)
+    const here = await tab(raw)
+    const heard: unknown[] = []
+    const listener = new BroadcastChannel(`openmoves-test-${channel}`)
+    ;(listener as BroadcastChannel & { unref?: () => void }).unref?.()
+    listener.onmessage = (event) => heard.push(event.data)
+    try {
+      const revision = await raw.get(GENERATION_KEY)
+      await here.kv.put({ [SCORES_KEY]: { engine: 'test', positions: {} } })
+      expect(await raw.get(GENERATION_KEY)).toBe(revision)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(heard).toEqual([])
+      // Saving data is announced; the scores before it were not.
+      await saveFile(here.kv, 'practice', 'w', 'After.pgn', PGN)
+      expect(await raw.get(GENERATION_KEY)).not.toBe(revision)
+      await vi.waitFor(() => expect(heard).toHaveLength(1))
+      expect(heard).toEqual([{ app: 'openmoves', reason: 'edited' }])
+    } finally {
+      listener.close()
+    }
   })
 
   it('refuses a write that was in flight while another tab restored a backup', async () => {

@@ -18,7 +18,7 @@ node tests/drivers/cdp-run.mjs 9333 http://127.0.0.1:5180/tests/browser.html bro
 node tests/drivers/cdp-run.mjs 9333 http://127.0.0.1:5180/tests/browser.html browser-phone 390 844 1 /tmp/shots
 
 # tests/reviewApp.html and tests/boardUi.html are driven step by step, by scenario name.
-node tests/drivers/review-drive.mjs 9333 http://127.0.0.1:5180 /tmp/review baseline mobile dismiss nostorage quizkeys reduceguard boardui
+node tests/drivers/review-drive.mjs 9333 http://127.0.0.1:5180 /tmp/review baseline mobile dismiss keptscores nostorage quizkeys reduceguard boardui
 ```
 
 `cdp-run.mjs` serves `window.__snap`, `__click`, `__key` and `__keys` (see its header) and gives a

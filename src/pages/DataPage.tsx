@@ -140,6 +140,7 @@ function inventoryLines(inventory: Inventory): [label: string, detail: string][]
     review && 'review choices, encounter count and dates',
   ].filter((s): s is string => !!s)
   if (settings.length) lines.push(['Settings', settings.join(', ').replace(/^./, (c) => c.toUpperCase())])
+  if (inventory.scores) lines.push(['Stockfish scores', 'Positions already scored in Opponent deviations'])
   if (inventory.legacy) lines.push(['Older version', 'A review saved by an earlier version'])
   if (inventory.other) lines.push(['Other', `${plural(inventory.other, 'item')} this version doesn’t use`])
   return lines
@@ -383,7 +384,10 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
   const description = useId()
   const inputId = useId()
   const confirmed = typed.trim().toLowerCase() === CONFIRM_WORD
-  const nothing = inventory !== null && inventory !== 'error' && inventory.total === 0
+  const listed = inventory !== null && inventory !== 'error' ? inventory : null
+  const nothingToBackUp = !!listed && listed.total === 0
+  // Stockfish's saved scores are deleted too, though never backed up.
+  const nothing = nothingToBackUp && !listed.scores
 
   useEffect(() => {
     if (step === 'warn') cancel.current?.focus()
@@ -434,7 +438,7 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
         </p>
         <InventoryList inventory={inventory} empty="Everything OpenMoves saved in this browser." />
         <p>Downloaded backups aren’t affected. Close other OpenMoves tabs first.</p>
-        <BackupButton label="Download a backup first" nothing={nothing} />
+        <BackupButton label="Download a backup first" nothing={nothingToBackUp} />
       </>
     )
     actions = (

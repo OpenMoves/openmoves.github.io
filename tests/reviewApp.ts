@@ -11,11 +11,14 @@ const variant = new URLSearchParams(location.search).get('variant') ?? 'base'
 const harness = window as unknown as {
   __unexpected: string[]
   __requests: string[]
+  /** Every search the engine was asked for in this page load. */
+  __searches: string[]
   __seed(): Promise<void>
   __ready?: boolean
 }
 harness.__unexpected = []
 harness.__requests = []
+harness.__searches = []
 
 // ---- games --------------------------------------------------------------------------------
 
@@ -134,6 +137,7 @@ class ScriptedStockfish {
     else if (cmd.startsWith('setoption name MultiPV value ')) this.multipv = Number(cmd.split(' ').at(-1))
     else if (cmd.startsWith('position fen ')) this.fen = cmd.slice('position fen '.length).split(' moves ')[0]
     else if (cmd.startsWith('go ')) {
+      harness.__searches.push(cmd)
       const depth = Number(/depth (\d+)/.exec(cmd)?.[1] ?? 12)
       const legalMoves = new Chess(this.fen).moves({ verbose: true }).map((m) => m.from + m.to + (m.promotion ?? ''))
       const asked = /searchmoves (.*)$/.exec(cmd)?.[1].split(' ') ?? legalMoves.slice(0, this.multipv)

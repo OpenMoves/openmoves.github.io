@@ -5,6 +5,9 @@
 //   practice|reduce/white|black/[<id>/]<part>   repertoires, progress, settings, reductions
 //   practice/defaults                           settings for new repertoires
 //   game-history/v1/<site>/<username>/<scope>   saved public games (+ /games)
+//   engine-scores/v1                            Stockfish's scores from Opponent deviations, so
+//                                               positions aren't scored again: a cache, deleted
+//                                               with everything else but never backed up
 //   openmoves/generation                        changes when data is restored or deleted
 //
 // localStorage, current keys and pre-rename compatibility keys:
@@ -18,6 +21,9 @@ import { parseSlotKey, PRACTICE_DEFAULTS_KEY } from './keys'
 
 /** Internal: lets a tab notice that another one restored or deleted the data. Never backed up. */
 export const GENERATION_KEY = 'openmoves/generation'
+
+/** Stockfish's scores kept between visits (see analysis.ts). Rebuilt when missing. */
+export const SCORES_KEY = 'engine-scores/v1'
 
 const HISTORY_KEY = new RegExp(
   `^game-history/v1/(${Object.keys(providers).join('|')})/([a-z0-9_-]+)/(all|w|b|range-w|range-b)(/games)?$`,
@@ -37,10 +43,11 @@ export function parseHistoryKey(key: string): HistoryKey | null {
   return { provider: provider as Provider, username, scope, games: !!games }
 }
 
-export type EntryCategory = 'repertoire' | 'defaults' | 'games' | 'internal' | 'unknown'
+export type EntryCategory = 'repertoire' | 'defaults' | 'games' | 'cache' | 'internal' | 'unknown'
 
 export function entryCategory(key: string): EntryCategory {
   if (key === GENERATION_KEY) return 'internal'
+  if (key === SCORES_KEY) return 'cache'
   if (key === PRACTICE_DEFAULTS_KEY) return 'defaults'
   if (parseSlotKey(key)) return 'repertoire'
   if (parseHistoryKey(key)) return 'games'
@@ -50,7 +57,11 @@ export function entryCategory(key: string): EntryCategory {
 /** What backups before version 3 contained: repertoires and the defaults for new ones. */
 export const isRepertoireEntry = (key: string) => key === PRACTICE_DEFAULTS_KEY || !!parseSlotKey(key)
 
-export const isStoredData = (key: string) => key !== GENERATION_KEY && entryCategory(key) !== 'unknown'
+/** What backups hold, restoring replaces and other tabs hear about. */
+export const isStoredData = (key: string) => !['internal', 'cache', 'unknown'].includes(entryCategory(key))
+
+/** Kept only to save work: deleted with the data, never backed up or restored. */
+export const isCacheEntry = (key: string) => entryCategory(key) === 'cache'
 
 export const LOCAL_PREFIXES = ['openmoves.', 'openup.'] as const
 export const ORDER_KEY = 'openup.prefs.v1'

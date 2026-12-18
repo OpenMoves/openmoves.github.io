@@ -5,7 +5,7 @@ import type { Color } from '../pgn/types'
 import type { Provider } from '../practice/gameSources'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Slot, type Tool } from './keys'
 import type { KV } from './kv'
-import { extraAccountsProvider, isStoredData, localCategory, ownedLocalItems, parseExtraAccounts, parseHistoryKey, USERNAME_PREFIX, type LocalStore } from './registry'
+import { extraAccountsProvider, isCacheEntry, isStoredData, localCategory, ownedLocalItems, parseExtraAccounts, parseHistoryKey, USERNAME_PREFIX, type LocalStore } from './registry'
 
 export interface SavedRepertoire {
   tool: Tool
@@ -27,23 +27,28 @@ export interface Inventory {
   games: SavedAccount[]
   usernames: { provider: Provider; username: string }[]
   settings: { defaults: boolean; order: boolean; engine: boolean; review: number }
+  /** Stockfish's scores kept for Opponent deviations: deleted with the rest, never backed up. */
+  scores: boolean
   /** A review saved by the first version, not yet moved to the library. */
   legacy: boolean
   /** Entries and keys this version doesn't use, such as parts of a repertoire without its name. */
   other: number
-  /** Every saved entry and key. Zero when nothing is saved. */
+  /** Every saved entry and key a backup includes. Zero when there is nothing to back up. */
   total: number
 }
 
 const slotId = (tool: Tool, slot: Slot) => [tool, slot.color, slot.id ?? ''].join('/')
 
 export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inventory> {
-  const keys = (await kv.keys()).filter(isStoredData)
+  const all = await kv.keys()
+  const keys = all.filter(isStoredData)
+  const scores = all.some(isCacheEntry)
   const inventory: Inventory = {
     repertoires: [],
     games: [],
     usernames: [],
     settings: { defaults: false, order: false, engine: false, review: 0 },
+    scores,
     legacy: false,
     other: 0,
     total: keys.length,

@@ -1,10 +1,13 @@
 // Scoring deviation replies through the shared Stockfish analysis, with a scripted
 // engine in place of the real worker: Stockfish's best move first at the scoring depth, then
 // only your move when it differs. Loading, partial output, stopping, depth changes and
-// failures never produce a score. Synthetic positions only.
+// failures never produce a score. Scores are kept in the app's store for the next visit.
+// Synthetic positions only.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Chess } from 'chess.js'
+import stockfishPackage from 'stockfish/package.json'
+import type { SavedScores } from '../src/engine/analysis'
 import { parsePgn } from '../src/pgn/parse'
 import { buildRepertoire, positionKey } from '../src/repertoire'
 import { createLineChecker, type SavedLine } from '../src/practice/gameCheck'
@@ -16,6 +19,8 @@ import {
   type DeviationRow,
   type OpponentDeviation,
 } from '../src/practice/opponentDeviations'
+import { memoryKV, StaleDataError, type KV } from '../src/storage/kv'
+import { SCORES_KEY } from '../src/storage/registry'
 
 class FakeWorker {
   static all: FakeWorker[] = []
@@ -82,6 +87,7 @@ function checked(bookPgn: string, sans: string[], color: 'w' | 'b') {
 
 const deviationRows = () => checked(BOOK, GAME, 'w')
 
+let engine: typeof import('../src/engine/analysis')
 let analysis: typeof import('../src/engine/analysis')['analysis']
 
 beforeEach(async () => {
@@ -95,7 +101,8 @@ beforeEach(async () => {
     removeItem: (k: string) => void store.delete(k),
   })
   vi.resetModules()
-  analysis = (await import('../src/engine/analysis')).analysis
+  engine = await import('../src/engine/analysis')
+  analysis = engine.analysis
 })
 
 afterEach(() => {
@@ -363,5 +370,197 @@ describe('scoring replies with the shared engine', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('keeping scores between visits', () => {
+  const ENGINE = stockfishPackage.version
+  /** Stockfish after 2...d6 at depth 12: 3.Bc4 +1.60, and 3.d4 +0.30. */
+  const KEPT = { best: { uci: 'f1c4', san: 'Bc4', score: { cp: 160 }, depth: 12 }, moves: { d2d4: { score: { cp: 30 }, depth: 12 } } }
+  let page: EventTarget & { baseURI: string; visibilityState: string }
+
+  beforeEach(() => {
+    page = Object.assign(new EventTarget(), { baseURI: 'http://127.0.0.1:5741/', visibilityState: 'visible' })
+    vi.stubGlobal('document', page)
+    vi.stubGlobal('window', new EventTarget())
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function setup() {
+    const { deviation, groups } = deviationRows()
+    const plan = evaluationPlan(groups, 1, undefined, 12)
+    const reply = deviation.replies[0]
+    const target = plan.targetOf(reply)!
+    const judge = () => assessReply(reply, target, analysis.get(target), 'w')
+    return { plan, reply, id: '12|' + positionKey(reply.fen), judge }
+  }
+
+  /** Scores 3.d4 as KEPT says, with two searches. */
+  async function score(plan: ReturnType<typeof setup>['plan']) {
+    analysis.focus(plan.targets)
+    await tick()
+    const worker = FakeWorker.all.at(-1)!
+    worker.say('info depth 12 multipv 1 score cp 160 pv f1c4')
+    worker.finish('f1c4')
+    worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
+    worker.finish('d2d4')
+  }
+
+  /** The page goes to the background, or is reloaded or closed. */
+  async function hide() {
+    page.visibilityState = 'hidden'
+    page.dispatchEvent(new Event('visibilitychange'))
+    await tick()
+  }
+
+  /** The next visit: a new engine that keeps its scores in `kv`. */
+  async function reload(kv: KV) {
+    analysis.focus([])
+    vi.resetModules()
+    engine = await import('../src/engine/analysis')
+    analysis = engine.analysis
+    analysis.keepScores(kv)
+    await tick()
+  }
+
+  const searches = (from = 0) => FakeWorker.all.slice(from).flatMap((w) => w.sent.filter((cmd) => cmd.startsWith('go ')))
+
+  it('starts from the scores of an earlier visit: no search after a reload', async () => {
+    const kv = memoryKV(true)
+    analysis.keepScores(kv)
+    await tick()
+    const { plan, reply, id, judge } = setup()
+    await score(plan)
+    expect(judge()).toMatchObject({ status: 'scored', loss: 130, mistake: true })
+    await hide()
+    expect(await kv.get(SCORES_KEY)).toEqual({ engine: ENGINE, positions: { [id]: { ...KEPT, at: expect.any(Number) } } })
+
+    await reload(kv)
+    const before = FakeWorker.all.length
+    analysis.focus(plan.targets)
+    await tick()
+    expect(searches(before)).toEqual([])
+    expect(judge()).toMatchObject({ status: 'scored', loss: 130, mistake: true, depth: 12 })
+    // A move tried on the board there: one search, for that move alone.
+    analysis.focus([{ fen: reply.fen, moves: ['b1c3'], depth: 12 }])
+    await tick()
+    expect(searches(before)).toEqual(['go depth 12 searchmoves b1c3'])
+  })
+
+  it('saves new scores a moment later, with those another tab saved meanwhile', async () => {
+    const kv = memoryKV(true)
+    analysis.keepScores(kv)
+    await tick()
+    const { plan, id } = setup()
+    analysis.focus(plan.targets)
+    await tick()
+    const worker = FakeWorker.all[0]
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    worker.say('info depth 12 multipv 1 score cp 160 pv f1c4')
+    worker.finish('f1c4')
+    worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
+    worker.finish('d2d4')
+    const other = { best: { uci: 'g1f3', san: 'Nf3', score: { cp: 25 }, depth: 12 }, moves: {}, at: 1 }
+    await kv.put({ [SCORES_KEY]: { engine: ENGINE, positions: { '12|another': other } } })
+    await vi.advanceTimersByTimeAsync(engine.SAVE_DELAY - 1)
+    expect(Object.keys((await kv.get<SavedScores>(SCORES_KEY))!.positions)).toEqual(['12|another'])
+    await vi.advanceTimersByTimeAsync(1)
+    vi.useRealTimers()
+    await tick()
+    expect((await kv.get<SavedScores>(SCORES_KEY))!.positions).toEqual({ '12|another': other, [id]: { ...KEPT, at: expect.any(Number) } })
+  })
+
+  it('waits for the kept scores before scoring, and starts from them', async () => {
+    const { plan, reply, id, judge } = setup()
+    const kv = memoryKV(true)
+    // An earlier visit found Stockfish's choice; 3.d4 wasn't scored then.
+    await kv.put({ [SCORES_KEY]: { engine: ENGINE, positions: { [id]: { ...KEPT, moves: {}, at: 1 } } } })
+    let open!: () => void
+    const opened = new Promise<void>((resolve) => (open = resolve))
+    analysis.keepScores({
+      ...kv,
+      async get<T>(key: string) {
+        await opened
+        return kv.get<T>(key)
+      },
+    })
+    analysis.focus(plan.targets)
+    await tick()
+    expect(analysis.status).toBe('ready')
+    expect(searches()).toEqual([])
+    expect(judge().status).toBe('pending')
+    open()
+    await tick()
+    const worker = FakeWorker.all[0]
+    expect(worker.search).toEqual({ go: 'go depth 12 searchmoves d2d4', fen: reply.fen })
+    worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
+    worker.finish('d2d4')
+    expect(judge()).toMatchObject({ status: 'scored', loss: 130, mistake: true })
+  })
+
+  it('ignores scores from another Stockfish build, and damaged ones', async () => {
+    const { plan, reply, id } = setup()
+    const unusable = [
+      { engine: '0.0.0-other', positions: { [id]: { ...KEPT, at: 1 } } },
+      { engine: ENGINE, positions: { [id]: { ...KEPT, best: { ...KEPT.best, score: { cp: '160' } }, at: 1 } } },
+      { engine: ENGINE, positions: { [id]: { ...KEPT, moves: { d2d4: { score: { cp: 30, mate: 3 }, depth: 12 } }, at: 1 } } },
+      { engine: ENGINE, positions: { [id]: KEPT } },
+      { engine: ENGINE, positions: null },
+      'not scores',
+    ]
+    for (const kept of unusable) {
+      const kv = memoryKV(true)
+      await kv.put({ [SCORES_KEY]: kept })
+      await reload(kv)
+      analysis.focus(plan.targets)
+      await tick()
+      expect(FakeWorker.all.at(-1)!.search, JSON.stringify(kept)).toEqual({ go: 'go depth 12', fen: reply.fen })
+    }
+  })
+
+  it('keeps the most recently scored positions, up to the limit', async () => {
+    const kv = memoryKV(true)
+    const old = (at: number) => ({ best: { uci: 'e2e4', san: 'e4', score: { cp: 20 }, depth: 12 }, moves: {}, at })
+    const positions = Object.fromEntries(Array.from({ length: engine.SAVED_LIMIT }, (_, i) => [`12|old ${i}`, old(i + 1)]))
+    await kv.put({ [SCORES_KEY]: { engine: ENGINE, positions } })
+    analysis.keepScores(kv)
+    await tick()
+    const { plan, id } = setup()
+    await score(plan)
+    await hide()
+    const kept = (await kv.get<SavedScores>(SCORES_KEY))!.positions
+    expect(Object.keys(kept)).toHaveLength(engine.SAVED_LIMIT)
+    expect(kept['12|old 0']).toBeUndefined()
+    expect(kept['12|old 1']).toEqual(old(2))
+    expect(kept[id]).toMatchObject(KEPT)
+  })
+
+  it('goes on scoring when saving fails, as in a tab left behind by a delete', async () => {
+    const kv = memoryKV(true)
+    analysis.keepScores({
+      ...kv,
+      async put() {
+        throw new StaleDataError()
+      },
+    })
+    await tick()
+    const { plan, judge } = setup()
+    await score(plan)
+    await hide()
+    expect(judge()).toMatchObject({ status: 'scored', loss: 130 })
+    expect(await kv.get(SCORES_KEY)).toBeUndefined()
+  })
+
+  it('keeps nothing in a temporary session, and doesn\'t wait for it', async () => {
+    const kv = memoryKV(false)
+    analysis.keepScores(kv)
+    const { plan, judge } = setup()
+    await score(plan)
+    await hide()
+    expect(judge().status).toBe('scored')
+    expect(await kv.keys()).toEqual([])
   })
 })

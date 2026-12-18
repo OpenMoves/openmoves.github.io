@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { analysis } from './engine/analysis'
 import { DataPage, StaleBanner } from './pages/DataPage'
 import { GamesPage } from './pages/GamesPage'
 import { PracticePage } from './pages/PracticePage'
@@ -19,7 +20,11 @@ export function App() {
     if (!loading) return
     let active = true
     void initStorage().then(
-      kv => active && setOpened(kv),
+      kv => {
+        // Stockfish starts from the positions it scored on earlier visits.
+        analysis.keepScores(kv)
+        if (active) setOpened(kv)
+      },
       () => active && setOpened('failed'),
     )
     return () => {
