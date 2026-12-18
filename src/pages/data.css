@@ -30,18 +30,36 @@
 .data-page {
   max-width: 760px;
 }
-.data-card h2 {
-  font-size: 1.1rem;
-  margin-bottom: 0.5rem;
+/* Plain sections, ruled off from each other, rather than a card per action. */
+.data-section {
+  display: grid;
+  gap: 0.6rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--border);
 }
-.data-card > p {
-  margin: 0 0 0.8rem;
+.data-section h2 {
+  font-size: 1.1rem;
+}
+.data-section > p {
+  margin: 0;
   color: var(--muted);
 }
-.data-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
+.data-section > .btn {
+  justify-self: start;
+}
+.data-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.6rem;
+}
+/* The backup's status goes under both buttons. */
+.data-buttons > .backup-control {
+  display: contents;
+}
+.data-buttons > .backup-control > p {
+  order: 1;
+  flex: 1 0 100%;
 }
 .data-list {
   display: grid;
@@ -70,9 +88,7 @@
   font-weight: 600;
 }
 .data-danger {
-  margin-top: 1.25rem;
-  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
-  box-shadow: none;
+  margin-top: 0.6rem;
 }
 .data-danger h2 {
   color: var(--danger);
@@ -108,6 +124,9 @@
   gap: 0.6rem;
   min-height: 0;
   overflow-y: auto;
+  /* Room for focus rings, which the scrolling body would otherwise clip. */
+  margin: -4px;
+  padding: 4px;
 }
 .data-dialog .ask-body p + p {
   margin-top: 0;
@@ -117,17 +136,6 @@
 }
 .data-dialog .warn {
   margin: 0;
-}
-.data-callout {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.7rem 0.85rem;
-  border-radius: 10px;
-  background: var(--surface-2);
-}
-.data-callout p {
-  color: var(--text);
 }
 .data-confirm {
   display: flex;
@@ -159,9 +167,6 @@
 }
 
 @media (max-width: 640px) {
-  .data-actions {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .data-list div,
   .data-dialog .data-list div {
     grid-template-columns: minmax(0, 1fr);

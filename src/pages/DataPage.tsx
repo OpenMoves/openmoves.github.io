@@ -140,7 +140,7 @@ function inventoryLines(inventory: Inventory): [label: string, detail: string][]
     review && 'review choices, encounter count and dates',
   ].filter((s): s is string => !!s)
   if (settings.length) lines.push(['Settings', settings.join(', ').replace(/^./, (c) => c.toUpperCase())])
-  if (inventory.legacy) lines.push(['Older version', 'A review saved by the first version of OpenUp'])
+  if (inventory.legacy) lines.push(['Older version', 'A review saved by an earlier version'])
   if (inventory.other) lines.push(['Other', `${plural(inventory.other, 'item')} this version doesn’t use`])
   return lines
 }
@@ -177,6 +177,12 @@ function useInventory(): [Loaded, () => void] {
       active = false
     }
   }, [attempt])
+  // Another tab can save something while this page is open: look again when it's shown.
+  useEffect(() => {
+    const again = () => document.visibilityState === 'visible' && setAttempt((n) => n + 1)
+    document.addEventListener('visibilitychange', again)
+    return () => document.removeEventListener('visibilitychange', again)
+  }, [])
   return [inventory, () => setAttempt((n) => n + 1)]
 }
 
@@ -205,7 +211,8 @@ async function downloadBackup(): Promise<{ name: string; size: number } | null> 
   return { name, size: blob.size }
 }
 
-function BackupButton({ primary = false, label = 'Create backup' }: { primary?: boolean; label?: string }) {
+/** nothing: the inventory found nothing a backup would include; tests/yourData.test.ts checks the two agree. */
+function BackupButton({ primary = false, label = 'Create backup', nothing = false }: { primary?: boolean; label?: string; nothing?: boolean }) {
   const stale = useStale()
   const [status, setStatus] = useState<{ text: string; error?: boolean; busy?: boolean } | null>(null)
   const create = async () => {
@@ -221,11 +228,11 @@ function BackupButton({ primary = false, label = 'Create backup' }: { primary?: 
   }
   return (
     <div className="backup-control">
-      <button className={primary ? 'btn primary' : 'btn'} disabled={status?.busy || !!stale} onClick={() => void create()}>
+      <button className={primary ? 'btn primary' : 'btn'} disabled={status?.busy || !!stale || nothing} onClick={() => void create()}>
         {label}
       </button>
       <p className={status?.error ? 'error' : 'muted small'} aria-live="polite">
-        {status?.text}
+        {status?.text ?? (nothing ? 'Nothing to back up yet.' : null)}
       </p>
     </div>
   )
@@ -332,20 +339,17 @@ function RestoreDialog({ backup, onClose }: { backup: CheckedBackup; onClose(): 
         <p id={effect}>
           {backup.scope === 'all' ? (
             <>
-              <strong>This replaces everything OpenMoves saved in this browser.</strong> Saved games, usernames and
-              settings that aren’t in this backup are removed.
+              <strong>This replaces everything saved in this browser,</strong> including saved games, usernames and
+              settings that aren’t in this backup.
             </>
           ) : (
             <>
-              <strong>This replaces the repertoires, progress and settings in this browser.</strong> This older backup
-              has no saved games or usernames, so the ones here stay.
+              <strong>This replaces the repertoires, progress and settings in this browser.</strong> Saved games and
+              usernames stay.
             </>
           )}
         </p>
-        <div className="data-callout">
-          <p>To keep what’s here now, create a backup of it first.</p>
-          <BackupButton label="Back up this browser first" />
-        </div>
+        <BackupButton label="Back up this browser first" />
         {error && (
           <p className="error" role="alert">
             {error}
@@ -426,20 +430,11 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
     body = (
       <>
         <p id={description}>
-          <strong>This permanently deletes everything OpenMoves saved in this browser. It can’t be undone.</strong>
+          <strong>This permanently deletes everything below from this browser. It can’t be undone.</strong>
         </p>
-        <p>What will be deleted:</p>
         <InventoryList inventory={inventory} empty="Everything OpenMoves saved in this browser." />
-        <p>
-          Downloaded backups and other websites’ data stay intact. Close tabs running older versions first to
-          prevent them from saving old data again.
-        </p>
-        <div className="data-callout">
-          <p>
-            <strong>Download a backup first</strong> so that you can restore your data later.
-          </p>
-          <BackupButton />
-        </div>
+        <p>Downloaded backups aren’t affected. Close other OpenMoves tabs first.</p>
+        <BackupButton label="Download a backup first" nothing={nothing} />
       </>
     )
     actions = (
@@ -462,10 +457,7 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
           void remove()
         }}
       >
-        <p id={description}>
-          All repertoires, progress, Reduce reviews, saved games, usernames and settings will be deleted from this
-          browser permanently.
-        </p>
+        <p id={description}>Repertoires, progress, reviews, saved games, usernames and settings will be deleted.</p>
         <label htmlFor={inputId}>
           Type <strong>{CONFIRM_WORD}</strong> to confirm
         </label>
@@ -488,9 +480,6 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
     )
     actions = (
       <>
-        <button className="btn ghost" disabled={busy} onClick={() => { setTyped(''); setStep('warn') }}>
-          Back
-        </button>
         <button className="btn" disabled={busy} onClick={onClose}>
           Cancel
         </button>
@@ -596,7 +585,7 @@ export function DataPage() {
       <main className="start-main data-page">
         <section className="hero">
           <h1>Your data</h1>
-          <p>Saved in this browser only, with no account or online copy. A backup file keeps it safe or moves it to another device.</p>
+          <p>Saved only in this browser, with no account or online copy.</p>
         </section>
         {stale?.here && !pending && !deleting && (
           <p className="warn" role="alert">
@@ -618,23 +607,16 @@ export function DataPage() {
         {!browserLocalStore() && (
           <p className="warn" role="alert">Preference storage is unavailable. Backups, restores and deletion can only include accessible data.</p>
         )}
-        <section className="card data-card" aria-labelledby="data-saved">
+        <section className="data-section" aria-labelledby="data-saved">
           <h2 id="data-saved">Saved in this browser</h2>
-          <InventoryList
-            inventory={inventory}
-            empty="Nothing yet. Your repertoires, progress and settings appear here."
-          />
+          <InventoryList inventory={inventory} empty="Nothing saved yet." />
         </section>
 
-        <div className="data-actions">
-          <section className="card data-card" aria-labelledby="data-backup">
-            <h2 id="data-backup">Back up</h2>
-            <p>Download everything above as one file.</p>
-            <BackupButton primary />
-          </section>
-          <section className="card data-card" aria-labelledby="data-restore">
-            <h2 id="data-restore">Restore</h2>
-            <p>Replace this browser’s data with a backup. You’ll see what it contains first.</p>
+        <section className="data-section" aria-labelledby="data-backup">
+          <h2 id="data-backup">Backup</h2>
+          <p>Keep a copy, or move your data to another browser or device.</p>
+          <div className="data-buttons">
+            <BackupButton primary nothing={inventory !== null && inventory !== 'error' && inventory.total === 0} />
             <button
               className="btn"
               disabled={!persistent || !!stale}
@@ -643,34 +625,34 @@ export function DataPage() {
             >
               Restore backup…
             </button>
-            {!persistent && (
-              <p id="restore-unavailable" className="muted small">
-                Restoring needs browser storage, which this session doesn’t have.
-              </p>
-            )}
-            {restoreError && (
-              <p className="error" role="alert">
-                {restoreError}
-              </p>
-            )}
-            <input
-              ref={input}
-              type="file"
-              accept=".json,application/json"
-              hidden
-              disabled={!persistent || !!stale}
-              onChange={(event) => {
-                const file = event.target.files?.[0]
-                if (file) void choose(file)
-                event.target.value = ''
-              }}
-            />
-          </section>
-        </div>
+          </div>
+          {!persistent && (
+            <p id="restore-unavailable" className="muted small">
+              Restoring needs browser storage, which this session doesn’t have.
+            </p>
+          )}
+          {restoreError && (
+            <p className="error" role="alert">
+              {restoreError}
+            </p>
+          )}
+          <input
+            ref={input}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            disabled={!persistent || !!stale}
+            onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void choose(file)
+              event.target.value = ''
+            }}
+          />
+        </section>
 
-        <section className="card data-card data-danger" aria-labelledby="data-delete">
+        <section className="data-section data-danger" aria-labelledby="data-delete">
           <h2 id="data-delete">Delete all data</h2>
-          <p>Permanently deletes everything saved here. Downloaded backups aren’t affected.</p>
+          <p>Permanently deletes everything saved in this browser. Downloaded backups aren’t affected.</p>
           {!persistent && <p className="muted small">Deletion needs access to saved data. Close this tab to discard temporary changes.</p>}
           <button className="btn danger-outline" disabled={!persistent || !!stale} onClick={() => { selection.current++; setDeleting(true) }}>
             Delete all data…

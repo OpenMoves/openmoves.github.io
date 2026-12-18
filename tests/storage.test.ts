@@ -568,7 +568,8 @@ describe('backup', () => {
     expect(await readText(kv, 'practice', slot)).toBe(PGN)
     expect(await readSettings(kv, slot)).toMatchObject({ maxMove: 6, showNew: false })
     expect((await readProgress(kv, slot)).k.stage).toBe(3)
-    expect(await makeBackup(kv, p, new Date(original.exportedAt))).toEqual({ ...original, version: 3 })
+    // The same data and IDs; new exports name the app OpenMoves.
+    expect(await makeBackup(kv, p, new Date(original.exportedAt))).toEqual({ ...original, app: 'OpenMoves', version: 3 })
   })
 
   it('takes every file, progress and preference to another browser', async () => {
@@ -589,7 +590,7 @@ describe('backup', () => {
     await saveFile(to, 'reduce', 'b', 'old.pgn', '1. d4 *') // replaced, not merged
     const p = prefs()
     const parsed = parseBackup(text)
-    expect(describeBackup(parsed)).toEqual(['Reduce, White: white.pgn', 'Study, Black: black.pgn'])
+    expect(describeBackup(parsed)).toEqual(['Reduce, White: white', 'Study, Black: black'])
     await restoreBackup(to, p, parsed)
 
     expect(await readText(to, 'reduce', 'w')).toBe(PGN)
@@ -635,7 +636,7 @@ describe('backup', () => {
     const p = prefs({ 'openup.engine.v1': '{"enabled":false}' })
     await saveFile(temporary, 'practice', 'b', 'Temporary.pgn', PGN)
     const original = await makeBackup(temporary, p, new Date(0))
-    expect(describeBackup(original)).toEqual(['Study, Black: Temporary.pgn'])
+    expect(describeBackup(original)).toEqual(['Study, Black: Temporary'])
     const durable = memoryKV(true)
     await saveFile(durable, 'reduce', 'w', 'Saved.pgn', '1.d4 *')
     const incoming = await makeBackup(durable, prefs())

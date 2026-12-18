@@ -5,7 +5,7 @@ import type { Color } from '../pgn/types'
 import type { Provider } from '../practice/gameSources'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Slot, type Tool } from './keys'
 import type { KV } from './kv'
-import { isStoredData, localCategory, ownedLocalItems, parseHistoryKey, USERNAME_PREFIX, type LocalStore } from './registry'
+import { extraAccountsProvider, isStoredData, localCategory, ownedLocalItems, parseExtraAccounts, parseHistoryKey, USERNAME_PREFIX, type LocalStore } from './registry'
 
 export interface SavedRepertoire {
   tool: Tool
@@ -117,12 +117,18 @@ export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inve
       case 'username':
         inventory.usernames.push({ provider: key.slice(USERNAME_PREFIX.length) as Provider, username: value })
         break
-      case 'review':
+      case 'review': {
         inventory.settings.review++
+        // Review → Advanced: more accounts per site.
+        const provider = extraAccountsProvider(key)
+        if (provider) for (const { username } of parseExtraAccounts(value)) inventory.usernames.push({ provider, username })
         break
+      }
       default:
         inventory.other++
     }
   }
+  // By site; within one, the first account comes first (stable sort of sorted keys).
+  inventory.usernames.sort((a, b) => a.provider.localeCompare(b.provider))
   return inventory
 }

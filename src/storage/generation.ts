@@ -80,7 +80,10 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
   let state: StaleState | null = null
   const listeners = new Set<() => void>()
   const mark = (reason: StaleReason, here = false) => {
-    if (state && !here) return
+    // A storage check can notice another tab's deletion before its message arrives, as a plain
+    // "changed": the message then says what happened. Otherwise the first reason stays.
+    const deletedAfterAll = state?.reason === 'changed' && !state.here && reason === 'deleted'
+    if (state && !here && !deletedAfterAll) return
     state = { reason, here }
     for (const listener of listeners) listener()
   }

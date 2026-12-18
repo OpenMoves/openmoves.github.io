@@ -7,11 +7,13 @@
 // repertoires, progress and settings: restoring one of those leaves the rest alone.
 
 import { providers } from '../practice/gameSources'
+import { repertoireName } from '../ui/format'
 import { newGeneration } from './generation'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, type Part } from './keys'
 import { StaleDataError, type KV } from './kv'
 import { PreferenceError, replaceData } from './replace'
 import {
+  extraAccountsProvider,
   GENERATION_KEY,
   isOwnedLocalKey,
   isRepertoireEntry,
@@ -19,17 +21,20 @@ import {
   localCategory,
   ownedLocalItems,
   isStoredData,
+  parseExtraAccounts,
   parseHistoryKey,
   type LocalStore,
 } from './registry'
 
-// Keep the original file identifier so both versions can read each other's backups.
-const APP = 'OpenUp'
+// New backups name the app. Restoring ignores the name: earlier builds wrote "OpenUp", and the
+// kind, version and data are what make a file a backup.
+const APP = 'OpenMoves'
 const KIND = 'backup'
 export const BACKUP_VERSION = 3
 
 export interface Backup {
-  app: typeof APP
+  /** The app that wrote the file; any name restores. */
+  app: string
   kind: typeof KIND
   version: number
   exportedAt: string
@@ -151,7 +156,7 @@ function entryProblem(key: string, value: unknown, scope: CheckedBackup['scope']
 
 /** Checks a parsed backup without changing anything. Throws a BackupError with a readable message. */
 export function checkBackup(input: unknown): CheckedBackup {
-  if (!isRecord(input) || input.app !== APP || input.kind !== KIND || !isRecord(input.data)) {
+  if (!isRecord(input) || typeof input.app !== 'string' || input.kind !== KIND || !isRecord(input.data)) {
     throw new BackupError(notBackup)
   }
   const { version } = input
@@ -183,7 +188,7 @@ export function checkBackup(input: unknown): CheckedBackup {
       skipped.length ? 'This backup is damaged. Nothing in it can be restored.' : 'This backup contains no OpenMoves data.',
     )
   }
-  return { app: APP, kind: KIND, version, exportedAt, data, prefs, scope, skipped }
+  return { app: input.app, kind: KIND, version, exportedAt, data, prefs, scope, skipped }
 }
 
 /** Reads a backup file; throws with a readable message when it isn't one. */
@@ -205,11 +210,10 @@ export function describeBackup(b: Backup): string[] {
       for (const [key, value] of Object.entries(b.data)) {
         const entry = parseSlotKey(key)
         if (entry?.part !== 'meta' || entry.tool !== tool || entry.slot.color !== color) continue
-        const meta = value as { fileName?: string } | undefined
-        if (meta?.fileName)
-          out.push(
-            `${tool === 'reduce' ? 'Reduce' : 'Study'}, ${color === 'w' ? 'White' : 'Black'}: ${meta.fileName}`,
-          )
+        // The name shown everywhere else ("1.e4" for sample-1e4-white.pgn).
+        const meta = value as { fileName?: unknown } | undefined
+        const name = typeof meta?.fileName === 'string' && meta.fileName ? repertoireName(meta.fileName) : 'Untitled repertoire'
+        out.push(`${tool === 'reduce' ? 'Reduce' : 'Study'}, ${color === 'w' ? 'White' : 'Black'}: ${name}`)
       }
     }
   }
@@ -242,7 +246,12 @@ export function summarizeBackup(b: Backup): BackupSummary {
     if (category === 'username') {
       const provider = key.slice(key.lastIndexOf('.') + 1) as keyof typeof providers
       usernames.push(`${providers[provider]} · ${value}`)
-    } else if (category && category !== 'legacy') settings = true
+    } else if (category && category !== 'legacy') {
+      settings = true
+      // Review → Advanced: more accounts per site.
+      const provider = extraAccountsProvider(key)
+      if (provider) for (const { username } of parseExtraAccounts(value)) usernames.push(`${providers[provider]} · ${username}`)
+    }
   }
   return { repertoires, games: [...accounts].sort(), usernames: usernames.sort(), settings }
 }

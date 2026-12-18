@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { makeBackup, restoreBackup } from '../src/storage/backup'
+import { makeBackup, restoreBackup, summarizeBackup } from '../src/storage/backup'
 import { memoryKV } from '../src/storage/kv'
 
 function setup() {
@@ -75,4 +75,80 @@ it('retains edits and clears in this tab when storage rejects writes, then recov
   vi.stubGlobal('localStorage', storage)
   expect(saveGameUsername('chesscom', 'Recovered')).toBe(true)
   expect(readGameUsername('chesscom')).toBe('Recovered')
+})
+
+it('keeps extra account rows per site in order, without empty or malformed ones', async () => {
+  const { values } = setup()
+  const { readExtraAccounts, saveExtraAccount, extraAccount, parseExtraAccounts } = await import('../src/storage/gameUsernames')
+  const key = 'openmoves.review.v1.accounts.lichess'
+  expect(readExtraAccounts('lichess')).toEqual([null, null, null, null])
+  expect(saveExtraAccount('lichess', 0, { username: ' B ', included: true })).toBe(true)
+  expect(values.get(key)).toBe('[{"username":"B","included":true}]')
+  // A row not filled in yet stays in this tab.
+  saveExtraAccount('lichess', 1, { username: '', included: true })
+  expect(extraAccount('lichess', 1)).toEqual({ username: '', included: true })
+  expect(values.get(key)).toBe('[{"username":"B","included":true}]')
+  saveExtraAccount('lichess', 1, { username: 'third', included: false })
+  saveExtraAccount('chesscom', 0, { username: 'B', included: true })
+  expect(values.get('openmoves.review.v1.accounts.chesscom')).toBe('[{"username":"B","included":true}]')
+  // Editing B to C, then removing the first extra row: the rows after it move up after a reload.
+  saveExtraAccount('lichess', 0, { username: 'C', included: true })
+  saveExtraAccount('lichess', 0, null)
+  expect(values.get(key)).toBe('[{"username":"third","included":false}]')
+  vi.resetModules()
+  const reloaded = await import('../src/storage/gameUsernames')
+  expect(reloaded.readExtraAccounts('lichess')).toEqual([{ username: 'third', included: false }, null, null, null])
+  reloaded.saveExtraAccount('lichess', 0, null)
+  expect(values.has(key)).toBe(false)
+  expect(values.get('openmoves.review.v1.accounts.chesscom')).toBe('[{"username":"B","included":true}]')
+
+  expect(parseExtraAccounts('not json')).toEqual([])
+  expect(parseExtraAccounts('{"username":"x","included":true}')).toEqual([])
+  expect(parseExtraAccounts('[1,null,{"username":5,"included":true},{"username":" x ","included":true},{"username":"  ","included":true},{"username":"y"}]'))
+    .toEqual([{ username: 'x', included: true }])
+  const many = JSON.stringify(['a', 'b', 'c', 'd', 'e'].map((username) => ({ username, included: true })))
+  expect(parseExtraAccounts(many).map((row) => row.username)).toEqual(['a', 'b', 'c', 'd'])
+})
+
+it('backs up and restores the extra rows and the Advanced switch along with the first names', async () => {
+  const { storage, values } = setup()
+  const { saveGameUsername, saveExtraAccount } = await import('../src/storage/gameUsernames')
+  const { readInventory } = await import('../src/storage/inventory')
+  const kv = memoryKV(true)
+  saveGameUsername('lichess', 'A')
+  saveExtraAccount('lichess', 0, { username: 'B', included: false })
+  storage.setItem('openmoves.review.v1.several', 'on')
+  const backup = await makeBackup(kv, storage)
+  expect(backup.prefs).toEqual({
+    'openmoves.checkGames.username.lichess': 'A',
+    'openmoves.review.v1.accounts.lichess': '[{"username":"B","included":false}]',
+    'openmoves.review.v1.several': 'on',
+  })
+  const inventory = await readInventory(kv, storage)
+  expect(inventory.settings.review).toBe(2)
+  expect(inventory.usernames).toEqual([{ provider: 'lichess', username: 'A' }, { provider: 'lichess', username: 'B' }])
+  expect(summarizeBackup(backup).usernames).toEqual(['Lichess · A', 'Lichess · B'])
+  saveExtraAccount('lichess', 0, { username: 'C', included: true })
+  storage.removeItem('openmoves.review.v1.several')
+  await restoreBackup(kv, storage, backup)
+  expect(Object.fromEntries(values)).toEqual(backup.prefs)
+  vi.resetModules()
+  const reloaded = await import('../src/storage/gameUsernames')
+  expect(reloaded.readExtraAccounts('lichess')[0]).toEqual({ username: 'B', included: false })
+  expect(reloaded.readGameUsername('lichess')).toBe('A')
+})
+
+it('keeps extra rows in this tab when storage rejects writes', async () => {
+  const { storage } = setup()
+  const { readExtraAccounts, saveExtraAccount } = await import('../src/storage/gameUsernames')
+  saveExtraAccount('chesscom', 0, { username: 'Before', included: true })
+  vi.stubGlobal('localStorage', { ...storage, setItem: () => { throw new Error('Blocked') } })
+  const report = vi.fn()
+  expect(saveExtraAccount('chesscom', 0, { username: 'After', included: true }, report)).toBe(false)
+  expect(report).toHaveBeenLastCalledWith(true)
+  expect(readExtraAccounts('chesscom')[0]).toEqual({ username: 'After', included: true })
+  vi.stubGlobal('localStorage', storage)
+  expect(saveExtraAccount('chesscom', 0, { username: 'Recovered', included: true }, report)).toBe(true)
+  expect(report).toHaveBeenLastCalledWith(false)
+  expect(storage.getItem('openmoves.review.v1.accounts.chesscom')).toBe('[{"username":"Recovered","included":true}]')
 })

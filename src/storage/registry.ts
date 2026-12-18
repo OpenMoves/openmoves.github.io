@@ -11,7 +11,7 @@
 //   openup.prefs.v1 · openup.engine.v1          Reduce order, Stockfish settings
 //   openup.session.v1 · openup.pgn.v1           a review saved by the first version
 //   openmoves.checkGames.username.<site>        public usernames
-//   openmoves.review.v1.<…>                     side, books, providers, mode, encounter count and date windows
+//   openmoves.review.v1.<…>                     side, books, providers, mode, encounter count, mistake check and date windows
 
 import { providers, type Provider } from '../practice/gameSources'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY } from './keys'
@@ -58,6 +58,32 @@ export const ENGINE_KEY = 'openup.engine.v1'
 export const LEGACY_KEYS = ['openup.session.v1', 'openup.pgn.v1'] as const
 export const USERNAME_PREFIX = 'openmoves.checkGames.username.'
 export const REVIEW_PREFIX = 'openmoves.review.v1.'
+/** Review → Advanced → Several accounts per site: more accounts after each site's first, in order. */
+export const EXTRA_ACCOUNTS = 4
+export interface ExtraAccount {
+  username: string
+  included: boolean
+}
+export const extraAccountsKey = (provider: Provider) => REVIEW_PREFIX + 'accounts.' + provider
+export const extraAccountsProvider = (key: string) =>
+  (Object.keys(providers) as Provider[]).find((provider) => key === extraAccountsKey(provider)) ?? null
+
+/** The stored rows, without empty or malformed ones, at most EXTRA_ACCOUNTS. */
+export function parseExtraAccounts(raw: string | null): ExtraAccount[] {
+  if (!raw) return []
+  try {
+    const list: unknown = JSON.parse(raw)
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((row): row is ExtraAccount => !!row && typeof row === 'object' && typeof row.username === 'string' &&
+        !!row.username.trim() && typeof row.included === 'boolean')
+      .slice(0, EXTRA_ACCOUNTS)
+      .map(({ username, included }) => ({ username: username.trim(), included }))
+  } catch {
+    return []
+  }
+}
+
 /** The only preferences in backups before version 3. */
 export const LEGACY_PREF_KEYS = [ORDER_KEY, ENGINE_KEY] as const
 
@@ -74,7 +100,8 @@ export function localCategory(key: string): LocalCategory | null {
   if (key.startsWith(USERNAME_PREFIX) && Object.hasOwn(providers, key.slice(USERNAME_PREFIX.length))) return 'username'
   if (key.startsWith(REVIEW_PREFIX)) {
     const name = key.slice(REVIEW_PREFIX.length)
-    if (['side', 'comparison', 'encounters', 'replyWindow', 'dismissed', 'books.w', 'books.b'].includes(name) || Object.hasOwn(providers, name) ||
+    if (['side', 'comparison', 'encounters', 'replyWindow', 'scoreDepth', 'dismissed', 'books.w', 'books.b', 'several'].includes(name) ||
+        Object.hasOwn(providers, name) || /^accounts\.(lichess|chesscom)$/.test(name) ||
         /^dates\.(lichess|chesscom)\.[a-z0-9_-]+$/i.test(name)) return 'review'
   }
   return null

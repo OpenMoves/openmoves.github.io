@@ -7,6 +7,7 @@ import { historyEntries, historyInfo, historyKey, readHistory, type HistoryGame 
 import { validateQuery, type GameQuery } from '../src/practice/gameSources'
 import { parseRoute, routeHref } from '../src/router'
 import {
+  describeBackup,
   BACKUP_VERSION,
   backupIsEmpty,
   backupParts,
@@ -299,6 +300,31 @@ describe('backup and restore', () => {
     expect(backupIsEmpty(backup)).toBe(true)
     expect(() => checkBackup(backup)).toThrow('contains no OpenMoves data')
   })
+
+  // The Your data page disables Create backup when its inventory counts nothing: every kind of
+  // entry a backup includes must count there too.
+  it.each([
+    ['nothing', {}, {}, true],
+    ['other sites’ keys', {}, unrelated, true],
+    ['only the generation', { [GENERATION_KEY]: 'abc' }, {}, true],
+    ['an unknown OpenMoves key', {}, { 'openmoves.something.new': '1' }, true],
+    ['a repertoire', { 'practice/white/meta': { fileName: 'A.pgn', hash: 'h', size: 1, savedAt: 1 } }, {}, false],
+    ['a part left without its name', { 'practice/white/progress': {} }, {}, false],
+    ['a Reduce review', { 'reduce/black/state': { disabled: [] } }, {}, false],
+    ['Study defaults', { 'practice/defaults': { coordinates: false } }, {}, false],
+    ['saved games', { [historyKey(lichess, 'w', true)]: { query: lichess, count: 0 } }, {}, false],
+    ['the move order', {}, { 'openup.prefs.v1': '{}' }, false],
+    ['Stockfish settings', {}, { 'openup.engine.v1': '{"depth":18}' }, false],
+    ['a username', {}, { 'openmoves.checkGames.username.lichess': 'Synth' }, false],
+    ['a Review choice', {}, { 'openmoves.review.v1.encounters': '7' }, false],
+    ['a review from the first version', {}, { 'openup.session.v1': '{}' }, false],
+  ] as const)('counts %s alike for Create backup and the backup itself', async (_, data, local, empty) => {
+    const kv = memoryKV(true)
+    if (Object.keys(data).length) await kv.put({ ...data })
+    const ls = fakeLocal({ ...local })
+    expect((await readInventory(kv, ls)).total === 0).toBe(empty)
+    expect(backupIsEmpty(await makeBackup(kv, ls))).toBe(empty)
+  })
 })
 
 // ---- older, partial and damaged files --------------------------------------------------
@@ -405,9 +431,47 @@ describe('older and partial backups', () => {
     expect(await kv.get(GENERATION_KEY)).not.toBe('from-another-browser')
   })
 
+  it('lists repertoires by the name shown elsewhere before restoring', () => {
+    const parsed = parseBackup(JSON.stringify({
+      app: 'OpenMoves',
+      kind: 'backup',
+      version: 3,
+      exportedAt: '2026-12-17T00:00:00.000Z',
+      data: {
+        'practice/white/meta': { fileName: 'sample-1e4-white.pgn', hash: 'h', size: 1, savedAt: 1 },
+        'practice/white/text': '1. e4 *',
+        'reduce/black/meta': { fileName: 'Najdorf notes.pgn', hash: 'h', size: 1, savedAt: 1 },
+        'reduce/black/text': '1. e4 c5 *',
+        'practice/black/meta': { fileName: '', hash: 'h', size: 1, savedAt: 1 },
+        'practice/black/text': '1. d4 *',
+      },
+      prefs: {},
+    }))
+    expect(describeBackup(parsed)).toEqual(['Reduce, Black: Najdorf notes', 'Study, White: 1.e4', 'Study, Black: Untitled repertoire'])
+  })
+
+  it('names new backups OpenMoves and restores a backup whatever app name it carries', async () => {
+    const from = memoryKV(true)
+    const ls = fakeLocal()
+    await populate(from, ls)
+    const made = await makeBackup(from, ls)
+    expect(made.app).toBe('OpenMoves')
+    for (const app of ['OpenMoves', 'OpenUp', 'Another name', '']) {
+      const parsed = parseBackup(JSON.stringify({ ...made, app }))
+      expect(parsed.app).toBe(app)
+      expect(parsed.scope).toBe('all')
+      expect(parsed.skipped).toEqual([])
+      const kv = memoryKV(true)
+      const to = fakeLocal()
+      await restoreBackup(kv, to, parsed)
+      expect(await snapshot(kv, to)).toEqual(await snapshot(from, ls))
+    }
+  })
+
   it.each([
     ['not JSON', '{"app":"OpenUp",', /not an OpenMoves backup/],
-    ['another app', '{"app":"Other","kind":"backup","version":3,"data":{},"prefs":{}}', /not an OpenMoves backup/],
+    ['no app name', '{"kind":"backup","version":3,"data":{"practice/white/text":"x"},"prefs":{}}', /not an OpenMoves backup/],
+    ['an app name that isn’t text', '{"app":7,"kind":"backup","version":3,"data":{"practice/white/text":"x"},"prefs":{}}', /not an OpenMoves backup/],
     ['another kind', '{"app":"OpenUp","kind":"export","version":3,"data":{},"prefs":{}}', /not an OpenMoves backup/],
     ['data as a list', '{"app":"OpenUp","kind":"backup","version":3,"data":[],"prefs":{}}', /not an OpenMoves backup/],
     ['no data', '{"app":"OpenUp","kind":"backup","version":2}', /not an OpenMoves backup/],
@@ -691,6 +755,37 @@ describe('other tabs and unfinished work', () => {
     await expect(deleteAllData(other.changes, ls)).rejects.toThrow(StaleDataError)
     await expect(restoreBackup(other.changes, ls, backup)).rejects.toThrow(StaleDataError)
     expect(ls.getItem(name)).toBe(operation === 'delete' ? null : '3')
+  })
+
+  it('says data was deleted when that message comes after a check noticed a change', async () => {
+    const raw = memoryKV(true)
+    const ls = fakeLocal()
+    const here = await tab(raw)
+    const other = await tab(raw)
+    await populate(here.kv, ls)
+    let tell!: () => void
+    await deleteAllData(raw, ls, () => (tell = () => here.announce('deleted')))
+    // The other tab's storage check runs before the message arrives.
+    expect(await other.check()).toBe(false)
+    expect(other.stale()).toEqual({ reason: 'changed', here: false })
+    tell()
+    await vi.waitFor(() => expect(other.stale()).toEqual({ reason: 'deleted', here: false }))
+  })
+
+  it('keeps the first reason for anything but a later deletion', async () => {
+    const raw = memoryKV(true)
+    const [a, b, c] = [await tab(raw), await tab(raw), await tab(raw)]
+    await restoreBackup(raw, null, { ...(await makeBackup(raw, null)), data: { 'practice/white/text': PGN } })
+    expect(await c.check()).toBe(false)
+    a.announce('restored')
+    await vi.waitFor(() => expect(b.stale()).toEqual({ reason: 'restored', here: false }))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    // A restore after a plain change keeps "changed"; a later deletion doesn't relabel a restore.
+    expect(c.stale()).toEqual({ reason: 'changed', here: false })
+    a.announce('deleted')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(b.stale()).toEqual({ reason: 'restored', here: false })
+    expect(a.stale()).toEqual({ reason: 'deleted', here: true })
   })
 
   it('notices a change on becoming visible, without any message', async () => {
