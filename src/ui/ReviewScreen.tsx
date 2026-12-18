@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
+import { TrainingBoard } from '../board/TrainingBoard'
 import type { LoadedDoc } from '../doc'
-import { analysis, engineChoice, targetOf, useAnalysis } from '../engine/analysis'
+import { analysis, targetOf, uciOf, useAnalysis } from '../engine/analysis'
 import { setEvaluation, useEvaluationSwitch } from '../engine/evaluation'
 import { commitReduction, reductionState } from '../pages/actions'
 import type { Color } from '../pgn/types'
@@ -9,6 +10,7 @@ import {
   arrival,
   decisions,
   DEFAULT_FILTER,
+  isDecided,
   isLive,
   markChanged,
   orderRank,
@@ -25,7 +27,6 @@ import {
   type SideFilter,
 } from '../repertoire'
 import { RepertoireChangedError, saveReduceState, store, type ReduceState } from '../storage/slots'
-import { Board, type BoardArrow } from './Board'
 import { BoardPanel, EvalFrame } from './Evaluation'
 import { BranchPanel, PositionNote, SimilarBox } from './BranchPanel'
 import { useStickyHeight, useWideLayout } from './boardColumns'
@@ -34,6 +35,7 @@ import { ask, confirm } from './dialogs'
 import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
 import { moveText, repertoireName, sideName } from './format'
+import { moveArrows } from './moveArrows'
 import { NextButton } from './NextButton'
 import { Outline } from './Outline'
 import { Warnings } from './Warnings'
@@ -59,6 +61,8 @@ interface UndoEntry {
   at: number
   /** Previous switch of every tree node the change touched. */
   changes: { id: number; enabled: boolean }[]
+  /** Ids of the positions where moves were already chosen. */
+  decided: number[]
 }
 
 const FILTERS: { id: SideFilter; label: string }[] = [
@@ -168,13 +172,15 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       changed = true
     }
     if (changed) markChanged(rep)
-    const sentSeen = new Set(sent.reviewed)
-    const storedSeen = new Set(stored.reviewed)
-    for (const id of new Set([...sent.reviewed, ...stored.reviewed])) {
-      const position = rep.positions[id]
-      if (!position || sentSeen.has(id) === storedSeen.has(id)) continue
-      position.reviewed = storedSeen.has(id)
-      changed = true
+    for (const mark of ['reviewed', 'decided'] as const) {
+      const before = new Set(sent[mark])
+      const now = new Set(stored[mark])
+      for (const id of new Set([...before, ...now])) {
+        const position = rep.positions[id]
+        if (!position || before.has(id) === now.has(id)) continue
+        position[mark] = now.has(id)
+        changed = true
+      }
     }
     if (changed) bump()
   }
@@ -296,24 +302,38 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 
   // ---- editing ----------------------------------------------------------------------
 
+  const record = (at: PNode, changes: UndoEntry['changes']) => {
+    undoStack.current.push({ at: at.id, changes, decided: rep.positions.filter((p) => p.decided).map((p) => p.id) })
+    if (undoStack.current.length > 500) undoStack.current.shift()
+  }
+
   /** Switches moves at a position (for every move order reaching it) and records it for undo. */
   const apply = (at: PNode, updates: [RNode, boolean][]) => {
     const changes: UndoEntry['changes'] = []
     for (const [m, on] of updates) for (const c of setMove(rep, m, on)) changes.push({ id: c.node.id, enabled: c.was })
     if (!changes.length) return
-    undoStack.current.push({ at: at.id, changes })
-    if (undoStack.current.length > 500) undoStack.current.shift()
+    record(at, changes)
+    at.decided = true
     bump()
   }
 
   const toggle = (c: RNode) => current && apply(current, [[c, !c.enabled]])
   const keepOnly = (c: RNode) => current && apply(current, current.moves.map((x): [RNode, boolean] => [x, x === c]))
   const setAll = (on: boolean) => current && apply(current, current.moves.map((x): [RNode, boolean] => [x, on]))
+  /** A move made on the board: the first one is the only move kept, the next ones are kept too. */
+  const play = (uci: string) => {
+    const c = current?.moves.find((m) => uciOf(m) === uci)
+    if (!current || !c) return
+    if (!isDecided(current)) keepOnly(c)
+    else if (!c.enabled) toggle(c)
+  }
 
   const undo = () => {
     const entry = undoStack.current.pop()
     if (!entry) return
     for (const c of entry.changes) rep.nodes[c.id].enabled = c.enabled
+    const decided = new Set(entry.decided)
+    for (const p of rep.positions) p.decided = decided.has(p.id)
     markChanged(rep)
     bump()
     const at = rep.positions[entry.at]
@@ -323,9 +343,10 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const restoreAll = () => {
     const off = rep.nodes.filter((n) => !n.enabled)
     if (!off.length) return
+    record(current ?? rep.roots[0].pos, off.map((n) => ({ id: n.id, enabled: false })))
     for (const n of off) n.enabled = true
+    for (const p of rep.positions) p.decided = false
     markChanged(rep)
-    undoStack.current.push({ at: (current ?? rep.roots[0].pos).id, changes: off.map((n) => ({ id: n.id, enabled: false })) })
     bump()
   }
 
@@ -399,15 +420,10 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const came = arrival(rep, here)
   const route = routeTo(rep, here)
   const shown = preview ?? came
-  const arrows: BoardArrow[] =
-    !preview && current && !atEnd
-      ? current.moves
-          .filter((c) => c.from)
-          .map((c) => ({ key: c.id, from: c.from, to: c.to, tone: c.enabled ? 'keep' : 'drop', focus: hoverChild === c.id }))
-      : []
-  // Stockfish's own favourite, when it is not one of the file's moves.
-  const choice = evaluation && !preview && current && !atEnd ? engineChoice(current) : null
-  if (choice) arrows.push({ key: 'engine', from: choice.uci.slice(0, 2), to: choice.uci.slice(2, 4), tone: 'engine' })
+  const boardFen = preview ? preview.fen : here.fen
+  const showing = !atEnd && !!current && branches.length > 0
+  const target = useMemo(() => targetOf(here), [here])
+  const arrows = showing && !preview ? moveArrows(current, evaluation ? analysis.get(target) : undefined, hoverChild) : []
   const canPrev = atEnd ? branches.length > 0 : branches.some((b) => keyOf(b) < keyOf(current))
   const hasDisabled = rep.nodes.some((n) => !n.enabled)
   const unsaved = originalOff && rep.nodes.some((n) => originalOff.has(n) === n.enabled)
@@ -431,7 +447,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     void leaving().then((ok) => ok && location.assign(href))
   }
 
-  const showing = !atEnd && !!current && branches.length > 0
   const about = showing && (
     <>
       {similar.length > 0 && (
@@ -557,14 +572,18 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 
         <section className="board-col" ref={boardCol}>
           <div className="board-wrap">
-            <EvalFrame area="reduce" fen={preview ? preview.fen : here.fen} orientation={color}>
-              <Board
-                fen={preview ? preview.fen : here.fen}
-                orientation={color}
-                lastMove={shown?.from ? { from: shown.from, to: shown.to } : null}
-                arrows={arrows}
-                check={/[+#]$/.test(shown?.san ?? '')}
+            <EvalFrame area="reduce" fen={boardFen} orientation={color}>
+              <TrainingBoard
+                key={here.id}
                 label={preview ? `Position after ${moveText(preview)}` : 'Current position'}
+                color={color}
+                fen={boardFen}
+                last={shown?.from ? { from: shown.from, to: shown.to } : undefined}
+                playBoth
+                choices={target.moves}
+                enabled={showing && !preview}
+                arrows={arrows}
+                onPlay={(move) => play(move.lan)}
               />
             </EvalFrame>
           </div>
@@ -574,7 +593,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           <Warnings warnings={doc.warnings} />
         </section>
 
-        <BoardPanel area="reduce" fen={preview ? preview.fen : here.fen}>
+        <BoardPanel area="reduce" fen={boardFen}>
           {atEnd ? (
             <DonePanel
               rep={rep}

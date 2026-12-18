@@ -1,9 +1,9 @@
-// Non-interactive diagrams for Reduce and for comparing practice positions.
+// Non-interactive diagrams, such as the two positions of a comparison.
 import { memo, useId } from 'react'
 import { turnOf, type Color } from '../pgn/types'
 
 /** `mistake`: a move of yours that Stockfish judged a significant mistake. */
-export type ArrowTone = 'keep' | 'drop' | 'engine' | 'played' | 'mistake'
+export type ArrowTone = 'keep' | 'engine' | 'played' | 'mistake'
 
 export interface BoardArrow {
   key: string | number
@@ -80,10 +80,6 @@ function BoardImpl({ fen, orientation, lastMove, arrows = [], highlights, check,
   const placed = pieces(fen)
   const turn = turnOf(fen)
   const kingSq = check ? placed.find((p) => p.piece === `${turn}k`)?.sq : undefined
-  const hasFocus = arrows.some((a) => a.focus)
-  // Removed arrows underneath, kept ones above, the hovered one on top.
-  const rank = (a: BoardArrow) => (a.focus ? 3 : a.tone === 'keep' ? 2 : a.tone === 'engine' ? 1 : 0)
-  const ordered = [...arrows].sort((a, b) => rank(a) - rank(b))
 
   const squares = []
   const coords = []
@@ -143,11 +139,7 @@ function BoardImpl({ fen, orientation, lastMove, arrows = [], highlights, check,
         })()}
       {coordinates && coords}
       {drawn}
-      <g className={hasFocus ? 'arrows has-focus' : 'arrows'}>
-        {ordered.map((a) => (
-          <Arrow key={a.key} a={a} orientation={orientation} />
-        ))}
-      </g>
+      {arrows.map((a) => <Arrow key={a.key} a={a} orientation={orientation} />)}
     </svg>
   )
 }

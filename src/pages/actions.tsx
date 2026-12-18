@@ -277,6 +277,7 @@ export function reductionState(doc: LoadedDoc, position: ReviewPosition | null):
     currentId: at.currentId != null && ids ? ids.position[at.currentId] : at.currentId,
     disabled: saved(rep.nodes.filter((n) => !n.enabled).map((n) => n.id), ids?.node),
     reviewed: saved(rep.positions.filter((p) => p.reviewed).map((p) => p.id), ids?.position),
+    decided: saved(rep.positions.filter((p) => p.decided).map((p) => p.id), ids?.position),
     savedAt: Date.now(),
     summary: {
       reviewed: all.filter((b) => b.reviewed).length,
@@ -411,6 +412,10 @@ export function applyReduceState(rep: Repertoire, s: ReduceState, hash: string):
   for (const id of s.reviewed) {
     const p = positionOf(id)
     if (p) p.reviewed = true
+  }
+  for (const id of s.decided ?? []) {
+    const p = positionOf(id)
+    if (p) p.decided = true
   }
   const current = s.currentId != null ? (positionOf(s.currentId)?.id ?? null) : null
   return { currentId: current, filter: s.filter, order: s.order, atEnd: s.atEnd }

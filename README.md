@@ -24,9 +24,12 @@ White and Black. Each has its own settings, progress and link.
     prep. Stockfish checks your next moves (1–10, default 2) and flags a mistake when a move
     loses more than a pawn or misses or allows a forced mate.
   - **Add a response to your repertoire** appends a new chapter after you confirm.
-- **Reduce** walks through every branch point, by depth or line by line. Switch moves off and
-  see Stockfish's score for each one. **Similar positions** reminds you what you play in
-  near-identical positions. Transpositions are handled by position, not move order.
+- **Reduce** walks through every branch point, by depth or line by line. Play the moves you want
+  to keep on the board, or use the switches beside them: the first move you play turns the others
+  off, and each one after it is kept too. Kept moves get a green arrow. The others are blue, and
+  the better Stockfish scores a move, the darker its arrow. **Similar positions** reminds you
+  what you play in near-identical positions. Transpositions are handled by position, not move
+  order.
   **Add to my repertoire** saves the result to Study, and **Download PGN** exports it.
 
 Every board has an **Evaluation** switch. It shows Stockfish's score, its best lines and an

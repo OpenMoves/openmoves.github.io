@@ -113,7 +113,7 @@ function validPart(part: Part, value: unknown): boolean {
       return typeof value.text === 'string' && !!value.text.trim() && (value.chapters == null || indexes(value.chapters))
         && (value.hiddenSelections == null || indexes(value.hiddenSelections))
     case 'state':
-      return indexes(value.disabled) && indexes(value.reviewed)
+      return indexes(value.disabled) && indexes(value.reviewed) && (value.decided === undefined || indexes(value.decided))
     case 'progress':
       return Object.values(value).every(card => isRecord(card) && Number.isFinite(card.due) && Number.isInteger(card.stage))
     case 'summary':

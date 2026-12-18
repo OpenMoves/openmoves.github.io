@@ -244,10 +244,8 @@ export function remapReduceState(state: ReduceState, from: Repertoire, to: Reper
     return old ? positions.get(old.key) : undefined
   }
   const disabled = state.disabled.map(node)
-  const reviewed = state.reviewed.flatMap((id) => {
-    const next = place(id)
-    return next === undefined ? [] : [next]
-  })
+  const places = (list: number[]) => list.flatMap((id) => place(id) ?? [])
+  const reviewed = places(state.reviewed)
   const currentId = state.currentId == null ? null : (place(state.currentId) ?? null)
   for (const id of disabled) to.nodes[id].enabled = false
   syncPositions(to)
@@ -255,6 +253,7 @@ export function remapReduceState(state: ReduceState, from: Repertoire, to: Reper
   const all = visibleBranches(to, 'all', color)
   return {
     ...state, hash, nodeCount: to.nodes.length, disabled, reviewed, currentId, savedAt: Date.now(),
+    ...(state.decided && { decided: places(state.decided) }),
     summary: {
       reviewed: all.filter((b) => b.reviewed).length,
       branches: all.length,

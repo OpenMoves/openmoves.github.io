@@ -62,6 +62,8 @@ export interface ReduceState {
   /** Ids of the tree nodes switched off. All ids number moves in written order: see `savedIds`. */
   disabled: number[]
   reviewed: number[]
+  /** Ids of the positions where you chose which moves to keep (missing in older saves). */
+  decided?: number[]
   savedAt: number
   summary: { reviewed: number; branches: number; lines: number; originalLines: number }
 }
@@ -382,12 +384,13 @@ export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState,
     const stored = await read<ReduceState>(slotKey('reduce', slot, 'state'))
     let next = state
     if (base && stored && sameTree(stored, state) && sameTree(base, state)) {
-      const reviewed = stored.format === state.format && base.format === state.format
-        ? mergeIds(base.reviewed, state.reviewed, stored.reviewed)
-        : state.reviewed
-      next = { ...state, disabled: mergeIds(base.disabled, state.disabled, stored.disabled), reviewed }
+      next = { ...state, disabled: mergeIds(base.disabled, state.disabled, stored.disabled) }
+      if (stored.format === state.format && base.format === state.format) {
+        next.reviewed = mergeIds(base.reviewed, state.reviewed, stored.reviewed)
+        if (state.decided) next.decided = mergeIds(base.decided ?? [], state.decided, stored.decided ?? [])
+      }
     }
-    const merged = !sameStoredValue(next.disabled, state.disabled) || !sameStoredValue(next.reviewed, state.reviewed)
+    const merged = (['disabled', 'reviewed', 'decided'] as const).some((list) => !sameStoredValue(next[list], state[list]))
     return { entries: { [slotKey('reduce', slot, 'state')]: next }, result: { state: next, merged } }
   })
 }
@@ -694,6 +697,7 @@ export function intactReview(s: ReduceState, hash: string): boolean {
     s.disabled.every(Number.isInteger) &&
     Array.isArray(s.reviewed) &&
     s.reviewed.every(Number.isInteger) &&
+    (s.decided === undefined || (Array.isArray(s.decided) && s.decided.every(Number.isInteger))) &&
     validReviewCounts(s.summary)
   )
 }

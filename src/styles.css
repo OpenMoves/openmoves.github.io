@@ -23,7 +23,7 @@
   --sq-light: #f0d9b5;
   --sq-dark: #b58863;
   --arrow-keep: #15781b;
-  --arrow-drop: #c0392b;
+  --arrow-mistake: #c0392b;
   --arrow-engine: #2f6fd6;
   --logo-bg: #2e7d4f;
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -878,7 +878,6 @@ a.btn {
 }
 .arrow {
   pointer-events: none;
-  transition: opacity 0.12s;
 }
 .arrow line {
   stroke: currentColor;
@@ -890,22 +889,20 @@ a.btn {
   color: var(--arrow-keep);
   opacity: 0.8;
 }
-.arrow-drop {
-  color: var(--arrow-drop);
-  opacity: 0.5;
-}
 .arrow-mistake {
-  color: var(--arrow-drop);
+  color: var(--arrow-mistake);
   opacity: 0.85;
 }
-.arrow-drop line {
-  stroke-dasharray: 16 14;
-}
-.arrows.has-focus .arrow {
-  opacity: 0.22;
-}
-.arrows.has-focus .arrow-focus {
+.arrow-focus {
   opacity: 0.95;
+}
+/* Reduce: each arrow has its own darkness. */
+.review .cg-wrap .cg-shapes {
+  opacity: 1;
+}
+/* A swipe from an empty square still scrolls down to the moves. */
+.review .training-board cg-board {
+  touch-action: pan-y;
 }
 
 .pathbar {

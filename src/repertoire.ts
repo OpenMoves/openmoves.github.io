@@ -54,6 +54,8 @@ export interface PNode {
   /** One tree node per different move from here (its first appearance in book order). */
   moves: RNode[]
   reviewed: boolean
+  /** You chose which of its moves to keep, even if you kept them all. */
+  decided: boolean
 }
 
 export interface Stats {
@@ -162,7 +164,7 @@ export function buildRepertoire(games: Game[]): Repertoire {
     const key = positionKey(n.fen)
     let p = byKey.get(key)
     if (!p) {
-      p = { id: positions.length, key, fen: n.fen, turn: n.turn, ply: n.ply, occurrences: [], moves: [], reviewed: false }
+      p = { id: positions.length, key, fen: n.fen, turn: n.turn, ply: n.ply, occurrences: [], moves: [], reviewed: false, decided: false }
       byKey.set(key, p)
       positions.push(p)
     }
@@ -267,6 +269,9 @@ export function setMove(rep: Repertoire, move: RNode, on: boolean): { node: RNod
   if (changed.length) markChanged(rep)
   return changed
 }
+
+/** Whether you chose the moves to keep here. Until then they are all on. */
+export const isDecided = (p: PNode) => p.decided || p.moves.some((m) => !m.enabled)
 
 /**
  * Makes every move order of a position agree (for state saved before positions were shared):

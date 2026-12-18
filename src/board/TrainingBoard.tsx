@@ -1,5 +1,6 @@
 import { Chessground } from '@lichess-org/chessground'
 import type { Api } from '@lichess-org/chessground/api'
+import type { DrawShape } from '@lichess-org/chessground/draw'
 import type { Dests, Key, SquareClasses } from '@lichess-org/chessground/types'
 import '@lichess-org/chessground/assets/chessground.base.css'
 import { Chess, type Move } from 'chess.js'
@@ -22,8 +23,8 @@ const pieceStyles = Array.from(
   },
 ).join('\n')
 
-/** Keep chess.js in charge of legality, notation, en passant and promotion choices. */
-export function boardMoves(fen: string) {
+/** Keep chess.js in charge of legality, notation, en passant and promotion choices. `only`: UCI moves. */
+export function boardMoves(fen: string, only?: readonly string[]) {
   const chess = new Chess(fen)
   const dests: Dests = new Map()
   const moves = new Map<string, Move[]>()
@@ -39,11 +40,21 @@ export function boardMoves(fen: string) {
     }
   }
   for (const move of chess.moves({ verbose: true })) {
+    if (only && !only.includes(move.lan)) continue
     add(move, move.to)
     if (move.isKingsideCastle() || move.isQueensideCastle())
       add(move, ((move.isKingsideCastle() ? 'h' : 'a') + move.from[1]) as Key)
   }
   return { dests, moves, check: chess.inCheck(), turnColor: team(chess.turn()) }
+}
+
+export interface MoveArrow {
+  from: string
+  to: string
+  color: string
+  opacity: number
+  /** In 64ths of a square, like Lichess's. */
+  width: number
 }
 
 interface Props {
@@ -52,6 +63,10 @@ interface Props {
   last?: { from: string; to: string }
   mark?: { sq: string; tone: 'wrong' | 'other' | 'right' | 'hint' }
   arrow?: { from: string; to: string }
+  arrows?: readonly MoveArrow[]
+  /** Only these moves (UCI) can be played, and each piece goes back: the position stays. */
+  choices?: readonly string[]
+  label?: string
   speed?: number
   /** Each preference is on unless set to false. */
   settings?: Partial<Pick<PracticeSettings, 'coordinates' | 'showLegalMoves' | 'highlightLastMove'>>
@@ -67,6 +82,9 @@ export function TrainingBoard({
   last,
   mark,
   arrow,
+  arrows = [],
+  choices,
+  label = 'Chess board',
   speed = 1,
   settings,
   enabled,
@@ -78,7 +96,7 @@ export function TrainingBoard({
   const el = useRef<HTMLDivElement>(null)
   const api = useRef<Api | null>(null)
   const [promotions, setPromotions] = useState<Move[] | null>(null)
-  const legal = useMemo(() => boardMoves(fen), [fen])
+  const legal = useMemo(() => boardMoves(fen, choices), [fen, choices])
   const movable = playBoth ? legal.turnColor : team(color)
   const play = useEffectEvent((from: Key, to: Key) => {
     const options = legal.moves.get(from + to)
@@ -87,8 +105,12 @@ export function TrainingBoard({
     // Enter aimed at a previously clicked ranking row or settings button.
     boardFocus.current?.focus({ preventScroll: true })
     if (options.length > 1) setPromotions(options)
-    else onPlay(options[0])
+    else finish(options[0])
   })
+  const finish = (move: Move) => {
+    onPlay(move)
+    if (choices) api.current?.set(position(true))
+  }
 
   // A new exercise mounts a fresh board so unrelated positions never morph into each other.
   useLayoutEffect(() => {
@@ -150,8 +172,20 @@ export function TrainingBoard({
     const custom: SquareClasses = new Map()
     if (mark) custom.set(mark.sq as Key, 'feedback-' + mark.tone)
     api.current!.set({ highlight: { custom } })
-    api.current!.setAutoShapes(arrow ? [{ orig: arrow.from as Key, dest: arrow.to as Key, brush: 'green' }] : [])
-  }, [mark?.sq, mark?.tone, arrow?.from, arrow?.to])
+  }, [mark?.sq, mark?.tone])
+
+  useLayoutEffect(() => {
+    const board = api.current!
+    const shapes: DrawShape[] = arrow ? [{ orig: arrow.from as Key, dest: arrow.to as Key, brush: 'green' }] : []
+    for (const { from, to, color, ...line } of arrows) {
+      const percent = Math.round(line.opacity * 20) * 5
+      const lineWidth = Math.round(line.width)
+      const key = [color.slice(1), percent, lineWidth].join('-')
+      board.state.drawable.brushes[key] = { key, color, opacity: percent / 100, lineWidth }
+      shapes.push({ orig: from as Key, dest: to as Key, brush: key })
+    }
+    board.setAutoShapes(shapes)
+  }, [arrow?.from, arrow?.to, JSON.stringify(arrows)])
 
   const cancel = () => {
     setPromotions(null)
@@ -159,7 +193,7 @@ export function TrainingBoard({
   }
 
   return (
-    <div ref={boardFocus} tabIndex={-1} className="training-board" data-coordinates={coordinates} role="group" aria-label="Chess board">
+    <div ref={boardFocus} tabIndex={-1} className="training-board" data-coordinates={coordinates} role="group" aria-label={label}>
       <style>{pieceStyles}</style>
       <div ref={el} className="cg-wrap" />
       {promotions && (
@@ -172,15 +206,15 @@ export function TrainingBoard({
             if (event.key === 'Escape') cancel()
           }}
         >
-          {['q', 'n', 'r', 'b'].map((p) => (
+          {['q', 'n', 'r', 'b'].filter((p) => promotions.some((move) => move.promotion === p)).map((p, i) => (
             <button
               key={p}
               aria-label={`Promote to ${roles[p]}`}
-              autoFocus={p === 'q'}
+              autoFocus={i === 0}
               onClick={(event) => {
                 event.stopPropagation()
                 setPromotions(null)
-                onPlay(promotions.find((move) => move.promotion === p)!)
+                finish(promotions.find((move) => move.promotion === p)!)
               }}
             >
               <svg viewBox="0 0 40 40" aria-hidden="true">
