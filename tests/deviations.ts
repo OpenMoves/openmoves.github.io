@@ -4,18 +4,9 @@
 // browser data. Covers saved games, a pasted PGN and a Chess.com custom search.
 
 import { Chess } from 'chess.js'
+import { check, sleep, waitFor as poll } from './pageKit'
 
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
-
-async function waitFor(test: () => unknown, message: string, ms = 5000) {
-  const deadline = performance.now() + ms
-  while (!test()) {
-    check(performance.now() < deadline, message)
-    await new Promise((resolve) => setTimeout(resolve, 16))
-  }
-}
+const waitFor = (test: () => unknown, message: string, ms = 5000) => poll(test, message, ms, 16)
 
 function button(label: string, scope: Element = document.querySelector('#root')!) {
   const found = Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
@@ -101,7 +92,6 @@ async function checkLayout(phase: string, phone: boolean) {
   window.scrollTo(0, y)
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const flat = (el: Element | null | undefined) => (el as HTMLElement | null | undefined)?.innerText.replace(/\s+/g, ' ').trim() ?? ''
 
 /** Lets an outside driver take a screenshot. Without one, carries on at once. */

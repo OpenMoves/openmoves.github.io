@@ -1,16 +1,8 @@
 // Open /tests/browser.html on the Vite dev server. Only the test document
 // gets these storage overrides, before any application modules load.
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
+import { check, waitFor as poll } from './pageKit'
 
-async function waitFor(test: () => unknown, message: string) {
-  const deadline = performance.now() + 5000
-  while (!test()) {
-    check(performance.now() < deadline, message)
-    await new Promise((resolve) => setTimeout(resolve, 16))
-  }
-}
+const waitFor = (test: () => unknown, message: string) => poll(test, message, 5000, 16)
 
 function button(label: string, scope: Element = document.querySelector('#root')!) {
   const found = Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)

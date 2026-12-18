@@ -15,6 +15,9 @@ import { formatScore } from '../src/engine/score'
 import type { Score } from '../src/engine/uci'
 import { EngineArea, lineMoves } from '../src/ui/Evaluation'
 import '../src/styles.css'
+import { check, waitFor as poll } from './pageKit'
+
+const waitFor = (test: () => unknown, message: string | (() => string), ms: number) => poll(test, message, ms, 50)
 
 const DEPTH = 14
 const fenAfter = (sans: string[]) => {
@@ -26,18 +29,6 @@ const RUY = fenAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5']) // Black to move
 const ITALIAN = fenAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']) // White to move
 const MATE = fenAfter(['e4', 'f6', 'd4', 'g5']) // 3.Qh5#
 const OVER = fenAfter(['e4', 'f6', 'd4', 'g5', 'Qh5#'])
-
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
-
-async function waitFor(test: () => unknown, message: string | (() => string), ms: number) {
-  const deadline = performance.now() + ms
-  while (!test()) {
-    if (performance.now() >= deadline) throw new Error(typeof message === 'function' ? message() : message)
-    await new Promise((resolve) => setTimeout(resolve, 50))
-  }
-}
 
 const log = (line: string) => {
   console.info(line)

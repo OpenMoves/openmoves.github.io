@@ -10,20 +10,7 @@
 // and the import options below the list still search and import.
 
 import { routeHref } from '../src/router'
-
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
-
-async function waitFor<T>(test: () => T | Promise<T>, message: string | (() => string), ms = 8000): Promise<NonNullable<T>> {
-  const deadline = performance.now() + ms
-  for (;;) {
-    const value = await test()
-    if (value) return value as NonNullable<T>
-    if (performance.now() >= deadline) throw new Error(typeof message === 'string' ? message : message())
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
-}
+import { check, waitFor } from './pageKit'
 
 const driver = window as unknown as {
   __driver?: boolean

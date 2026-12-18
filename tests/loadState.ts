@@ -12,6 +12,9 @@
 // `?observe` records every unmet expectation and goes on, to describe a build's behaviour.
 
 import { Chess } from 'chess.js'
+import { check, sleep, waitFor as poll } from './pageKit'
+
+const waitFor = <T>(test: () => T | Promise<T>, message: string | (() => string), ms = 15000) => poll(test, message, ms)
 
 const observe = new URLSearchParams(location.search).has('observe')
 const STEP = 'loadState.step'
@@ -49,17 +52,6 @@ function expect(ok: unknown, message: string): asserts ok {
   throw new Unmet(message)
 }
 
-async function waitFor<T>(test: () => T | Promise<T>, message: string | (() => string), ms = 15000): Promise<NonNullable<T>> {
-  const deadline = performance.now() + ms
-  for (;;) {
-    const value = await test()
-    if (value) return value as NonNullable<T>
-    if (performance.now() > deadline) throw new Error(typeof message === 'string' ? message : message())
-    await sleep(25)
-  }
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason)
@@ -603,10 +595,6 @@ async function run() {
   // The app keeps its connection open, which blocks the deletion: the next run deletes it.
   void drop(TEST_DB).catch(() => {})
   return 'done'
-}
-
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
 }
 
 const result = document.querySelector('#result')!

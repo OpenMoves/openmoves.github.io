@@ -19,7 +19,7 @@ White and Black. Each has its own settings, progress and link.
   encounters (1–20, default 5) or at your first departure in each game. Loads keep running
   if you leave the page.
   - **Opponent deviations** lists where opponents left your prep. Stockfish checks your next
-    moves (1–10, default 3) and flags a mistake when a move loses more than a pawn or misses
+    moves (1–10, default 2) and flags a mistake when a move loses more than a pawn or misses
     or allows a forced mate.
   - **Add a response to your repertoire** appends a new chapter after you confirm.
 - **Reduce** walks through every branch point, by depth or line by line. Switch moves off and

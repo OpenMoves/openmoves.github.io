@@ -19,23 +19,9 @@ import { buildRepertoire, uciOf } from '../src/repertoire'
 import type { Guard } from '../src/storage/generation'
 import { slotKey } from '../src/storage/keys'
 import type { KV } from '../src/storage/kv'
-
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
-
-async function waitFor<T>(test: () => T | Promise<T>, message: string | (() => string), ms = 8000): Promise<NonNullable<T>> {
-  const deadline = performance.now() + ms
-  for (;;) {
-    const value = await test()
-    if (value) return value as NonNullable<T>
-    if (performance.now() >= deadline) throw new Error(typeof message === 'string' ? message : message())
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
-}
+import { check, sleep as pause, waitFor } from './pageKit'
 
 const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 function buttonMatching(label: string | RegExp, scope: ParentNode = document) {
   return Array.from(scope.querySelectorAll('button')).find((b) => {

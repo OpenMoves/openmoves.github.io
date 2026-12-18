@@ -8,20 +8,7 @@
 import type { Guard } from '../src/storage/generation'
 import type { KV } from '../src/storage/kv'
 import { P, SICILIAN, STUDY } from './staleWriters'
-
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
-
-async function waitFor<T>(test: () => T | Promise<T>, message: string, ms = 8000): Promise<NonNullable<T>> {
-  const deadline = performance.now() + ms
-  for (;;) {
-    const value = await test()
-    if (value) return value as NonNullable<T>
-    check(performance.now() < deadline, message)
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
-}
+import { check, waitFor } from './pageKit'
 
 function button(label: string, scope: ParentNode = document) {
   const found = Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)

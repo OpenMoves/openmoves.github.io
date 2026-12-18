@@ -19,22 +19,9 @@ import { buildRepertoire } from '../src/repertoire'
 import { parsePgn } from '../src/pgn/parse'
 import { guardStorage as releasedGuard } from './released/generation'
 import { site, WREN, type SiteGame } from './progressWriters'
-
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
+import { check, waitFor } from './pageKit'
 
 /** Waits for `test`; a function message describes the state when the wait timed out. */
-async function waitFor<T>(test: () => T | Promise<T>, message: string | (() => Promise<string>), ms = 8000): Promise<NonNullable<T>> {
-  const deadline = performance.now() + ms
-  for (;;) {
-    const value = await test()
-    if (value) return value as NonNullable<T>
-    if (performance.now() >= deadline) throw new Error(typeof message === 'string' ? message : await message())
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
-}
-
 function buttonMatching(label: string | RegExp, scope: ParentNode = document) {
   return Array.from(scope.querySelectorAll('button')).find((b) => {
     const text = b.textContent?.trim() ?? ''

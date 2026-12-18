@@ -18,10 +18,7 @@ import { parsePgn } from '../src/pgn/parse'
 import { runAll } from './progressWriters'
 import { announcesEdits, failsWhole, keepsLosing, runScenario, scenarios, type Stores } from './staleWriters'
 import { currentWriters } from './writers'
-
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
+import { check, sleep } from './pageKit'
 
 const STUDY = '[Event "Ruy"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n[Event "Sicilian"]\n\n1. e4 c5 2. Nf3 d6 3. d4 *\n'
 const slot = { color: 'w', id: 'abad1dea00c0ffee' } as const
@@ -144,7 +141,7 @@ async function run() {
   }
   report('repeated conflicts', await keepsLosing(fresh2()))
   report('failed write', await failsWhole(fresh2()))
-  report('released tabs told to reload', await announcesEdits(fresh2(), (ms) => new Promise((r) => setTimeout(r, ms))))
+  report('released tabs told to reload', await announcesEdits(fresh2(), sleep))
   const repertoireRuns = runs
   await runAll(fresh2, currentWriters, report)
   const progressRuns = runs - repertoireRuns

@@ -15,20 +15,9 @@
 // 3. Both: back to Last few encounters with the lines, then leaving releases the engine.
 
 import { Chess } from 'chess.js'
+import { check, sleep as pause, waitFor as poll } from './pageKit'
 
-function check(ok: unknown, message: string): asserts ok {
-  if (!ok) throw new Error(message)
-}
-
-async function waitFor(test: () => unknown, message: string | (() => string), ms = 5000) {
-  const deadline = performance.now() + ms
-  while (!test()) {
-    if (performance.now() >= deadline) throw new Error(typeof message === 'function' ? message() : message)
-    await new Promise((resolve) => setTimeout(resolve, 16))
-  }
-}
-
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const waitFor = (test: () => unknown, message: string | (() => string), ms = 5000) => poll(test, message, ms, 16)
 
 function find(label: string, scope: Element = document.querySelector('#root')!) {
   return Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
