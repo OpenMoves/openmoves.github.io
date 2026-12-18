@@ -246,11 +246,8 @@ describe('saved games', () => {
     expect(groups.map((g) => g.episodes.length)).toEqual([3, 1])
     const [semi, other] = groups
     expect(semi.episodes.map((e) => e.row.sourceId)).toEqual(['lichess:a', 'lichess:b', 'lichess:c'])
-    expect(semi.entries.map((e) => [e.value.played.san, e.count])).toEqual([['e6', 2], ['c6', 1]])
-    expect(semi.paths.map((p) => [p.value.map((m) => m.san).join(' '), p.count])).toEqual([
-      ['d4 d5 c4 c6 Nc3 e6', 2], ['d4 d5 c4 e6 Nc3 c6', 1],
-    ])
-    expect(semi.replies.map((r) => [r.value.san, r.count])).toEqual([['Nf3', 2], ['e4', 1]])
+    // Two move orders, the same position.
+    expect(semi.episodes.map((e) => [e.deviation.played.san, e.deviation.replies[0].san])).toEqual([['c6', 'e4'], ['e6', 'Nf3'], ['e6', 'Nf3']])
     expect(other.episodes[0].deviation.played.san).toBe('Be7')
     // The same rows passed twice still count once.
     expect(groupDeviations([...result.rows, ...result.rows]).map((g) => g.episodes.length)).toEqual([3, 1])

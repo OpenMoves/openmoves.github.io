@@ -7,7 +7,7 @@ import type { PracticeSettings } from '../storage/slots'
 import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
 import { MoveEntry, type KeyboardEntry } from './Continuation'
-import { playMove, unlockAudio } from './sound'
+import { playFor, unlockFor } from './sound'
 import { useAutoAdvance } from './useAutoAdvance'
 import './gameQuiz.css'
 
@@ -64,10 +64,8 @@ export function QuizTurn({ fen, color, prepared, settings, loading, last, onNext
     if (answer) return
     const correct = prepared.some((reply) => uciOf(reply) === move.lan)
     setAnswer({ move, correct })
-    if (settings.sound !== false) {
-      unlockAudio(settings.soundSet)
-      void playMove(move.san, settings.soundSet, !correct, settings.volume)
-    }
+    unlockFor(settings)
+    playFor(settings, move.san, !correct)
   }
 
   const shown = answer?.move.after ?? fen
@@ -82,9 +80,7 @@ export function QuizTurn({ fen, color, prepared, settings, loading, last, onNext
               enabled={!answer}
               last={answer?.move}
               mark={answer ? { sq: answer.move.to, tone: answer.correct ? 'right' : 'wrong' } : undefined}
-              coordinates={settings.coordinates}
-              showLegalMoves={settings.showLegalMoves}
-              highlightLastMove={settings.highlightLastMove}
+              settings={settings}
               onPlay={play}
             />
           </div>

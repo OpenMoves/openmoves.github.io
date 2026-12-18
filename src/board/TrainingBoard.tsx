@@ -5,6 +5,7 @@ import '@lichess-org/chessground/assets/chessground.base.css'
 import { Chess, type Move } from 'chess.js'
 import { useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
+import type { PracticeSettings } from '../storage/slots'
 import { BOARD_SPRITE } from './pieceFit'
 import './training-board.css'
 
@@ -52,9 +53,8 @@ interface Props {
   mark?: { sq: string; tone: 'wrong' | 'other' | 'right' | 'hint' }
   arrow?: { from: string; to: string }
   speed?: number
-  coordinates?: boolean
-  showLegalMoves?: boolean
-  highlightLastMove?: boolean
+  /** Each preference is on unless set to false. */
+  settings?: Partial<Pick<PracticeSettings, 'coordinates' | 'showLegalMoves' | 'highlightLastMove'>>
   /** Analysis can follow both sides without flipping the board. */
   playBoth?: boolean
   enabled: boolean
@@ -68,13 +68,12 @@ export function TrainingBoard({
   mark,
   arrow,
   speed = 1,
-  coordinates = true,
-  showLegalMoves = true,
-  highlightLastMove = true,
+  settings,
   enabled,
   playBoth = false,
   onPlay,
 }: Props) {
+  const { coordinates = true, showLegalMoves = true, highlightLastMove = true } = settings ?? {}
   const boardFocus = useRef<HTMLDivElement>(null)
   const el = useRef<HTMLDivElement>(null)
   const api = useRef<Api | null>(null)
@@ -98,7 +97,7 @@ export function TrainingBoard({
       orientation: team(color),
       ranksPosition: 'left',
       disableContextMenu: true,
-      animation: { enabled: !window.matchMedia('(prefers-reduced-motion: reduce)').matches },
+      // Animation: set by the next effect, before anything moves.
       premovable: { enabled: false },
       movable: {
         free: false,
@@ -132,16 +131,18 @@ export function TrainingBoard({
     })
   }, [showLegalMoves, highlightLastMove])
 
+  const position = (playable: boolean) => ({
+    fen,
+    turnColor: legal.turnColor,
+    check: legal.check,
+    lastMove: last ? [last.from as Key, last.to as Key] : undefined,
+    movable: { color: playable ? movable : undefined, dests: playable ? legal.dests : new Map() },
+  })
+
   useLayoutEffect(() => {
     const board = api.current!
     board.cancelMove()
-    board.set({
-      fen,
-      turnColor: legal.turnColor,
-      check: legal.check,
-      lastMove: last ? [last.from as Key, last.to as Key] : undefined,
-      movable: { color: enabled ? movable : undefined, dests: enabled ? legal.dests : new Map() },
-    })
+    board.set(position(enabled))
     if (!enabled) setPromotions(null)
   }, [fen, legal, movable, enabled, last?.from, last?.to])
 
@@ -154,13 +155,7 @@ export function TrainingBoard({
 
   const cancel = () => {
     setPromotions(null)
-    api.current?.set({
-      fen,
-      turnColor: legal.turnColor,
-      check: legal.check,
-      lastMove: last ? [last.from as Key, last.to as Key] : undefined,
-      movable: { color: movable, dests: legal.dests },
-    })
+    api.current?.set(position(true))
   }
 
   return (

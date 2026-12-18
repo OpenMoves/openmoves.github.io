@@ -6,11 +6,12 @@ import { GameAccount, useAccount } from '../practice/GameAccount'
 import { GameChecker } from '../practice/GameChecker'
 import { providers, type Provider } from '../practice/gameSources'
 import { GameMode } from '../practice/GameQuiz'
-import { GameResults, StartingBoard, type GameBatch } from '../practice/GameResults'
+import { GameResults, type GameBatch } from '../practice/GameResults'
 import type { CheckedGame } from '../practice/gameCheck'
 import { OpponentDeviations, type BookPart } from '../practice/DeviationReview'
 import { AdvancedSettings, ComparisonMode, ReplyWindowSettings, useEncounterSetting, useReplyWindow } from '../practice/ReviewOptions'
 import { combineBooks, createReview, extendsReview, type ReviewSource } from '../practice/reviewGames'
+import { StartingBoard } from '../practice/reviewParts'
 import type { Repertoire } from '../repertoire'
 import { navigate, routeHref, type Route } from '../router'
 import { EXTRA_ACCOUNTS, readExtraAccounts, saveExtraAccount } from '../storage/gameUsernames'
@@ -390,6 +391,9 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   const current = job && result?.job.compare === compare ? result : null
   const batch = current ? { ...current.batch, quiz,
     loading: loading || (current.job !== job ? 'Loading comparison' : undefined) } : null
+  // Opponent deviations groups these again whenever the list itself changes.
+  const checked = useMemo(() => current?.batch.rows.filter((row): row is CheckedGame => !!row.result) ?? [],
+    [current?.batch.rows])
   function change(next: GameBatch) {
     // The latest snapshot may have landed between an interaction and this update.
     setResult(prev => prev && prev.job.compare === compare ? {
@@ -552,7 +556,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   )
   const choices = <div className="review-choices">{comparison}{controls}</div>
   return (
-    <div className="review-workspace" data-filters={showFilters || undefined} data-below={below || undefined}>
+    <div className="review-workspace" data-below={below || undefined}>
       {/* The left column: the heading, its mode switches and the filters. */}
       <div className="review-side">
         <ReviewHeading route={route} color={color}>
@@ -627,7 +631,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
         {/* Always mounted, so a new warning or error is announced wherever it is shown. */}
         <div className="review-live" aria-live="polite" aria-atomic="true">{announcement}</div>
         {batch?.local && book && opponent ? (
-          <OpponentDeviations rows={batch.rows.filter((row): row is CheckedGame => !!row.result)} label={batch.local.label}
+          <OpponentDeviations rows={checked} label={batch.local.label}
             color={color} window={replies.window} settings={book.settings} loading={batch.loading}
             parts={book.parts} partial={partial} notices={notices}
             onAdded={(message) => {

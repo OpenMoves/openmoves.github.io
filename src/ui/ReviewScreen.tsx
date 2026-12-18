@@ -28,7 +28,7 @@ import { Board, type BoardArrow } from './Board'
 import { EngineArea, EvalFrame } from './Evaluation'
 import { BranchPanel, SimilarBox } from './BranchPanel'
 import { useStickyHeight, useWideLayout } from './boardColumns'
-import { AppHeader, Footer } from './Chrome'
+import { AppHeader, Footer, SideChip } from './Chrome'
 import { ask, confirm } from './dialogs'
 import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
@@ -443,12 +443,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       <h1 className="file-chip" title={doc.fileName}>
         {repertoireName(doc.fileName)}
       </h1>
-      <span className="side-chip" title={`Board viewed from ${sideName(color)}’s side`}>
-        <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
-          <use href={`#op-${color}k`} />
-        </svg>
-        {sideName(color)}
-      </span>
+      <SideChip color={color} title={`Board viewed from ${sideName(color)}’s side`} />
       <div className="stats" aria-label="Lines and moves kept">
         {unsaved && <span role="status">Unsaved changes</span>}
         <Stat now={stats.lines} was={rep.original.lines} label="lines" />

@@ -15,7 +15,7 @@ import { filterGames, gameIssue, type CheckedGame, type GameCheck, type GameRow 
 import { providers, type GameDates } from './gameSources'
 import { EncounterSettings, ReplyWindowSettings, type EncounterSetting, type ReplyWindowSetting } from './ReviewOptions'
 import { recentPgn, type FileOrder } from './recent'
-import { gameLabel, StartingBoard } from './reviewParts'
+import { gameLabel, LoadingLabel, StartingBoard } from './reviewParts'
 import type { PublicSummary } from './publicGames'
 import type { ReviewResult } from './reviewGames'
 
@@ -65,7 +65,12 @@ function outcome(result: GameCheck) {
   }
 }
 
-export { StartingBoard }
+/** Scrolls so a board ends on screen (its bottom at `edge`), never scrolling a warning or the results away. */
+function fitBoard(edge: number, warning: Element | null | undefined, results: Element) {
+  const overflow = edge + 12 - innerHeight
+  const limit = (warning ?? results).getBoundingClientRect().top - 12
+  if (overflow > 0 && limit > 0) window.scrollBy(0, Math.min(overflow, limit))
+}
 
 interface Props {
   batch: GameBatch
@@ -181,12 +186,9 @@ export function GameResults({
     // Fit the first board without scrolling a cancellation warning offscreen.
     const board = panel.current?.querySelector('.analysis-board, .deviation-board .position-diagram')
     const bottom = panel.current?.querySelector('.game-quiz .departure-info')
-    const warning = header.current?.parentElement?.querySelector('.warn')
     if (board) {
       const edge = Math.max(board.getBoundingClientRect().bottom, bottom?.getBoundingClientRect().bottom ?? 0)
-      const overflow = edge + 12 - innerHeight
-      const limit = (warning ?? panel.current!).getBoundingClientRect().top - 12
-      if (overflow > 0 && limit > 0) window.scrollBy(0, Math.min(overflow, limit))
+      fitBoard(edge, header.current?.parentElement?.querySelector('.warn'), panel.current!)
     }
   }, [])
   useLayoutEffect(() => {
@@ -261,10 +263,7 @@ export function GameResults({
     const board = panel.current?.querySelector('.deviation-board .position-diagram')
     if (!board) return
     fitted.current = true
-    const warning = header.current?.parentElement?.querySelector('.warn')
-    const overflow = board.getBoundingClientRect().bottom + 12 - innerHeight
-    const limit = (warning ?? panel.current!).getBoundingClientRect().top - 12
-    if (overflow > 0 && limit > 0) window.scrollBy(0, Math.min(overflow, limit))
+    fitBoard(board.getBoundingClientRect().bottom, header.current?.parentElement?.querySelector('.warn'), panel.current!)
   })
   const issues = waiting ? skipped.filter(({ game }) => gameIssue(game)) : skipped
   const excluded = source ? source.received - count : issues.length
@@ -301,7 +300,7 @@ export function GameResults({
       )}
       {source && (
         <p role="status" className="game-counts">
-          {loading && <strong>{loading.startsWith('Loading') ? loading : 'Loading ' + loading}… </strong>}
+          <LoadingLabel loading={loading} />
           {source.received} processed · {count} checked{!excluded && ' · 0 skipped'}
         </p>
       )}
@@ -600,9 +599,7 @@ function GameDetail({ game, color, settings, onView, onClose }: {
               <div className="alt-sources">
                 {prepared.map((move) => (
                   <button key={move.id} className="btn small" onClick={() => onView(move)}>
-                    {played.moveNo}
-                    {played.color === 'w' ? '.' : '…'}
-                    {move.san} →
+                    {moveText({ ...played, san: move.san })} →
                   </button>
                 ))}
               </div>

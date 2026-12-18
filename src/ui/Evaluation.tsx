@@ -14,6 +14,7 @@ import {
   type EvalView,
 } from '../engine/evaluation'
 import { formatScore } from '../engine/score'
+import { uciMove } from '../engine/uci'
 import type { Color } from '../pgn/types'
 import { lineText } from './format'
 import './evaluation.css'
@@ -32,15 +33,11 @@ export function EvalFrame({ area, fen, orientation, children }: {
   )
 }
 
-/**
- * The same frame for a board with a switch of its own, such as an opening preview.
- * `compact` draws a thinner bar for small boards.
- */
-export function EvalBoardFrame({ on, fen, orientation, compact = false, children }: {
+/** The frame itself, with the bar while `on`. */
+export function EvalBoardFrame({ on, fen, orientation, children }: {
   on: boolean
   fen: string
   orientation: Color
-  compact?: boolean
   children: ReactNode
 }) {
   const frame = useRef<HTMLDivElement>(null)
@@ -72,7 +69,7 @@ export function EvalBoardFrame({ on, fen, orientation, compact = false, children
     }
   }, [on])
   return (
-    <div className="eval-frame" data-bar={on ? '' : undefined} data-compact={compact ? '' : undefined} ref={frame}>
+    <div className="eval-frame" data-bar={on ? '' : undefined} ref={frame}>
       {on && <EvalBar fen={fen} orientation={orientation} />}
       <div className="eval-board" ref={board}>
         {children}
@@ -112,15 +109,11 @@ export function EvalLine({ area, fen }: { area: EvalArea; fen: string }) {
   )
 }
 
-export function EvalSwitch({ area, on, describedBy, onToggle, label }: {
+export function EvalSwitch({ area, on, describedBy }: {
   /** The shared switch it flips. */
-  area?: EvalArea
+  area: EvalArea
   on: boolean
   describedBy?: string
-  /** Instead of an area: a board's own switch. */
-  onToggle?(): void
-  /** Accessible name, starting with the visible "Evaluation". */
-  label?: string
 }) {
   return (
     <button
@@ -128,15 +121,11 @@ export function EvalSwitch({ area, on, describedBy, onToggle, label }: {
       className="eval-toggle"
       role="switch"
       aria-checked={on}
-      aria-label={label}
       aria-describedby={describedBy}
       title={on ? 'Hide Stockfish’s evaluation' : 'Show Stockfish’s evaluation of the position on the board'}
       // Keep keyboard shortcuts with the page after a click; Tab still reaches the switch.
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() => {
-        if (onToggle) onToggle()
-        else if (area) setEvaluation(area, !on)
-      }}
+      onClick={() => setEvaluation(area, !on)}
     >
       <span className="switch" aria-hidden="true">
         <span />
@@ -165,7 +154,7 @@ export function lineMoves(fen: string, pv: readonly string[], max = PV_PLIES): s
     const color = chess.turn()
     const moveNo = chess.moveNumber()
     try {
-      moves.push({ san: chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san, color, moveNo })
+      moves.push({ san: chess.move(uciMove(uci)).san, color, moveNo })
     } catch {
       break
     }

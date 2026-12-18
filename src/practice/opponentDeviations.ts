@@ -30,8 +30,8 @@
 // it is not a mistake either: finds mate, escapes mate.
 
 import type { PositionAnalysis, Target } from '../engine/analysis'
-import type { Score } from '../engine/uci'
-import type { Color } from '../pgn/types'
+import { toWhite, type Score } from '../engine/uci'
+import { turnOf, type Color } from '../pgn/types'
 import { positionKey, type PNode, type RNode } from '../repertoire'
 import type { CheckedGame, GameCheck, SavedLine } from './gameCheck'
 
@@ -122,7 +122,7 @@ const fenAt = (key: string, { moveNo, halfmoves }: Clock) => `${key} ${halfmoves
 /** Every opponent deviation in one game, seen from your side, with your moves after each. */
 export function scanDeviation(line: SavedLine, book: ReadonlyMap<string, PNode>, color: Color): DeviationScan {
   const { positions, moves } = line
-  let clock: Clock = { turn: positions[0].split(' ')[1] === 'b' ? 'b' : 'w', moveNo: line.moveNo, halfmoves: 0 }
+  let clock: Clock = { turn: turnOf(positions[0]), moveNo: line.moveNo, halfmoves: 0 }
   let first: 'own' | 'end' | null = null
   let entered = false
   // After you leave your repertoire, later surprises are not counted.
@@ -192,22 +192,17 @@ export interface DeviationGroup {
   fen: string
   /** Newest game first. A game has at most one deviation per position, so one per game. */
   episodes: Episode[]
-  /** Prepared position and opponent move, most common first. Several mean transpositions. */
-  entries: Counted<{ before: PNode; played: PlayedMove }>[]
-  /** Move orders from the start of the game, most common first. */
-  paths: Counted<PlayedMove[]>[]
-  /** Your first reply in these games, most common first. */
-  replies: Counted<{ san: string; uci: string }>[]
 }
 
-function counted<T>(map: Map<string, Counted<T>>, key: string, value: T) {
+export function counted<T>(map: Map<string, Counted<T>>, key: string, value: T) {
   const entry = map.get(key)
   if (entry) entry.count++
   else map.set(key, { value, count: 1 })
 }
 
-const byCount = <T>(map: Map<string, Counted<T>>) => [...map.values()].sort((a, b) => b.count - a.count)
-const gameId = (row: CheckedGame) => row.sourceId ?? 'game ' + row.number
+export const byCount = <T>(map: Map<string, Counted<T>>) => [...map.values()].sort((a, b) => b.count - a.count)
+/** One game, however often it was loaded. */
+export const gameId = (row: CheckedGame) => row.sourceId ?? 'game ' + row.number
 
 /** The games with opponent deviations, each game once. */
 export function deviationRows(rows: readonly CheckedGame[]): DeviationRow[] {
@@ -225,32 +220,17 @@ export function deviationRows(rows: readonly CheckedGame[]): DeviationRow[] {
 
 /** One group per position after the deviation. Each game counts once per position. */
 export function groupDeviations(rows: readonly CheckedGame[]): DeviationGroup[] {
-  const groups = new Map<string, {
-    episodes: Episode[]; entries: Map<string, Counted<{ before: PNode; played: PlayedMove }>>
-    paths: Map<string, Counted<PlayedMove[]>>; replies: Map<string, Counted<{ san: string; uci: string }>>
-  }>()
+  const groups = new Map<string, Episode[]>()
   for (const row of deviationRows(rows)) {
     for (const deviation of row.deviation.episodes) {
-      let group = groups.get(deviation.key)
-      if (!group) {
-        group = { episodes: [], entries: new Map(), paths: new Map(), replies: new Map() }
-        groups.set(deviation.key, group)
-      }
-      group.episodes.push({ row, deviation })
-      counted(group.entries, deviation.before.key + '|' + deviation.played.san, { before: deviation.before, played: deviation.played })
-      const path = row.result.moves.slice(0, deviation.ply + 1)
-      counted(group.paths, path.map((m) => m.san).join(' '), path)
-      const first = deviation.replies[0]
-      if (first && first.ply === deviation.ply + 1) counted(group.replies, first.uci, { san: first.san, uci: first.uci })
+      const episodes = groups.get(deviation.key)
+      if (episodes) episodes.push({ row, deviation })
+      else groups.set(deviation.key, [{ row, deviation }])
     }
   }
-  const time = (row: CheckedGame) => row.time ?? -Infinity
-  return [...groups].map(([key, group]) => {
-    const sorted = group.episodes.slice().sort((a, b) => time(b.row) - time(a.row))
-    return {
-      key, fen: sorted[0].deviation.fen, episodes: sorted,
-      entries: byCount(group.entries), paths: byCount(group.paths), replies: byCount(group.replies),
-    }
+  return [...groups].map(([key, episodes]) => {
+    episodes.sort((a, b) => time(b.row) - time(a.row))
+    return { key, fen: episodes[0].deviation.fen, episodes }
   }).sort((a, b) => b.episodes.length - a.episodes.length || time(b.episodes[0].row) - time(a.episodes[0].row) ||
     (a.key < b.key ? -1 : 1))
 }
@@ -344,11 +324,8 @@ export type MoveVerdict =
 const PENDING: MoveVerdict = { status: 'pending', mistake: false }
 const UNAVAILABLE: MoveVerdict = { status: 'unavailable', mistake: false }
 
-/** A White-view score from your side. */
-export function yourScore(score: Score, color: Color): Score {
-  if (color === 'w') return score
-  return score.mate !== undefined ? { mate: -score.mate } : { cp: -score.cp }
-}
+/** A White-view score from your side: the same flip as toWhite. */
+export const yourScore: (score: Score, color: Color) => Score = toWhite
 
 /** 2: forced mate for you, 1: centipawn score, 0: forced mate against you. Null: unusable
  * (mate 0 means no legal moves, which a scored move can't have). */
@@ -426,8 +403,6 @@ export function gameStatus(verdicts: readonly EpisodeVerdict[]): GameStatus {
 }
 
 // ---- your mistakes, by position ---------------------------------------------------------
-
-export type ScoredVerdict = Extract<MoveVerdict, { status: 'scored' }>
 
 /** One of your moves in the window after an opponent's deviation, in one game. */
 export interface ReplyVisit {

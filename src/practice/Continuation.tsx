@@ -6,7 +6,7 @@ import { moveComments, uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { BoardEngine, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, sideName } from '../ui/format'
-import { playMove, unlockAudio } from './sound'
+import { playFor, unlockFor } from './sound'
 
 export type KeyboardEntry = { open: boolean; setOpen(open: boolean): void }
 
@@ -61,10 +61,8 @@ export function Continuation({
   }
 
   function choose(move: RNode, typed = false) {
-    if (settings.sound !== false) {
-      unlockAudio(settings.soundSet)
-      void playMove(move.san, settings.soundSet, false, settings.volume)
-    }
+    unlockFor(settings)
+    playFor(settings, move.san)
     go([...path, move], typed)
   }
 
@@ -89,9 +87,7 @@ export function Continuation({
               color={color}
               playBoth
               enabled={!attempt && !!options.length}
-              coordinates={settings.coordinates}
-              showLegalMoves={settings.showLegalMoves}
-              highlightLastMove={settings.highlightLastMove}
+              settings={settings}
               onPlay={(move) => play(move)}
             />
           </div>

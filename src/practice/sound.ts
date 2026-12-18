@@ -43,6 +43,23 @@ export function unlockAudio(set: SoundSet = 'classic'): void {
   }
 }
 
+/** The settings the two helpers below read. Without settings, sound is on, with the classic set. */
+interface SoundSettings {
+  sound?: boolean
+  soundSet?: SoundSet
+  volume?: number
+}
+
+/** Starts audio in a tap or key press, unless sound is off. */
+export function unlockFor(settings?: SoundSettings): void {
+  if (settings?.sound !== false) unlockAudio(settings?.soundSet)
+}
+
+/** A move's sound, unless sound is off. */
+export function playFor(settings: SoundSettings | undefined, san: string, wrong = false): void {
+  if (settings?.sound !== false) void playMove(san, settings?.soundSet, wrong, settings?.volume)
+}
+
 export function stopSounds(): void {
   generation++
   for (const source of active) source.stop()

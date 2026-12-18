@@ -25,7 +25,7 @@ import { StudyDialog, type StudyView } from './StudyDialog'
 import { GameChecker } from './GameChecker'
 import type { GameBatch } from './GameResults'
 import { sessionChoices, type Session } from './session'
-import { unlockAudio } from './sound'
+import { unlockFor } from './sound'
 import { buildLines } from './lines'
 import { answer, applyAnswers, countMoves, summarize, type Answer, type Outcome, type Progress } from './srs'
 import { Trainer } from './Trainer'
@@ -34,6 +34,16 @@ import { Trainer } from './Trainer'
 // Back/Forward and reload, so ending Practice steps back to the overview entry it came from
 // instead of stacking a second one. A pasted or shared Practice link has no mark.
 const FROM_STUDY = 'openmoves:practiceFromStudy'
+
+/** Runs writes one at a time, in order, whether or not the one before failed. */
+function serial() {
+  let tail: Promise<unknown> = Promise.resolve()
+  return <T,>(write: () => Promise<T>): Promise<T> => {
+    const run = tail.then(write)
+    tail = run.catch(() => {})
+    return run
+  }
+}
 
 interface Props {
   guard: Guard
@@ -73,7 +83,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   const start = (session: Session) => {
     setNotice(undefined)
     setStudy(null)
-    if (settings.sound !== false) unlockAudio(settings.soundSet)
+    unlockFor(settings)
     setRunning((prev) => ({ session, id: (prev?.id ?? 0) + 1 }))
   }
 
@@ -118,28 +128,24 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   // A write may still be in flight even when the debounce queue is empty.
   const settingsWrite = useRef<Promise<boolean> | null>(null)
   const progressWrite = useRef<Promise<boolean> | null>(null)
-  const track = useCallback((write: Promise<void>) => write.then(() => true, (error: unknown) => {
+  /** Another tab changed the repertoire, or the browser refused the save. */
+  const failed = useCallback((error: unknown) => {
     if (error instanceof RepertoireChangedError) setConflict(error.message)
     else setSaveFailed(true)
+  }, [])
+  const track = useCallback((write: Promise<void>) => write.then(() => true, (error: unknown) => {
+    failed(error)
     return false
-  }), [])
+  }), [failed])
   // What this page last read or saved. A save writes only the fields changed since then,
   // over what is stored now, so it never puts back a chapter list or setting that another tab
   // changed (such as a response added in Review). Saves from this page run one at a time.
   const settingsBase = useRef(doc.settings)
-  const settingsQueue = useRef<Promise<unknown>>(Promise.resolve())
-  const writeSettings = useCallback((next: PracticeSettings) => {
-    const run = settingsQueue.current.then(async () => {
-      await saveSettings(kv, doc.slot, next, { base: settingsBase.current, hash: doc.hash, chapters: doc.rep.games.length })
-      settingsBase.current = next
-    })
-    settingsQueue.current = run.catch(() => {})
-    return run.then(() => true, (error: unknown) => {
-      if (error instanceof RepertoireChangedError) setConflict(error.message)
-      else setSaveFailed(true)
-      return false
-    })
-  }, [doc, kv])
+  const [queueSettings] = useState(serial)
+  const writeSettings = useCallback((next: PracticeSettings) => track(queueSettings(async () => {
+    await saveSettings(kv, doc.slot, next, { base: settingsBase.current, hash: doc.hash, chapters: doc.rep.games.length })
+    settingsBase.current = next
+  })), [doc, kv, track, queueSettings])
   useEffect(() => {
     if (settings !== doc.settings) settingsWrite.current = writeSettings(settings)
   }, [doc, settings, writeSettings])
@@ -164,12 +170,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   const stored = useRef(doc.progress)
   const knownReset = useRef(progressResetTime(doc.settings))
   // Progress writes from this page, including a reset, run one at a time and in order.
-  const progressQueue = useRef<Promise<unknown>>(Promise.resolve())
-  const enqueue = useCallback(<T,>(write: () => Promise<T>) => {
-    const run = progressQueue.current.then(write)
-    progressQueue.current = run.catch(() => {})
-    return run
-  }, [])
+  const [enqueue] = useState(serial)
 
   /** After a save: show what other tabs saved or cleared, with the answers given here since. */
   const adopt = useCallback((saved: SavedAnswers, before: Progress, batch: Answer[]) => {
@@ -280,8 +281,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
     } catch (error) {
       answers.current.unshift(...unsaved)
       pending.current ??= queued
-      if (error instanceof RepertoireChangedError) setConflict(error.message)
-      else setSaveFailed(true)
+      failed(error)
     }
   }
 

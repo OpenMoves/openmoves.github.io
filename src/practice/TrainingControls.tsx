@@ -12,7 +12,7 @@ import { PRACTICE_DEFAULTS_KEY } from '../storage/keys'
 import { confirm } from '../ui/dialogs'
 import { Tip } from '../ui/Tip'
 import { ADVANCE_DELAYS, PAUSES, PLAYBACK_SPEEDS, playbackSpeed } from './playback'
-import { previewSounds, stopSounds, unlockAudio } from './sound'
+import { previewSounds, stopSounds, unlockAudio, unlockFor } from './sound'
 import { MAX_RETRY_GAP } from './srs'
 
 interface Props {
@@ -425,7 +425,7 @@ function Defaults({ settings, onSettings }: Pick<Props, 'settings' | 'onSettings
           return
         }
         stopSounds()
-        if (prefs.sound !== false) unlockAudio(prefs.soundSet)
+        unlockFor(prefs)
         onSettings({ ...prefs, chapters: settings.chapters })
         setMessage(action === 'restore' ? 'Original settings restored.' : 'Defaults applied.')
       }

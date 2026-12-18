@@ -1,15 +1,16 @@
 // The parts every page shares: the header with the tools, and the footer with credits.
 
-import type { MouseEventHandler, ReactNode } from 'react'
+import type { MouseEventHandler } from 'react'
+import type { Color } from '../pgn/types'
 import { routeHref, useRoute, type Page } from '../router'
+import { sideName } from './format'
 import { Logo } from './Logo'
 import '../pages/data.css'
 
 /** onNavigate: runs before any link here is followed, e.g. to keep unsaved edits. */
-export function AppHeader({ page, onNavigate, children }: {
+export function AppHeader({ page, onNavigate }: {
   page: Page
   onNavigate?: MouseEventHandler<HTMLAnchorElement>
-  children?: ReactNode
 }) {
   // A Practice address shows this header while it loads. Name Practice there too.
   const route = useRoute()
@@ -22,8 +23,19 @@ export function AppHeader({ page, onNavigate, children }: {
         <span>OpenMoves</span>
       </a>
       <ToolNav page={page} practice={practice} onNavigate={onNavigate} />
-      {children}
     </header>
+  )
+}
+
+/** The side a session or review is for, with its king. */
+export function SideChip({ color, title }: { color: Color; title?: string }) {
+  return (
+    <span className="side-chip" title={title}>
+      <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
+        <use href={`#op-${color}k`} />
+      </svg>
+      {sideName(color)}
+    </span>
   )
 }
 

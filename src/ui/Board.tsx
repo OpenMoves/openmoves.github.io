@@ -1,6 +1,6 @@
 // Non-interactive diagrams for Reduce and for comparing practice positions.
 import { memo, useId } from 'react'
-import type { Color } from '../pgn/types'
+import { turnOf, type Color } from '../pgn/types'
 
 /** `mistake`: a move of yours that Stockfish judged a significant mistake. */
 export type ArrowTone = 'keep' | 'drop' | 'engine' | 'played' | 'mistake'
@@ -78,7 +78,7 @@ export function Arrow({ a, orientation }: { a: BoardArrow; orientation: Color })
 function BoardImpl({ fen, orientation, lastMove, arrows = [], highlights, check, label, coordinates = true }: Props) {
   const checkId = useId()
   const placed = pieces(fen)
-  const turn: Color = fen.split(' ')[1] === 'b' ? 'b' : 'w'
+  const turn = turnOf(fen)
   const kingSq = check ? placed.find((p) => p.piece === `${turn}k`)?.sq : undefined
   const hasFocus = arrows.some((a) => a.focus)
   // Removed arrows underneath, kept ones above, the hovered one on top.

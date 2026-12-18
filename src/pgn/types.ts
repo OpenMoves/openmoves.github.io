@@ -2,6 +2,9 @@ export type Color = 'w' | 'b'
 
 export const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
 
+/** The side to move in a FEN. */
+export const turnOf = (fen: string): Color => (fen.split(' ')[1] === 'b' ? 'b' : 'w')
+
 /** One move in a game tree, as it appears in the source PGN. */
 export interface MoveNode {
   /** Canonical SAN as produced by chess.js ('--' for a null move, '' for the root). */

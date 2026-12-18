@@ -2,16 +2,16 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type Reac
 import { START_FEN, type Color } from '../pgn/types'
 import { positionKey, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { Arrow, type BoardArrow } from '../ui/Board'
-import { BoardEngine, EvalFrame } from '../ui/Evaluation'
-import { NextButton, plainKey } from '../ui/NextButton'
+import type { BoardArrow } from '../ui/Board'
+import { plainKey } from '../ui/NextButton'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Continuation, MoveEntry } from './Continuation'
 import { QuizTurn } from './GameQuiz'
 import { AnalysisTurn } from './Trainer'
 import type { DepartureGroup } from './departures'
 import type { CheckedGame, GameCheck } from './gameCheck'
-import { unlockAudio } from './sound'
+import { ArrowSwitch, dateRange, gameDay, PositionDiagram, PositionNav, RankingCard, showRow } from './reviewParts'
+import { unlockFor } from './sound'
 
 interface Props {
   groups: DepartureGroup[]
@@ -33,16 +33,6 @@ interface Props {
   onMatches(): void
   onView(move: RNode): void
   onPractice(): void
-}
-
-function day(game: CheckedGame) {
-  return game.time == null ? 'Date unknown' : game.date.slice(0, 10)
-}
-
-function dates(visits: CheckedGame[]) {
-  const newest = day(visits[0])
-  const oldest = day(visits[visits.length - 1])
-  return newest === oldest ? newest : oldest + ' – ' + newest
 }
 
 function positionLabel(result: GameCheck, hideLine = false) {
@@ -71,16 +61,7 @@ export function DepartureBoard({
   const visits = group.encounters
   const last = index === groups.length - 1
 
-  useLayoutEffect(() => {
-    const row = active.current
-    const list = row?.parentElement
-    if (!row || !list) return
-    const top = row.offsetTop
-    if (top < list.scrollTop || top + row.offsetHeight > list.scrollTop + list.clientHeight)
-      list.scrollTop = top
-    if (row.offsetLeft < list.scrollLeft || row.offsetLeft + row.offsetWidth > list.scrollLeft + list.clientWidth)
-      list.scrollLeft = row.offsetLeft
-  }, [group.key, index, practicing])
+  useLayoutEffect(() => showRow(active.current, true), [group.key, index, practicing])
 
   function select(next: number, keyboard = false) {
     if (!groups[next]) return
@@ -137,9 +118,7 @@ export function DepartureBoard({
       arrows.set(from + to, { key: from + to, from, to, tone: 'keep' })
   }
 
-  const sound = () => {
-    if (settings.sound !== false) unlockAudio(settings.soundSet)
-  }
+  const sound = () => unlockFor(settings)
 
   const toolbar = (
     <>
@@ -180,21 +159,8 @@ export function DepartureBoard({
     >
       {children || (
         <>
-          <div className="position-nav">
-            <button className="btn" aria-label="Previous position" aria-disabled={index <= 0} onClick={() => select(index - 1)}>
-              ← Prev
-            </button>
-            <strong aria-live="polite">{retired ? 'Unranked' : `Position ${index + 1} of ${groups.length}`}</strong>
-            <NextButton
-              positionKey={group.key}
-              className={last ? 'btn' : 'btn primary'}
-              aria-label="Next position"
-              aria-disabled={last}
-              onClick={last ? undefined : () => select(index + 1)}
-            >
-              Next →
-            </NextButton>
-          </div>
+          <PositionNav label={retired ? 'Unranked' : `Position ${index + 1} of ${groups.length}`} positionKey={group.key}
+            index={index} last={last} onSelect={select} />
           {quiz ? (
             <QuizTurn
               key={group.key + '/' + attempt}
@@ -242,33 +208,15 @@ export function DepartureBoard({
               />
             ) : (
               <>
-                <div className="position-diagram" onPointerDownCapture={sound} onKeyDownCapture={sound}>
-                  <EvalFrame area={practicing ? 'drill' : 'analysis'} fen={fen} orientation={color}>
-                    <div
-                      role="group"
-                      className="analysis-board"
-                      aria-label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(result)}`}
-                    >
-                      {board}
-                      {!practicing && !busy && arrowsVisible && (
-                        <svg className="analysis-arrows" viewBox="0 0 800 800" aria-hidden="true">
-                          {[...arrows.values()].map((a) => <Arrow key={a.key} a={a} orientation={color} />)}
-                        </svg>
-                      )}
-                    </div>
-                  </EvalFrame>
-                  <BoardEngine area={practicing ? 'drill' : 'analysis'} fen={fen} slot={engineSlot} />
+                <PositionDiagram area={practicing ? 'drill' : 'analysis'} fen={fen} color={color} slot={engineSlot} onSound={sound}
+                  label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(result)}`}
+                  board={board} arrows={!practicing && !busy && arrowsVisible ? [...arrows.values()] : null}>
                   {practicing && path}
-                </div>
+                </PositionDiagram>
                 <section className="card study-panel departure-info">
                   <div className="position-tools">
                     {toolbar}
-                    {!practicing && !busy && (
-                      <button className="link arrow-switch" aria-pressed={arrowsVisible}
-                        onClick={() => setArrowsVisible(!arrowsVisible)}>
-                        <span aria-hidden="true">↗</span> Arrows
-                      </button>
-                    )}
+                    {!practicing && !busy && <ArrowSwitch on={arrowsVisible} onToggle={() => setArrowsVisible(!arrowsVisible)} />}
                   </div>
                   <div className="analysis-feedback" aria-live="polite">{feedback}</div>
                   {done ? (
@@ -292,7 +240,7 @@ export function DepartureBoard({
                     <>
                       {score || (!retired && (
                         <>
-                          <p className="muted">{positionLabel(result)}{visits && ' · ' + dates(visits)}</p>
+                          <p className="muted">{positionLabel(result)}{visits && ' · ' + dateRange(visits)}</p>
                           <div className="departure-moves">
                             <span>{visits ? 'Off prep' : 'You played'}</span>
                             {group.moves.map(({ san, count }) => (
@@ -320,21 +268,10 @@ export function DepartureBoard({
       )}
       {notices && <div className="board-notices">{notices}</div>}
 
-      {!quiz && <section className="card position-ranking">
-        <div className="engine-slot" ref={setEngineSlot} />
-        <div className="game-summary">
-          <h2>Deviations</h2>
-          {loading ? <span className="live-label small">In progress</span> : partial
-            ? <span className="partial-label small" title={partial}>Partial</span>
-            : <span className="muted small">{visits ? 'Most deviations first' : 'Most games first'}</span>}
-        </div>
-        <div
-          className="game-rows departure-groups"
-          role="group"
-          aria-label="Ranked positions"
-          aria-description="Use the arrow keys to select a position, or Home and End to jump to the first or last."
-        >
-          {groups.map(({ key, games, encounters }, i) => (
+      {!quiz && (
+        <RankingCard heading="Deviations" loading={loading} partial={partial} slot={setEngineSlot}
+          order={visits ? 'Most deviations first' : 'Most games first'}
+          rows={groups.map(({ key, games, encounters }, i) => (
             <button
               key={key}
               className="game-row"
@@ -348,19 +285,19 @@ export function DepartureBoard({
                 <span className="position-label">{positionLabel(games[0].result, practicing)}</span>
                 {encounters && (
                   <span className="position-dates muted small">
-                    <span>Last deviation · </span><span>{day(games[0])}</span>
+                    <span>Last deviation · </span><span>{gameDay(games[0])}</span>
                   </span>
                 )}
               </span>
               <strong>{encounters ? games.length + ' of ' + encounters.length : plural(games.length, 'game')}</strong>
             </button>
-          ))}
-        </div>
-        {!groups.length && <p>No positions are currently flagged.</p>}
-        <p className="muted small">
-          {encounterLimit ? `Deviations in up to ${plural(encounterLimit, 'encounter')} per position.` : 'First deviations from your prep.'}
-        </p>
-      </section>}
+          ))}>
+          {!groups.length && <p>No positions are currently flagged.</p>}
+          <p className="muted small">
+            {encounterLimit ? `Deviations in up to ${plural(encounterLimit, 'encounter')} per position.` : 'First deviations from your prep.'}
+          </p>
+        </RankingCard>
+      )}
     </section>
   )
 }

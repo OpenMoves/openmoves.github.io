@@ -108,6 +108,28 @@ export function engineView(engine: Pick<Analysis, 'evalOf' | 'evalDone' | 'depth
 /** Quick navigation only searches where the player stops. */
 export const WATCH_DELAY = 120
 
+/**
+ * Re-renders with Stockfish's output, and while `on` searches a playable position once the board
+ * rests on it: its top `count` lines, or without a count its evaluation.
+ */
+function useWatched(fen: string, on: boolean, count?: number) {
+  useSyncExternalStore(analysis.subscribe, analysis.getVersion, analysis.getVersion)
+  const position = useMemo(() => inspectPosition(fen), [fen])
+  const search = on && position.kind === 'play'
+  useEffect(() => {
+    if (!search) return
+    let release: (() => void) | null = null
+    const timer = setTimeout(() => {
+      release = count === undefined ? analysis.watch(fen) : analysis.watchLines(fen, count)
+    }, WATCH_DELAY)
+    return () => {
+      clearTimeout(timer)
+      release?.()
+    }
+  }, [fen, search, count])
+  return { position, search }
+}
+
 /** Lines an analysis board shows, like Lichess's top few. */
 export const LINE_COUNT = 3
 
@@ -116,39 +138,13 @@ export const LINE_COUNT = 3
  * position's lines; none for a finished game or a position chess.js can't read.
  */
 export function useEngineLines(fen: string, on: boolean, count = LINE_COUNT): PositionLines | undefined {
-  useSyncExternalStore(analysis.subscribe, analysis.getVersion, analysis.getVersion)
-  const position = useMemo(() => inspectPosition(fen), [fen])
-  const search = on && position.kind === 'play'
-  useEffect(() => {
-    if (!search) return
-    let release: (() => void) | null = null
-    const timer = setTimeout(() => {
-      release = analysis.watchLines(fen, count)
-    }, WATCH_DELAY)
-    return () => {
-      clearTimeout(timer)
-      release?.()
-    }
-  }, [fen, search, count])
+  const { search } = useWatched(fen, on, count)
   return search ? analysis.linesOf(fen, count) : undefined
 }
 
 /** Stockfish's evaluation of the position on a board, while its switch is on. */
 export function usePositionEval(fen: string, on: boolean): EvalView {
-  useSyncExternalStore(analysis.subscribe, analysis.getVersion, analysis.getVersion)
-  const position = useMemo(() => inspectPosition(fen), [fen])
-  const search = on && position.kind === 'play'
-  useEffect(() => {
-    if (!search) return
-    let release: (() => void) | null = null
-    const timer = setTimeout(() => {
-      release = analysis.watch(fen)
-    }, WATCH_DELAY)
-    return () => {
-      clearTimeout(timer)
-      release?.()
-    }
-  }, [fen, search])
+  const { position } = useWatched(fen, on)
   if (!on) return OFF
   if (position.kind === 'over') return position
   if (position.kind === 'invalid') return NONE

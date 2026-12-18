@@ -33,13 +33,19 @@ export interface ReplyWindowSetting {
   onChange(window: number): void
 }
 
-export function useReplyWindow(): ReplyWindowSetting {
-  const [window, setWindow] = useState(() => replyWindow(Number(preference('replyWindow'))))
-  function onChange(value: number) {
-    const next = replyWindow(value)
-    setWindow(next)
-    remember('replyWindow', next === defaultReplyWindow ? null : String(next))
+/** A number in Review's preferences, always in range (`clamp`), and not stored while it's the default. */
+function useStoredNumber(key: string, clamp: (value: number) => number, fallback: number): [number, (value: number) => void] {
+  const [value, setValue] = useState(() => clamp(Number(preference(key))))
+  function onChange(input: number) {
+    const next = clamp(input)
+    setValue(next)
+    remember(key, next === fallback ? null : String(next))
   }
+  return [value, onChange]
+}
+
+export function useReplyWindow(): ReplyWindowSetting {
+  const [window, onChange] = useStoredNumber('replyWindow', replyWindow, defaultReplyWindow)
   return { window, onChange }
 }
 
@@ -65,12 +71,7 @@ export function ReplyWindowSettings({ window, onChange, disabled, collapsed }: R
 
 /** Stockfish's depth for scoring your moves after opponent deviations. */
 export function useScoreDepth() {
-  const [depth, setDepth] = useState(() => scoreDepth(Number(preference('scoreDepth'))))
-  function onChange(value: number) {
-    const next = scoreDepth(value)
-    setDepth(next)
-    remember('scoreDepth', next === defaultScoreDepth ? null : String(next))
-  }
+  const [depth, onChange] = useStoredNumber('scoreDepth', scoreDepth, defaultScoreDepth)
   return { depth, onChange }
 }
 
@@ -80,12 +81,7 @@ export interface EncounterSetting {
 }
 
 export function useEncounterSetting(): EncounterSetting {
-  const [limit, setLimit] = useState(() => encounterLimit(Number(preference('encounters'))))
-  function onChange(value: number) {
-    const next = encounterLimit(value)
-    setLimit(next)
-    remember('encounters', next === defaultEncounterLimit ? null : String(next))
-  }
+  const [limit, onChange] = useStoredNumber('encounters', encounterLimit, defaultEncounterLimit)
   return { limit, onChange }
 }
 

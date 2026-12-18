@@ -6,7 +6,7 @@ import type { Color } from '../pgn/types'
 import { uciOf, type RNode } from '../repertoire'
 import { routeHref } from '../router'
 import { store, type PracticeSettings } from '../storage/slots'
-import { Footer, ToolNav } from '../ui/Chrome'
+import { Footer, SideChip, ToolNav } from '../ui/Chrome'
 import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, plural, sideName, timeAgo } from '../ui/format'
 import { Logo } from '../ui/Logo'
@@ -30,7 +30,7 @@ import {
   reviewStart,
   type StartOverride,
 } from './playback'
-import { playMove, stopSounds, unlockAudio } from './sound'
+import { playFor, playMove, stopSounds, unlockAudio, unlockFor } from './sound'
 import { moveStatus, type Attempt, type Outcome, type Progress } from './srs'
 
 interface Props {
@@ -112,7 +112,6 @@ export function Trainer({
   const [warmupMisses, setWarmupMisses] = useState(0)
   const { completed, stats, retries } = sessionProgress(session, history)
   const retriesLeft = retries.size && item ? deck.filter((p) => retries.has(p.key)).length : 0
-  const sound = settings.sound !== false
 
   const advance = (solved: Exercise | null = null) => {
     const now = Date.now()
@@ -178,9 +177,7 @@ export function Trainer({
   return (
     <div
       className="trainer"
-      onPointerDownCapture={() => {
-        if (sound) unlockAudio(settings.soundSet)
-      }}
+      onPointerDownCapture={() => unlockFor(settings)}
     >
       <header className="topbar">
         <a className="brand small" href="#/practice" onClick={follow} aria-label="OpenMoves, back to your repertoires">
@@ -189,12 +186,7 @@ export function Trainer({
         </a>
         <ToolNav page="practice" onNavigate={follow} />
         <div className="session-controls">
-          <span className="side-chip">
-            <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
-              <use href={`#op-${color}k`} />
-            </svg>
-            {sideName(color)}
-          </span>
+          <SideChip color={color} />
           <button className="link small" onClick={() => leave(routeHref({ page: 'reduce', ...doc.slot, editPractice: true }))}>
             Reduce this repertoire
           </button>
@@ -246,17 +238,7 @@ export function Trainer({
             {completed} of {session.items.length} {session.mode === 'learn' ? 'new ' : ''}
             {session.items.length === 1 ? 'move' : 'moves'} studied
           </h2>
-          <div className="session-tally">
-            <span>
-              <strong>{stats.right}</strong> Recalled
-            </span>
-            <span>
-              <strong>{stats.learned}</strong> Shown
-            </span>
-            <span>
-              <strong>{stats.wrong}</strong> Missed
-            </span>
-          </div>
+          <SessionTally counts={[[stats.right, 'Recalled'], [stats.learned, 'Shown'], [stats.wrong, 'Missed']]} />
           {retriesLeft > 0 && <p className="muted">{plural(retriesLeft, 'shown move')} to repeat</p>}
           {warmupMisses > 0 && <p className="muted">{plural(warmupMisses, 'warm-up miss', 'warm-up misses')}</p>}
           {saveFailed && <p className="warn">Couldn’t save your progress. Check your browser’s storage settings.</p>}
@@ -313,6 +295,32 @@ export function SoundToggle({ settings, onSettings }: Pick<Props, 'settings' | '
   )
 }
 
+/** A session's counts so far, such as "3 Recalled". */
+export function SessionTally({ counts }: { counts: [count: number, label: string][] }) {
+  return (
+    <div className="session-tally">
+      {counts.map(([count, label]) => (
+        <span key={label}>
+          <strong>{count}</strong> {label}
+        </span>
+      ))}
+    </div>
+  )
+}
+
+/** The PGN's comments at a position, each with its chapter. */
+export function PgnNotes({ notes }: { notes: { label: string; text: string }[] }) {
+  return (
+    <div className="context" role="group" aria-label="PGN comments" tabIndex={0}>
+      {notes.map(({ label, text }) => (
+        <p key={label}>
+          <strong>{label}</strong> {text}
+        </p>
+      ))}
+    </div>
+  )
+}
+
 function LeaveSession({ active, href, saved, onStay, onRetry }: {
   active: boolean
   href: string
@@ -366,10 +374,6 @@ function LeaveSession({ active, href, saved, onStay, onRetry }: {
       </div>
     </dialog>
   )
-}
-
-function boardPreferences({ coordinates, showLegalMoves, highlightLastMove }: PracticeSettings) {
-  return { coordinates, showLegalMoves, highlightLastMove }
 }
 
 interface AnalysisProps {
@@ -493,7 +497,6 @@ function Question({
   const speed = playbackSpeed(settings.playbackSpeed)
   const changed = settings.pauseOnChange !== false && replay != null && replay > start && changes.has(replay - 1)
   const path = useRef<HTMLSpanElement>(null)
-  const sound = settings.sound !== false
   const previous = line.moves[ply - 1]
   const missed = mistakes > 0 || requestedHint > 0
   // Turning off guidance after seeing the arrow isn't an unaided recall.
@@ -510,7 +513,7 @@ function Question({
       const uci = uciOf(step)
       if (uci) onReply(before.key, uci)
     }
-    if (sound) void playMove(step.san, settings.soundSet, false, settings.volume)
+    playFor(settings, step.san)
   })
 
   useEffect(() => {
@@ -556,7 +559,7 @@ function Question({
     const accepted = replies?.find((reply) => uciOf(reply.move) === played.lan)
     const correct = !!accepted || played.lan === uciOf(move)
     const other = !correct && position.moves.some((m) => uciOf(m) === played.lan)
-    if (sound) void playMove(played.san, settings.soundSet, !correct && !other, settings.volume)
+    playFor(settings, played.san, !correct && !other)
     if (correct) {
       // Rehearsing a common opening mustn't advance its review date every time.
       if (warmingUp) {
@@ -650,7 +653,7 @@ function Question({
 
   const board = (
     <TrainingBoard
-      {...boardPreferences(settings)}
+      settings={settings}
       key={playback?.kind === 'replay' ? 'replay' : 'play'}
       color={color}
       fen={fen}
@@ -687,15 +690,7 @@ function Question({
       {done ? (
         <>
           {done === 'right' && !replies && <p className="muted">Next review {timeAgo(progress[item.key].due)}.</p>}
-          {explanation && (
-            <div className="context" role="group" aria-label="PGN comments" tabIndex={0}>
-              {notes.map(({ label, text }) => (
-                <p key={label}>
-                  <strong>{label}</strong> {text}
-                </p>
-              ))}
-            </div>
-          )}
+          {explanation && <PgnNotes notes={notes} />}
           {!analysis && (
             <NextButton
               className="btn primary"

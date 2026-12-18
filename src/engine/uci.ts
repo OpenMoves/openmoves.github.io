@@ -67,9 +67,13 @@ export function toWhite(score: Score, turn: Color): Score {
   return score.mate !== undefined ? { mate: -score.mate } : { cp: -score.cp }
 }
 
+/** A UCI move (e2e4, e7e8q) as chess.js takes it. */
+export function uciMove(uci: string): { from: string; to: string; promotion?: string } {
+  return { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }
+}
+
 export class UciEngine {
   state: EngineState = 'loading'
-  name = 'Stockfish'
   private readonly worker: Worker
   private job: SearchJob | null = null
   private stopping = false
@@ -132,9 +136,7 @@ export class UciEngine {
 
   private onLine(line: string): void {
     if (!line) return
-    if (line.startsWith('id name ')) {
-      this.name = line.slice(8)
-    } else if (line === 'uciok') {
+    if (line === 'uciok') {
       this.send('setoption name Hash value 32')
       this.send('isready')
     } else if (line === 'readyok') {

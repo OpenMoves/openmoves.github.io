@@ -10,7 +10,7 @@ import type { Color } from '../pgn/types'
 import type { RNode } from '../repertoire'
 import { routeHref } from '../router'
 import type { PracticeSettings } from '../storage/slots'
-import { Footer, ToolNav } from '../ui/Chrome'
+import { Footer, SideChip, ToolNav } from '../ui/Chrome'
 import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, plural, sideName } from '../ui/format'
 import { Logo } from '../ui/Logo'
@@ -20,8 +20,8 @@ import type { Exercise } from './deck'
 import { questionNotes } from './notes'
 import { nextDelay } from './playback'
 import { missedKeys, quizAnswer, quizPositions, quizRound, quizTally, type QuizPosition, type QuizResult, type Random } from './quiz'
-import { playMove, unlockAudio } from './sound'
-import { SoundToggle } from './Trainer'
+import { playFor, unlockFor } from './sound'
+import { PgnNotes, SessionTally, SoundToggle } from './Trainer'
 import { useAutoAdvance } from './useAutoAdvance'
 import './gameQuiz.css'
 
@@ -72,7 +72,6 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
   const quiz = key === undefined ? undefined : byKey.get(key)
   const tally = quizTally(round.order, round.results)
   const missed = missedKeys(round.order, round.results)
-  const sound = settings.sound !== false
 
   useLayoutEffect(() => {
     // On a phone the board sits above the answer. Bring it back for the next position.
@@ -94,9 +93,7 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
   return (
     <div
       className="trainer practice-quiz"
-      onPointerDownCapture={() => {
-        if (sound) unlockAudio(settings.soundSet)
-      }}
+      onPointerDownCapture={() => unlockFor(settings)}
     >
       <header className="topbar">
         <a className="brand small" href={routeHref({ page: 'practice', color: null })} aria-label="OpenMoves, back to your repertoires">
@@ -105,12 +102,7 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
         </a>
         <ToolNav page="practice" practice={routeHref({ page: 'practice', ...doc.slot, quiz: true })} />
         <div className="session-controls">
-          <span className="side-chip">
-            <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
-              <use href={`#op-${color}k`} />
-            </svg>
-            {sideName(color)}
-          </span>
+          <SideChip color={color} />
           <div className="top-actions">
             <SoundToggle settings={settings} onSettings={onSettings} />
             <button className="btn" onClick={onExit}>
@@ -138,17 +130,7 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
               <h2>
                 {round.retry ? 'Missed position' : 'Position'} {round.index + 1} of {round.order.length}
               </h2>
-              <div className="session-tally">
-                <span>
-                  <strong>{tally.correct}</strong> Correct
-                </span>
-                <span>
-                  <strong>{tally.missed}</strong> Missed
-                </span>
-                <span>
-                  <strong>{tally.left}</strong> Left
-                </span>
-              </div>
+              <SessionTally counts={[[tally.correct, 'Correct'], [tally.missed, 'Missed'], [tally.left, 'Left']]} />
               <p className="muted">{scopeText(settings, doc.rep.titles)}</p>
               <p className="muted small">Unscored. Your Study schedule doesn’t change.</p>
               {saveFailed && <p className="warn">Couldn’t save your settings. Check your browser’s storage settings.</p>}
@@ -241,7 +223,7 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
     if (state.kind === 'wrong' || state.kind === 'right') return
     onTyped(typed)
     const answer = quizAnswer(quiz, move.lan)
-    if (settings.sound !== false) void playMove(move.san, settings.soundSet, !answer, settings.volume)
+    playFor(settings, move.san, !answer)
     // Only the first decision counts. A later correct move still leaves a miss.
     onResult(answer ? 'correct' : 'missed')
     if (answer) setState({ kind: 'right', move, answer, aided })
@@ -279,9 +261,7 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
             mark={'mark' in board ? board.mark : undefined}
             arrow={state.kind === 'shown' ? accepted[0] : undefined}
             enabled={playable}
-            coordinates={settings.coordinates}
-            showLegalMoves={settings.showLegalMoves}
-            highlightLastMove={settings.highlightLastMove}
+            settings={settings}
             onPlay={(move) => play(move, false)}
           />
         </EvalFrame>
@@ -326,15 +306,7 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
             </>
           )}
         </div>
-        {explanation && (
-          <div className="context" role="group" aria-label="PGN comments" tabIndex={0}>
-            {notes.map(({ label, text }) => (
-              <p key={label}>
-                <strong>{label}</strong> {text}
-              </p>
-            ))}
-          </div>
-        )}
+        {explanation && <PgnNotes notes={notes} />}
         {playable && (
           <MoveEntry key={state.kind} fen={position.fen} busy={false} autoFocus={typing} onPlay={(move) => play(move, true)} />
         )}

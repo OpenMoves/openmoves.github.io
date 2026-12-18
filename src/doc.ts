@@ -3,7 +3,7 @@
 
 import { detectOrientation } from './pgn/headers'
 import { parsePgnAsync } from './pgn/parse'
-import type { Color, MoveNode, ParseResult, ParseWarning } from './pgn/types'
+import { turnOf, type Color, type MoveNode, type ParseResult, type ParseWarning } from './pgn/types'
 import type { Repertoire } from './repertoire'
 import type { Slot } from './storage/keys'
 
@@ -88,7 +88,7 @@ export function guessSide(parsed: ParseResult): SideGuess | null {
     const stack: MoveNode[] = [g.root]
     while (stack.length) {
       const n = stack.pop()!
-      if (n.children.length > 1) choices[n.fen.split(' ')[1] === 'b' ? 'b' : 'w'] += n.children.length - 1
+      if (n.children.length > 1) choices[turnOf(n.fen)] += n.children.length - 1
       for (const c of n.children) stack.push(c)
     }
   }

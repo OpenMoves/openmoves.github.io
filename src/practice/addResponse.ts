@@ -14,6 +14,7 @@
 
 import { Chess } from 'chess.js'
 import { hashText, parseCached } from '../doc'
+import { uciMove } from '../engine/uci'
 import type { WritableNode } from '../pgn/write'
 import { writeGame } from '../pgn/write'
 import { START_FEN, type Color, type ParseResult } from '../pgn/types'
@@ -136,7 +137,7 @@ function replay(fen: string, moves: string[]): Step[] | null {
     let played
     try {
       played = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)
-        ? chess.move({ from: move.slice(0, 2), to: move.slice(2, 4), promotion: move[4] })
+        ? chess.move(uciMove(move))
         : chess.move(move)
     } catch {
       return null

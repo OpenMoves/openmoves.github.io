@@ -25,12 +25,12 @@
 import { Chess } from 'chess.js'
 import { useSyncExternalStore } from 'react'
 import stockfishPackage from 'stockfish/package.json'
-import type { Color } from '../pgn/types'
+import { turnOf, type Color } from '../pgn/types'
 import { positionKey, uciOf, type PNode } from '../repertoire'
-import { writePreference } from '../storage/generation'
+import { readLocal, writeLocal } from '../storage/generation'
 import { ENGINE_KEY as SETTINGS_KEY, SCORES_KEY } from '../storage/registry'
 import { moverValue } from './score'
-import { toWhite, UciEngine, type Score } from './uci'
+import { toWhite, uciMove, UciEngine, type InfoLine, type Score } from './uci'
 
 export type EngineStatus = 'off' | 'loading' | 'ready' | 'failed'
 
@@ -113,7 +113,7 @@ export function targetOf(p: PNode): Target {
 
 function sanOf(fen: string, uci: string): string {
   try {
-    return new Chess(fen).move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san
+    return new Chess(fen).move(uciMove(uci)).san
   } catch {
     return uci
   }
@@ -121,7 +121,7 @@ function sanOf(fen: string, uci: string): string {
 
 function loadSettings(): { enabled: boolean; depth: number } {
   try {
-    const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as { enabled?: boolean; depth?: number }
+    const s = JSON.parse(readLocal(SETTINGS_KEY) ?? '{}') as { enabled?: boolean; depth?: number }
     return {
       enabled: s.enabled ?? true,
       depth: (DEPTHS as readonly number[]).includes(s.depth ?? 0) ? s.depth! : DEFAULT_DEPTH,
@@ -183,13 +183,36 @@ function validSaved(p: unknown): p is SavedPosition {
     Object.values(moves).every((m) => !!m && validScore(m.score) && Number.isFinite(m.depth))
 }
 
+/** The readable positions of kept results, none if another Stockfish build scored them. */
+function keptPositions(kept: SavedScores | undefined): [string, SavedPosition][] {
+  if (kept?.engine !== ENGINE_VERSION || !kept.positions || typeof kept.positions !== 'object') return []
+  return Object.entries(kept.positions).filter((e): e is [string, SavedPosition] => validSaved(e[1]))
+}
+
+/** The entry for `key`, added if missing; past `max` entries the oldest one no board shows goes. */
+function boundedEntry<V>(map: Map<string, V>, key: string, make: () => V, max: number, shown: Map<string, unknown>): V {
+  let entry = map.get(key)
+  if (!entry) {
+    entry = make()
+    map.set(key, entry)
+    if (map.size > max) {
+      for (const old of map.keys()) {
+        if (old !== key && !shown.has(old)) {
+          map.delete(old)
+          break
+        }
+      }
+    }
+  }
+  return entry
+}
+
 function sameScore(a: Score, b: Score): boolean {
   return a.cp === b.cp && a.mate === b.mate
 }
 
 export class Analysis {
   status: EngineStatus = 'off'
-  engineName = 'Stockfish'
   /** Move scores in Reduce. Evaluation bars don't depend on it. */
   enabled: boolean
   depth: number
@@ -212,8 +235,6 @@ export class Analysis {
   private readonly watchedLines = new Map<string, { fen: string; count: number; boards: number }>()
   private work: Target[] = []
   private running: string | null = null
-  /** The position of the running move or evaluation search, and the depth it reached so far. */
-  private live: { fen: string; depth: number } | null = null
   /** Reduce has graded moves with this engine, so it stays loaded while move scores are on, as before. */
   private graded = false
   private readonly listeners = new Set<() => void>()
@@ -236,15 +257,6 @@ export class Analysis {
 
   getVersion = () => this.version
 
-  /** The position Stockfish is scoring right now and the depth its search reached, or null. */
-  searching(): { fen: string; depth: number } | null {
-    return this.running && this.live ? { ...this.live } : null
-  }
-
-  private reached(depth: number): void {
-    if (this.live && depth > this.live.depth) this.live.depth = depth
-  }
-
   get(t: Target): PositionAnalysis | undefined {
     const key = this.key(t)
     if (t.depth) return this.scoreEntry(t, t.depth, key)
@@ -263,9 +275,8 @@ export class Analysis {
     this.scoreStore = store
     this.savedLoaded = false
     void store.get<SavedScores>(SCORES_KEY).then((kept) => {
-      if (kept?.engine !== ENGINE_VERSION || !kept.positions || typeof kept.positions !== 'object') return
       // Results from this visit are newer.
-      for (const [id, p] of Object.entries(kept.positions)) if (validSaved(p) && !this.saved.has(id)) this.saved.set(id, p)
+      for (const [id, p] of keptPositions(kept)) if (!this.saved.has(id)) this.saved.set(id, p)
     }).catch(() => {
       // Scoring starts over, as without a store.
     }).finally(() => {
@@ -311,18 +322,10 @@ export class Analysis {
     const entry = this.watchedLines.get(key)
     if (entry) entry.boards++
     else this.watchedLines.set(key, { fen, count, boards: 1 })
-    this.cancelRelease()
-    this.ensureEngine()
-    this.pump()
-    let active = true
-    return () => {
-      if (!active) return
-      active = false
+    return this.hold(() => {
       const left = this.watchedLines.get(key)
       if (left && --left.boards <= 0) this.watchedLines.delete(key)
-      this.pump()
-      this.releaseWhenIdle()
-    }
+    })
   }
 
   /** Positions to analyse, most urgent first. An empty list lets the engine rest. */
@@ -339,6 +342,15 @@ export class Analysis {
    */
   watch(fen: string): () => void {
     this.watched.set(fen, (this.watched.get(fen) ?? 0) + 1)
+    return this.hold(() => {
+      const left = (this.watched.get(fen) ?? 1) - 1
+      if (left > 0) this.watched.set(fen, left)
+      else this.watched.delete(fen)
+    })
+  }
+
+  /** Starts the engine for a board just counted, and returns the board's once-only release. */
+  private hold(uncount: () => void): () => void {
     this.cancelRelease()
     this.ensureEngine()
     this.pump()
@@ -346,9 +358,7 @@ export class Analysis {
     return () => {
       if (!active) return
       active = false
-      const left = (this.watched.get(fen) ?? 1) - 1
-      if (left > 0) this.watched.set(fen, left)
-      else this.watched.delete(fen)
+      uncount()
       this.pump()
       this.releaseWhenIdle()
     }
@@ -391,8 +401,7 @@ export class Analysis {
   }
 
   private save(): void {
-    const value = JSON.stringify({ enabled: this.enabled, depth: this.depth })
-    void writePreference(() => localStorage.setItem(SETTINGS_KEY, value))
+    void writeLocal(SETTINGS_KEY, JSON.stringify({ enabled: this.enabled, depth: this.depth }))
   }
 
   private notify(): void {
@@ -455,7 +464,6 @@ export class Analysis {
       if (this.engine !== engine) return
       if (state === 'ready') {
         this.status = 'ready'
-        this.engineName = engine.name
       } else {
         this.status = 'failed'
         this.engine = null
@@ -583,11 +591,8 @@ export class Analysis {
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = null
     try {
-      const kept = await store.get<SavedScores>(SCORES_KEY)
-      if (kept?.engine === ENGINE_VERSION && kept.positions && typeof kept.positions === 'object') {
-        for (const [id, p] of Object.entries(kept.positions)) {
-          if (validSaved(p) && p.at > (this.saved.get(id)?.at ?? -1)) this.saved.set(id, p)
-        }
+      for (const [id, p] of keptPositions(await store.get<SavedScores>(SCORES_KEY))) {
+        if (p.at > (this.saved.get(id)?.at ?? -1)) this.saved.set(id, p)
       }
       const newest = [...this.saved].sort((a, b) => b[1].at - a[1].at)
       for (const [id] of newest.slice(SAVED_LIMIT)) this.saved.delete(id)
@@ -639,7 +644,6 @@ export class Analysis {
 
   private start(engine: UciEngine, job: Job): void {
     this.running = job.key
-    this.live = job.kind === 'lines' ? null : { fen: job.kind === 'eval' ? job.fen : job.target.fen, depth: 0 }
     // Bulk scoring doesn't keep the engine loaded once its page is gone.
     if (job.kind === 'moves' && !job.entry.startsWith('score ')) this.graded = true
     try {
@@ -657,7 +661,7 @@ export class Analysis {
     if (!entry) {
       entry = {
         fen,
-        turn: fen.split(' ')[1] === 'b' ? 'b' : 'w',
+        turn: turnOf(fen),
         moves: new Map(),
         movesDone: false,
         best: null,
@@ -680,7 +684,6 @@ export class Analysis {
       multipv: target.moves.length,
       depth,
       onInfo: (line) => {
-        this.reached(line.depth)
         const score = toWhite(line.score, a.turn)
         const prev = a.moves.get(line.move)
         if (!prev || line.depth >= prev.depth) a.moves.set(line.move, { uci: line.move, score, depth: line.depth })
@@ -706,7 +709,6 @@ export class Analysis {
       depth,
       onInfo: (line) => {
         if (line.multipv !== 1) return
-        this.reached(line.depth)
         if (a.best && line.depth < a.best.depth) return
         const san = a.best?.uci === line.move ? a.best.san : sanOf(target.fen, line.move)
         a.best = { uci: line.move, score: toWhite(line.score, a.turn), depth: line.depth, san }
@@ -729,20 +731,13 @@ export class Analysis {
 
   private searchPosition(engine: UciEngine, fen: string): void {
     const depth = this.depth
-    const turn: Color = fen.split(' ')[1] === 'b' ? 'b' : 'w'
+    const turn = turnOf(fen)
     engine.start({
       fen,
       multipv: 1,
       depth,
       onInfo: (line) => {
-        if (line.multipv !== 1) return
-        this.reached(line.depth)
-        const e = this.evalEntry(fen)
-        if (line.depth < e.depth) return
-        e.score = toWhite(line.score, turn)
-        e.depth = line.depth
-        e.move = line.move
-        this.notifySoon()
+        if (line.multipv === 1 && this.recordEval(fen, turn, line)) this.notifySoon()
       },
       onEnd: (completed) => {
         this.running = null
@@ -758,7 +753,7 @@ export class Analysis {
 
   private searchLines(engine: UciEngine, fen: string, count: number): void {
     const depth = this.depth
-    const turn: Color = fen.split(' ')[1] === 'b' ? 'b' : 'w'
+    const turn = turnOf(fen)
     const entry = this.linesEntry(fen, count)
     // This search's own lines. A stopped search's lines (same position) stay on screen until
     // this one is at least as deep, and the two are never mixed.
@@ -774,15 +769,8 @@ export class Analysis {
         fresh[i] = { score: toWhite(line.score, turn), depth: line.depth, pv: line.pv }
         if (!shown && fresh[0] && fresh[0].depth >= (entry.lines[0]?.depth ?? 0)) shown = true
         if (shown) entry.lines = fresh.filter((l): l is EngineLine => !!l)
-        if (i === 0) {
-          // The best line is the position's evaluation, for its bar.
-          const e = this.evalEntry(fen)
-          if (line.depth >= e.depth) {
-            e.score = toWhite(line.score, turn)
-            e.depth = line.depth
-            e.move = line.move
-          }
-        }
+        // The best line is the position's evaluation, for its bar.
+        if (i === 0) this.recordEval(fen, turn, line)
         this.notifySoon()
       },
       onEnd: (completed) => {
@@ -798,39 +786,22 @@ export class Analysis {
     })
   }
 
+  /** A search's best line is its position's evaluation, unless the one known is deeper. */
+  private recordEval(fen: string, turn: Color, line: InfoLine): boolean {
+    const e = this.evalEntry(fen)
+    if (line.depth < e.depth) return false
+    e.score = toWhite(line.score, turn)
+    e.depth = line.depth
+    e.move = line.move
+    return true
+  }
+
   private linesEntry(fen: string, count: number): PositionLines {
-    const key = linesKey(fen, count)
-    let l = this.lineCache.get(key)
-    if (!l) {
-      l = { fen, count, lines: [], done: 0 }
-      this.lineCache.set(key, l)
-      if (this.lineCache.size > MAX_LINES) {
-        for (const old of this.lineCache.keys()) {
-          if (old !== key && !this.watchedLines.has(old)) {
-            this.lineCache.delete(old)
-            break
-          }
-        }
-      }
-    }
-    return l
+    return boundedEntry(this.lineCache, linesKey(fen, count), () => ({ fen, count, lines: [], done: 0 }), MAX_LINES, this.watchedLines)
   }
 
   private evalEntry(fen: string): PositionEval {
-    let e = this.evals.get(fen)
-    if (!e) {
-      e = { fen, score: null, depth: 0, move: null, done: 0 }
-      this.evals.set(fen, e)
-      if (this.evals.size > MAX_EVALS) {
-        for (const old of this.evals.keys()) {
-          if (old !== fen && !this.watched.has(old)) {
-            this.evals.delete(old)
-            break
-          }
-        }
-      }
-    }
-    return e
+    return boundedEntry(this.evals, fen, () => ({ fen, score: null, depth: 0, move: null, done: 0 }), MAX_EVALS, this.watched)
   }
 }
 

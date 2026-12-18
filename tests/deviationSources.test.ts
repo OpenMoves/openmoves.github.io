@@ -46,7 +46,8 @@ describe('pasted PGN', () => {
     expect(scanCounts(checked)).toEqual({ games: 6, opponent: 5, episodes: 5, own: 1, end: 0, covered: 0, unrelated: 0 })
 
     const groups = groupDeviations(checked)
-    expect(groups.map((g) => [g.paths[0].value.map((m) => m.san).join(' '), g.episodes.length])).toEqual([
+    const path = ({ row, deviation }: (typeof groups)[number]['episodes'][number]) => row.result.moves.slice(0, deviation.ply + 1).map((m) => m.san).join(' ')
+    expect(groups.map((g) => [path(g.episodes[0]), g.episodes.length])).toEqual([
       ['e4 e5 Nf3 d6', 3], ['e4 e5 Nf3 Nc6 Bb5 Nf6', 2],
     ])
     // Newest first; a game without a date last.

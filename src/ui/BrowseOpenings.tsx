@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { setEvaluation } from '../engine/evaluation'
 import { openingPreview, searchOpenings, type OpeningStudy } from '../openings'
 import { useSlotUpload } from '../pages/actions'
-import type { Color } from '../pgn/types'
+import { turnOf, type Color } from '../pgn/types'
 import { Board } from './Board'
 import { EvalFrame, EvalLine } from './Evaluation'
 import { plural, sideName } from './format'
@@ -258,7 +258,7 @@ function OpeningAnalysis({ study, onClose }: { study: OpeningStudy; onClose(): v
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
   const preview = useMemo(() => openingPreview(study.moves), [study.moves])
-  const turn: Color = preview.fen.split(' ')[1] === 'b' ? 'b' : 'w'
+  const turn = turnOf(preview.fen)
 
   useEffect(() => {
     const d = dialog.current!

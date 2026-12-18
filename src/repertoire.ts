@@ -323,16 +323,6 @@ export function isLive(rep: Repertoire, p: PNode): boolean {
   return getLive(rep).index.has(p)
 }
 
-export function isBranch(p: PNode): boolean {
-  return p.moves.length > 1
-}
-
-/** True when every move on the node's own line (in its chapter tree) is switched on. */
-export function onLiveLine(n: RNode): boolean {
-  for (let x: RNode | null = n; x && x.parent; x = x.parent) if (!x.enabled) return false
-  return true
-}
-
 /** Moves from the root to `n` along its own line in the tree (root excluded). */
 export function pathTo(n: RNode): RNode[] {
   const path: RNode[] = []
@@ -658,15 +648,18 @@ export function conflicts(rep: Repertoire, color: Color, maxDistance = 2, limit 
   const all = decisions(rep, color)
   if (all.length > limit) return null
   const out: Conflict[] = []
+  // Each move and board once, not once per pair.
+  const ucis = all.map((d) => uciOf(d.move))
+  const squares = all.map((d) => boardOf(d.pos))
   for (let i = 0; i < all.length; i++) {
     const a = all[i]
-    const ua = uciOf(a.move)
+    const ua = ucis[i]
     for (let j = i + 1; j < all.length; j++) {
-      const b = all[j]
-      const ub = uciOf(b.move)
+      const ub = ucis[j]
       if (ua === ub) continue
-      const distance = squareDistance(boardOf(a.pos), boardOf(b.pos), maxDistance)
+      const distance = squareDistance(squares[i], squares[j], maxDistance)
       if (distance > maxDistance) continue
+      const b = all[j]
       const offered = b.pos.moves.some((c) => uciOf(c) === ua) || a.pos.moves.some((c) => uciOf(c) === ub)
       if (offered) out.push({ a, b, distance })
     }

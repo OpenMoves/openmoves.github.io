@@ -225,15 +225,15 @@ describe('opening previews', () => {
     expect(FakeWorker.all).toEqual([])
   })
 
-  it('frame a compact board with a thin bar only while its switch is on, keeping the board element', () => {
+  it('frames a board with the bar only while its switch is on, keeping the board element', () => {
     const board = createElement('svg', { className: 'board', 'data-board': 'kept' })
     const frame = (on: boolean) =>
-      renderToStaticMarkup(createElement(EvalBoardFrame, { on, fen: START, orientation: 'b', compact: true, children: board }))
+      renderToStaticMarkup(createElement(EvalBoardFrame, { on, fen: START, orientation: 'b', children: board }))
     expect(frame(false)).toBe(
-      '<div class="eval-frame" data-compact=""><div class="eval-board"><svg class="board" data-board="kept"></svg></div></div>',
+      '<div class="eval-frame"><div class="eval-board"><svg class="board" data-board="kept"></svg></div></div>',
     )
     expect(frame(true)).toMatch(
-      /^<div class="eval-frame" data-bar="" data-compact=""><div class="eval-bar" data-orientation="black"[^]*?<\/div><\/div><div class="eval-board"><svg class="board" data-board="kept"><\/svg><\/div><\/div>$/,
+      /^<div class="eval-frame" data-bar=""><div class="eval-bar" data-orientation="black"[^]*?<\/div><\/div><div class="eval-board"><svg class="board" data-board="kept"><\/svg><\/div><\/div>$/,
     )
     expect(FakeWorker.all).toEqual([])
   })
