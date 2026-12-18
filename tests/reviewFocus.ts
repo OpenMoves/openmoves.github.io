@@ -678,12 +678,6 @@ async function run() {
     await closeFilters()
     await waitFor(() => devRows().length === 2, 'Window 2 again')
 
-    // Stockfish off: nothing is scored, with a way to turn it on.
-    analysis.setEnabled(false)
-    await waitFor(() => find('Turn on Stockfish', document.querySelector('.deviation-engine')!), 'No way to turn Stockfish on here')
-    find('Turn on Stockfish', document.querySelector('.deviation-engine')!)!.click()
-    await waitFor(() => scoreStatus().startsWith('All scored 7 / 7'), () => 'Stockfish did not turn on: ' + scoreStatus())
-
     // Layout: board first and fully visible, nothing covered, no sideways scrolling.
     window.scrollTo(0, 0)
     devRows()[0].click()

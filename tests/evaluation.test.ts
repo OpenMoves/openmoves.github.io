@@ -1,5 +1,4 @@
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Analysis, type Target } from '../src/engine/analysis'
 import {
@@ -12,6 +11,7 @@ import {
 } from '../src/engine/evaluation'
 import { EvalBarView, EvalBoardFrame, EvalFrame, EvalLine, Readout } from '../src/ui/Evaluation'
 import { OpeningPicker } from '../src/ui/BrowseOpenings'
+import { renderPage, switches } from './render'
 
 vi.hoisted(() => vi.stubGlobal('localStorage', undefined))
 
@@ -83,6 +83,16 @@ async function complete(depth: number, score: string, pv: string) {
   await settle()
 }
 
+/** Finishes the running search at the depth it asked for, every move it asked for at the same score. */
+async function play(score = 'cp 20') {
+  const { fen, go } = engine().searches.at(-1)!
+  const moves = go.split(' searchmoves ')[1]?.split(' ') ?? [fen.split(' ')[1] === 'w' ? 'g1f3' : 'g8f6']
+  const depth = Number(go.split(' ')[2])
+  moves.forEach((move, i) => engine().info(depth, score, move, i + 1))
+  engine().finish(moves[0])
+  await settle()
+}
+
 const target = (fen: string, moves: string[]): Target => ({ fen, moves })
 
 beforeEach(() => {
@@ -127,43 +137,43 @@ describe('finished and unreadable positions', () => {
 })
 
 describe('switches', () => {
-  it('start off, stay separate per area, and are never saved', () => {
+  it('start on only in Reduce and Opponent deviations, stay separate per area, and are never saved', () => {
     const writes: string[] = []
     vi.stubGlobal('localStorage', {
       getItem: () => null,
       setItem: (key: string) => writes.push(key),
       removeItem: (key: string) => writes.push(key),
     })
-    const areas: EvalArea[] = ['practice', 'quiz', 'drill', 'analysis', 'reduce', 'openings']
-    expect(areas.map(evaluationOn)).toEqual([false, false, false, false, false, false])
+    const areas: EvalArea[] = ['practice', 'quiz', 'drill', 'analysis', 'openings', 'opponent', 'reduce']
+    expect(areas.map(evaluationOn)).toEqual([false, false, false, false, false, true, true])
     setEvaluation('analysis', true)
-    expect(areas.map(evaluationOn)).toEqual([false, false, false, true, false, false])
+    expect(areas.map(evaluationOn)).toEqual([false, false, false, true, false, true, true])
     setEvaluation('analysis', false)
     // The Practice quiz is a test like Study: its switch is its own.
     setEvaluation('quiz', true)
-    expect(areas.map(evaluationOn)).toEqual([false, true, false, false, false, false])
+    expect(areas.map(evaluationOn)).toEqual([false, true, false, false, false, true, true])
     setEvaluation('quiz', false)
-    expect(areas.map(evaluationOn)).toEqual([false, false, false, false, false, false])
+    expect(areas.map(evaluationOn)).toEqual([false, false, false, false, false, true, true])
     expect(writes).toEqual([])
   })
 
   it('renders only the switch while off, and the bar and score when on, without remounting the board', () => {
     const board = createElement('svg', { className: 'board', 'data-board': 'kept' })
     const render = () =>
-      renderToStaticMarkup(
+      renderPage(
         createElement('div', null,
           createElement(EvalFrame, { area: 'drill', fen: START, orientation: 'b', children: board }),
           createElement(EvalLine, { area: 'drill', fen: START })),
       )
     const off = render()
-    expect(off).toContain('role="switch" aria-checked="false"')
+    expect(switches(off)).toEqual([false])
     expect(off).toContain('Evaluation')
     expect(off).not.toContain('eval-bar')
     expect(off).not.toContain('eval-readout')
     setEvaluation('drill', true)
     try {
       const on = render()
-      expect(on).toContain('role="switch" aria-checked="true"')
+      expect(switches(on)).toEqual([true])
       expect(on).toContain('class="eval-bar" data-orientation="black"')
       expect(on).toContain('class="eval-readout"')
       // Same wrapper either way, so React keeps the board element. The frame makes room
@@ -177,7 +187,7 @@ describe('switches', () => {
 
   it('draws White’s share from White’s side for either orientation', () => {
     const bar = (orientation: 'w' | 'b', view: Parameters<typeof EvalBarView>[0]['view']) =>
-      renderToStaticMarkup(createElement(EvalBarView, { view, orientation }))
+      renderPage(createElement(EvalBarView, { view, orientation }))
     const plus = { kind: 'score', score: { cp: 100 }, depth: 18, target: 18, done: true } as const
     expect(bar('w', plus)).toContain('data-orientation="white"')
     expect(bar('w', plus)).toContain('--white:0.5910')
@@ -194,11 +204,11 @@ describe('switches', () => {
 
   it('reads out scores, progress, results and failures', () => {
     const text = (view: Parameters<typeof Readout>[0]['view']) =>
-      renderToStaticMarkup(createElement(Readout, { view })).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
-    expect(text({ kind: 'score', score: { cp: 31 }, depth: 18, target: 18, done: true })).toBe('+0.31 Depth 18')
-    expect(text({ kind: 'score', score: { cp: -120 }, depth: 9, target: 22, done: false })).toBe('−1.20 Depth 9/22')
-    expect(text({ kind: 'score', score: { mate: 3 }, depth: 12, target: 18, done: false })).toBe('#3 Depth 12/18')
-    expect(text({ kind: 'score', score: { mate: -2 }, depth: 18, target: 18, done: true })).toBe('#−2 Depth 18')
+      renderPage(createElement(Readout, { view })).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    expect(text({ kind: 'score', score: { cp: 31 }, depth: 18, target: 18, done: true })).toBe('+0.31')
+    expect(text({ kind: 'score', score: { cp: -120 }, depth: 9, target: 22, done: false })).toBe('−1.20 9/22')
+    expect(text({ kind: 'score', score: { mate: 3 }, depth: 12, target: 18, done: false })).toBe('#3 12/18')
+    expect(text({ kind: 'score', score: { mate: -2 }, depth: 18, target: 18, done: true })).toBe('#−2')
     expect(text({ kind: 'over', result: '0–1', reason: 'Checkmate', share: 0 })).toBe('0–1 Checkmate')
     expect(text({ kind: 'loading' })).toBe('Loading Stockfish…')
     expect(text({ kind: 'pending' })).toBe('Analyzing…')
@@ -209,9 +219,9 @@ describe('switches', () => {
 
 describe('opening previews', () => {
   it('keep the list free of evaluation switches, bars and engines: Analyze opens the evaluation', () => {
-    const areas: EvalArea[] = ['practice', 'quiz', 'drill', 'analysis', 'reduce', 'openings']
+    const areas: EvalArea[] = ['practice', 'quiz', 'drill', 'analysis', 'openings', 'opponent', 'reduce']
     for (const color of ['w', 'b'] as const) {
-      const html = renderToStaticMarkup(
+      const html = renderPage(
         createElement(OpeningPicker, { color, search: '', onSearch() {}, onImport() {} }),
       )
       const items = html.split('<li').slice(1).filter((li) => li.includes('opening-preview'))
@@ -221,14 +231,14 @@ describe('opening previews', () => {
       expect(html).not.toContain('role="switch"')
       expect(html).not.toMatch(/eval-bar|eval-readout|data-bar/)
     }
-    expect(areas.map(evaluationOn)).toEqual([false, false, false, false, false, false])
+    expect(areas.map(evaluationOn)).toEqual([false, false, false, false, false, true, true])
     expect(FakeWorker.all).toEqual([])
   })
 
   it('frames a board with the bar only while its switch is on, keeping the board element', () => {
     const board = createElement('svg', { className: 'board', 'data-board': 'kept' })
     const frame = (on: boolean) =>
-      renderToStaticMarkup(createElement(EvalBoardFrame, { on, fen: START, orientation: 'b', children: board }))
+      renderPage(createElement(EvalBoardFrame, { on, fen: START, orientation: 'b', children: board }))
     expect(frame(false)).toBe(
       '<div class="eval-frame"><div class="eval-board"><svg class="board" data-board="kept"></svg></div></div>',
     )
@@ -404,49 +414,43 @@ describe('position evaluation', () => {
     expect(engine().searches).toEqual([])
   })
 
-  it('evaluates boards showing different positions together, in the order they appeared', async () => {
+  it('lets boards showing different positions take turns: a quick search each, then the chosen depth', async () => {
     const a = new Analysis()
     const left = a.watch(E4)
     const right = a.watch(D4)
     await settle()
-    expect(engine().searches.map((s) => s.fen)).toEqual([E4])
-    await complete(18, 'cp 20', 'e7e5')
-    expect(engine().searches.map((s) => s.fen)).toEqual([E4, D4])
+    for (let turn = 0; turn < 3; turn++) await play()
+    expect(engine().searches.map((s) => [s.fen, s.go])).toEqual([
+      [E4, 'go depth 10'], [D4, 'go depth 10'], [E4, 'go depth 18'], [D4, 'go depth 18'],
+    ])
     // The first board moving away leaves the second board's search running.
     left()
     await settle()
     expect(engine().stops).toBe(0)
-    await complete(18, 'cp 10', 'd7d5')
-    expect(engineView(a, E4)).toMatchObject({ score: { cp: -20 }, done: true })
-    expect(engineView(a, D4)).toMatchObject({ score: { cp: -10 }, done: true })
+    await play()
+    for (const fen of [E4, D4]) expect(engineView(a, fen)).toMatchObject({ kind: 'score', depth: 18, done: true })
     right()
   })
 })
 
 describe('evaluation next to Reduce’s move scores', () => {
-  it('scores the moves first, then shares one open search between the bar and Reduce', async () => {
+  it('scores the moves and shares one open search between the bar and Reduce, a quick turn first', async () => {
     const a = new Analysis()
     const branch = target(START, ['e2e4', 'd2d4'])
     a.focus([branch])
     const release = a.watch(START)
     await settle()
-    const w = engine()
-    expect(w.searches).toEqual([{ fen: START, go: 'go depth 18 searchmoves e2e4 d2d4' }])
-    for (let d = 1; d <= 18; d++) {
-      w.info(d, 'cp 30', 'e2e4 e7e5', 1)
-      w.info(d, 'cp 25', 'd2d4 d7d5', 2)
-    }
-    w.finish()
-    await settle()
-    expect(a.get(branch)?.movesDone).toBe(true)
-    expect(w.searches.at(-1)).toEqual({ fen: START, go: 'go depth 18' })
+    for (let turn = 0; turn < 3; turn++) await play()
+    expect(a.get(branch)).toMatchObject({ movesDone: true, bestDone: false })
     await complete(18, 'cp 35', 'g1f3 d7d5')
     const result = a.get(branch)!
     expect(result.bestDone).toBe(true)
     expect(result.best).toEqual({ uci: 'g1f3', score: { cp: 35 }, depth: 18, san: 'Nf3' })
     expect(engineView(a, START)).toMatchObject({ kind: 'score', score: { cp: 35 }, done: true })
     // Nothing is searched twice.
-    expect(w.searches).toHaveLength(2)
+    expect(engine().searches.map((s) => s.go)).toEqual([
+      'go depth 10 searchmoves e2e4 d2d4', 'go depth 10', 'go depth 18 searchmoves e2e4 d2d4', 'go depth 18',
+    ])
     release()
   })
 
@@ -455,13 +459,11 @@ describe('evaluation next to Reduce’s move scores', () => {
     a.focus([target(START, ['e2e4']), target(E4, ['e7e5'])])
     const release = a.watch(D4)
     await settle()
-    const w = engine()
-    await complete(18, 'cp 30', 'e2e4')
-    await complete(18, 'cp 30', 'e2e4')
-    await complete(18, 'cp 5', 'd7d5')
-    await complete(18, 'cp -30', 'e7e5')
-    await complete(18, 'cp -30', 'e7e5')
-    expect(w.searches.map((s) => [s.fen, s.go])).toEqual([
+    for (let turn = 0; turn < 8; turn++) await play()
+    expect(engine().searches.map((s) => [s.fen, s.go])).toEqual([
+      [START, 'go depth 10 searchmoves e2e4'],
+      [START, 'go depth 10'],
+      [D4, 'go depth 10'],
       [START, 'go depth 18 searchmoves e2e4'],
       [START, 'go depth 18'],
       [D4, 'go depth 18'],
@@ -479,13 +481,15 @@ describe('evaluation next to Reduce’s move scores', () => {
     const branch = target(E4, ['e7e5', 'c7c5'])
     a.focus([branch])
     await settle()
-    await complete(18, 'cp 40', 'c7c5')
-    expect(engine().searches.map((s) => s.go)).toEqual(['go depth 18', 'go depth 18 searchmoves e7e5 c7c5'])
+    await play()
+    await play()
+    expect(engine().searches.map((s) => s.go))
+      .toEqual(['go depth 18', 'go depth 10 searchmoves e7e5 c7c5', 'go depth 18 searchmoves e7e5 c7c5'])
     expect(a.get(branch)).toMatchObject({ movesDone: true, bestDone: true, best: { uci: 'c7c5', san: 'c5', score: { cp: -40 } } })
     release()
   })
 
-  it('keeps the bar running when move scores go off, then releases the engine once idle', async () => {
+  it('keeps the bar running when Reduce has no moves to score, then releases the engine once idle', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const a = new Analysis()
     a.focus([target(START, ['e2e4', 'd2d4'])])
@@ -493,7 +497,7 @@ describe('evaluation next to Reduce’s move scores', () => {
     await settle()
     const w = engine()
     expect(w.searches[0].go).toContain('searchmoves')
-    a.setEnabled(false)
+    a.focus([])
     await settle()
     expect(w.terminated).toBe(false)
     expect(w.stops).toBe(1)
@@ -512,34 +516,24 @@ describe('evaluation next to Reduce’s move scores', () => {
     expect(a.status).toBe('off')
   })
 
-  it('keeps an engine Reduce graded moves with, as before, but not one only bars used', async () => {
+  it('closes the engine half a minute after the last board, also one Reduce scored moves with', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const a = new Analysis()
-    expect(a.enabled).toBe(true)
-    // Bars only (Practice, Games): released after the last one, even with move scores on.
     const bar = a.watch(E4)
-    await settle()
-    const barsOnly = engine()
-    bar()
-    vi.advanceTimersByTime(29_000)
-    expect(barsOnly.terminated).toBe(false)
-    vi.advanceTimersByTime(1_000)
-    expect(barsOnly.terminated).toBe(true)
-    expect(a.status).toBe('off')
-    // A bar's engine that Reduce then grades moves with stays loaded after leaving Reduce.
-    const again = a.watch(E4)
-    await settle()
     a.focus([target(START, ['e2e4', 'd2d4'])])
     await settle()
-    const shared = engine()
-    expect(shared).not.toBe(barsOnly)
-    expect(shared.searches.at(-1)?.go).toContain('searchmoves')
-    a.focus([])
-    again()
+    const w = engine()
+    bar()
     await settle()
-    vi.advanceTimersByTime(120_000)
-    expect(shared.terminated).toBe(false)
-    expect(a.status).toBe('ready')
+    vi.advanceTimersByTime(60_000)
+    expect(w.terminated).toBe(false)
+    a.focus([])
+    await settle()
+    vi.advanceTimersByTime(29_000)
+    expect(w.terminated).toBe(false)
+    vi.advanceTimersByTime(1_000)
+    expect(w.terminated).toBe(true)
+    expect(a.status).toBe('off')
   })
 
   it('cancels a pending release when Reduce needs the engine again', async () => {
@@ -554,17 +548,7 @@ describe('evaluation next to Reduce’s move scores', () => {
     await settle()
     vi.advanceTimersByTime(60_000)
     expect(w.terminated).toBe(false)
-    expect(w.searches.at(-1)).toEqual({ fen: START, go: 'go depth 18 searchmoves e2e4' })
-  })
-
-  it('switching move scores off without a bar still closes the engine at once', async () => {
-    const a = new Analysis()
-    a.focus([target(START, ['e2e4'])])
-    await settle()
-    const w = engine()
-    a.setEnabled(false)
-    expect(w.terminated).toBe(true)
-    expect(a.status).toBe('off')
+    expect(w.searches.at(-1)).toEqual({ fen: START, go: 'go depth 10 searchmoves e2e4' })
   })
 })
 

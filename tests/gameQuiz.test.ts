@@ -1,5 +1,4 @@
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
 import { GameResults, type GameBatch } from '../src/practice/GameResults'
@@ -8,17 +7,17 @@ import { pgnRecords } from '../src/practice/pgnFiles'
 import { reviewGames } from '../src/practice/reviewGames'
 import { buildRepertoire } from '../src/repertoire'
 import { DEFAULT_PRACTICE } from '../src/storage/slots'
+import { renderPage } from './render'
 
 const rep = buildRepertoire(parsePgn(`[Event "Nf3 and Nc3"]
 1.e4 e5 {Secret answer Nf3} 2.Nf3 (2.Nc3) Nc6 *`).games)
 
 function render(batch: GameBatch) {
-  const html = renderToStaticMarkup(createElement(GameResults, {
+  // Accessible text and collapsed elements count too, generated names and styles don't.
+  return renderPage(createElement(GameResults, {
     batch, rep, color: 'w', practicing: false, settings: { ...DEFAULT_PRACTICE, showNew: true },
     onPractice() {}, onChange() {},
-  }))
-  // Include accessible text and collapsed elements, excluding the inline chess piece sprites.
-  return html.replace(/<style>.*?<\/style>/gs, '')
+  })).replace(/ m_\w+|(?<=")m_\w+| (?:id|for|name|style)="[^"]*"/g, '')
 }
 
 /** An uploaded PGN, reviewed as Robin with White. */
@@ -51,8 +50,6 @@ it('keeps move cues out of the quiz, including other positions and skipped games
 [Date "2025.06.01"]
 1.e4 e5 2.Qz9 *`)
   const learn = render(batch)
-  expect(learn).toMatch(/arrow-played/)
-  expect(learn).toMatch(/arrow-keep/)
   for (const san of ['Nf3', 'Nc3', 'Bc4']) expect(learn).toContain(san)
   const quiz = render({ ...batch, quiz: true, detail: batch.local.rows[0] })
   expect(quiz).toContain('Position 1 of 2')
@@ -63,7 +60,7 @@ it('keeps move cues out of the quiz, including other positions and skipped games
   expect(quiz).not.toContain('aria-label="Your move"')
   expect(quiz).toContain('Invalid game or moves')
   expect(quiz).not.toMatch(/Nf3|Nc3|Bc4|d4|e4|Qz9|Secret|Show move|Hint|Repertoire moves/)
-  expect(quiz).not.toMatch(/arrow-keep|arrow-played|analysis-arrows|departure-groups|checked-games|game-score|drill-path|continuation/)
+  expect(quiz).not.toMatch(/departure-groups|checked-games|game-score|drill-path|continuation/)
 })
 
 it('shows no game score when there is nothing to review or quiz', async () => {

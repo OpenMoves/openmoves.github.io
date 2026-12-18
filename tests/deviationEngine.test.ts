@@ -14,13 +14,13 @@ import { createLineChecker, type SavedLine } from '../src/practice/gameCheck'
 import {
   assessReply,
   evaluationPlan,
-  episodeVerdict,
   groupDeviations,
   type DeviationRow,
   type OpponentDeviation,
 } from '../src/practice/opponentDeviations'
 import { memoryKV, StaleDataError, type KV } from '../src/storage/kv'
 import { SCORES_KEY } from '../src/storage/registry'
+import { episodeVerdict } from './episodes'
 
 class FakeWorker {
   static all: FakeWorker[] = []
@@ -106,7 +106,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
-  analysis.setEnabled(false)
+  analysis.focus([])
   vi.unstubAllGlobals()
 })
 
@@ -272,6 +272,14 @@ describe('scoring replies with the shared engine', () => {
     analysis.focus(plan.targets)
     await tick()
     const worker = FakeWorker.all[0]
+    // A quick turn of both, then at the chosen depth.
+    expect(worker.search?.go).toBe('go depth 10 searchmoves d2d4')
+    worker.say('info depth 10 multipv 1 score cp 25 pv d2d4')
+    worker.finish('d2d4')
+    expect(worker.search?.go).toBe('go depth 10')
+    worker.say('info depth 10 multipv 1 score cp 30 pv d2d4')
+    worker.finish('d2d4')
+    expect(judge().status).toBe('pending')
     expect(worker.search?.go).toBe('go depth 18 searchmoves d2d4')
     worker.say('info depth 18 multipv 1 score cp 20 pv d2d4')
     worker.finish('d2d4')
@@ -321,19 +329,6 @@ describe('scoring replies with the shared engine', () => {
     expect(analysis.status).toBe('ready')
     expect(FakeWorker.all).toHaveLength(2)
     expect(FakeWorker.all[1].search?.go).toBe('go depth 12')
-  })
-
-  it('turning the engine off stops work and keeps finished scores', async () => {
-    const { groups } = deviationRows()
-    const plan = evaluationPlan(groups, 3, undefined, 12)
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
-    analysis.setEnabled(false)
-    expect(worker.terminated).toBe(true)
-    expect(analysis.status).toBe('off')
-    analysis.focus(plan.targets)
-    expect(FakeWorker.all).toHaveLength(1)
   })
 
   it('scores in the background: a board on screen is searched first', async () => {

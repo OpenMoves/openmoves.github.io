@@ -64,8 +64,8 @@ async function run() {
   const slots = await import('../src/storage/slots')
   const { applyAddition, planAddition } = await import('../src/practice/addResponse')
   await import('../src/main')
-  const { analysis } = await import('../src/engine/analysis')
-  analysis.setEnabled(false)
+  const { setEvaluation } = await import('../src/engine/evaluation')
+  for (const area of ['reduce', 'opponent'] as const) setEvaluation(area, false)
   await waitFor(() => slots.currentStore(), 'The app did not open its store')
 
   // The other tab: its own connection and guard.

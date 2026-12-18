@@ -7,9 +7,10 @@
 import { analysis } from '../src/engine/analysis'
 import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
+import { episodeVerdict, type EpisodeVerdict } from './episodes'
 import { checkGames } from './pgn'
 import {
-  assessReply, episodeVerdict, evaluationPlan, groupDeviations, type EpisodeVerdict, type MoveVerdict, type ReplyMove,
+  assessReply, evaluationPlan, groupDeviations, type MoveVerdict, type ReplyMove,
 } from '../src/practice/opponentDeviations'
 import { buildRepertoire } from '../src/repertoire'
 
@@ -79,7 +80,6 @@ async function verdicts(color: Color, book: string, pgn: string, deadline: numbe
 
 async function run() {
   analysis.setDepth(DEPTH)
-  analysis.setEnabled(true)
   const problems: string[] = []
   const results: Record<string, unknown>[] = []
   const deadline = performance.now() + 150_000

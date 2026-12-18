@@ -307,7 +307,7 @@ async function run() {
   // This harness lives under /tests/, away from the app's bundled engine. Opponent deviations
   // are searched here, never scored, and the checks after them never need an evaluation.
   const { analysis: engine } = await import('../src/engine/analysis')
-  engine.setEnabled(false)
+  engine.focus = () => {}
   const fetchBefore = window.fetch
   const when = Date.parse('2024-02-29T22:30:00Z')
 

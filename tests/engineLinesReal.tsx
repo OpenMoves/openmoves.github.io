@@ -13,7 +13,8 @@ import { analysis, type EngineLine } from '../src/engine/analysis'
 import { setEvaluation } from '../src/engine/evaluation'
 import { formatScore } from '../src/engine/score'
 import type { Score } from '../src/engine/uci'
-import { EngineArea, lineMoves } from '../src/ui/Evaluation'
+import { BoardPanel, lineMoves } from '../src/ui/Evaluation'
+import { Theme } from '../src/ui/theme'
 import '../src/styles.css'
 import { check, waitFor as poll } from './pageKit'
 
@@ -75,7 +76,7 @@ let show: (fen: string) => void = () => {}
 function Harness() {
   const [fen, setFen] = useState(RUY)
   show = setFen
-  return <EngineArea area="analysis" fen={fen} place="only" />
+  return <Theme><BoardPanel area="analysis" fen={fen} /></Theme>
 }
 
 const metrics: Record<string, unknown>[] = []
@@ -87,13 +88,13 @@ async function run() {
   setEvaluation('analysis', false)
   const root = createRoot(document.querySelector('#root')!)
   root.render(<Harness />)
-  const toggle = () => document.querySelector<HTMLButtonElement>('.engine-area .eval-toggle[role=switch]')!
+  const toggle = () => document.querySelector<HTMLInputElement>('.engine-card .eval-toggle input')!
   const rows = () => Array.from(document.querySelectorAll('.engine-lines li'))
     .map((li) => li.querySelector('.eval')!.textContent + ' ' + li.querySelector('.engine-pv')!.textContent)
   const pvs = () => Array.from(document.querySelectorAll('.engine-lines .engine-pv')).map((el) => el.textContent!)
   // The screen follows the engine within one redraw (at most ~10 a second).
   const shows = (fen: string) => done(fen) && JSON.stringify(rows()) === JSON.stringify(expected(fen))
-  const score = () => document.querySelector('.engine-area .eval-score')?.textContent
+  const score = () => document.querySelector('.engine-card .eval-score')?.textContent
   const done = (fen: string) => {
     const l = analysis.linesOf(fen, 3)
     return !!l && analysis.linesDone(l)
@@ -105,14 +106,14 @@ async function run() {
   await waitFor(() => toggle(), 'The area did not render', 5000)
 
   // Off: the switch only, and no engine.
-  check(toggle().getAttribute('aria-checked') === 'false' && !document.querySelector('.engine-lines'), 'Not off at first')
+  check(!toggle().checked && !document.querySelector('.engine-lines'), 'Not off at first')
   await new Promise((resolve) => setTimeout(resolve, 400))
   check(analysis.status === 'off', 'The engine started while off: ' + analysis.status)
 
   // On: three legal lines for the position, best first, and the score of the first.
   const started = performance.now()
   toggle().click()
-  await waitFor(() => toggle().getAttribute('aria-checked') === 'true', 'The switch did not turn on', 2000)
+  await waitFor(() => toggle().checked, 'The switch did not turn on', 2000)
   await waitFor(() => shows(RUY), () => `No final lines for the Ruy Lopez (${analysis.status}): ` + rows().join(' / ') +
     ' vs ' + expected(RUY).join(' / '), 60_000)
   checkLines('Ruy Lopez', RUY, analysis.linesOf(RUY, 3)!.lines)
@@ -156,7 +157,7 @@ async function run() {
   // A finished game: the result, no lines, no search.
   show(OVER)
   await waitFor(() => score() === '1–0' && !document.querySelector('.engine-lines'), () => 'Finished game not shown: ' + score(), 5000)
-  log('Finished game: ' + document.querySelector('.engine-area .eval-readout')!.textContent)
+  log('Finished game: ' + document.querySelector('.engine-card .eval-readout')!.textContent)
 
   // Off: the lines go, nothing is watched, and the engine is released after its idle delay.
   show(ITALIAN)

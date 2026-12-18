@@ -1,17 +1,18 @@
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as engine from '../src/engine/analysis'
 import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
-import { buildRepertoire, setMove, visibleBranches, type Repertoire } from '../src/repertoire'
+import { buildRepertoire, routeTo, setMove, visibleBranches, type Repertoire } from '../src/repertoire'
 import type { Score } from '../src/engine/uci'
+import { lineText } from '../src/ui/format'
 import { ReviewScreen, type ReviewPosition } from '../src/ui/ReviewScreen'
+import { button, chosen, renderPage } from './render'
 
 vi.hoisted(() => vi.stubGlobal('localStorage', undefined))
 
 function view(rep: Repertoire, color: Color = 'w', initial: ReviewPosition | null = null) {
-  return renderToStaticMarkup(
+  return renderPage(
     createElement(ReviewScreen, {
       doc: { slot: { color }, fileName: 'Lines.pgn', hash: 'test', rep, warnings: [] },
       color,
@@ -33,8 +34,8 @@ describe('Reduce navigation', () => {
 
   it('offers Practice directly for a single line, without empty navigation or filters', () => {
     const html = view(buildRepertoire(parsePgn('1.e4 e5 2.Nf3 *').games))
-    expect(html).toContain('class="btn primary">Add to my repertoire')
-    expect(html).toContain('class="btn">Download PGN')
+    expect(button(html, 'Add to my repertoire')).toContain('data-variant="filled"')
+    expect(button(html, 'Download PGN')).toContain('data-variant="default"')
     expect(html).not.toContain('Next position')
     expect(html).not.toContain('Filter by side')
     expect(html).not.toContain('Review order')
@@ -45,8 +46,8 @@ describe('Reduce navigation', () => {
     const [first, second] = visibleBranches(rep, 'mine', 'w', 'depth')
     first.reviewed = true
     const html = view(rep)
-    expect(html).toContain('class="btn primary">Add to my repertoire')
-    expect(html).toContain('class="btn">Download PGN')
+    expect(button(html, 'Add to my repertoire')).toContain('data-variant="filled"')
+    expect(button(html, 'Download PGN')).toContain('data-variant="default"')
     expect(html).toContain('Only this')
     expect(html).not.toContain('Main line only')
     expect(html).not.toContain('Next unreviewed')
@@ -57,15 +58,16 @@ describe('Reduce navigation', () => {
   it.each(['w', 'b'] as const)('defaults to the moving side and respects resumed filters for %s', color => {
     const rep = buildRepertoire(parsePgn('1.e4 (1.d4) e5 (1...c5) 2.Nf3 (2.Bc4) Nc6 (2...d6) *').games)
     const fresh = view(rep, color)
-    expect(fresh).toContain('aria-checked="true">My moves')
-    expect(fresh).toContain('Your move')
+    expect(chosen(fresh, 'Filter by side')).toBe('My moves')
+    const position = (html: string) => html.match(/aria-current="step" title="([^"]*)"/)![1]
     const opposite = visibleBranches(rep, 'theirs', color)[1]
+    const theirs = lineText(routeTo(rep, opposite))
     for (const filter of ['all', 'theirs'] as const) {
       const html = view(rep, color, { filter, currentId: opposite.id, atEnd: false })
-      expect(html).toContain('aria-checked="true">' + (filter === 'all' ? 'All' : 'Opponent’s moves'))
-      expect(html).toContain('Opponent’s move')
+      expect(chosen(html, 'Filter by side')).toBe(filter === 'all' ? 'All' : 'Opponent’s moves')
+      expect(position(html)).toBe(theirs)
     }
-    expect(view(rep, color, { filter: 'mine', currentId: opposite.id, atEnd: false })).toContain('Your move')
+    expect(position(view(rep, color, { filter: 'mine', currentId: opposite.id, atEnd: false }))).not.toBe(theirs)
   })
 
   it('ranks finished individual scores independently of an outside recommendation, for either turn', () => {
@@ -85,15 +87,14 @@ describe('Reduce navigation', () => {
         moves: new Map(scores.map((score, i) => [
           moves[i], { uci: moves[i], score, depth: shallow && i === 0 ? depth - 1 : depth },
         ])),
-        movesDone: done, bestDone: done && bestDone, fen: stale ? 'other position' : fen, turn: color,
+        searched: done ? depth : 0, movesDone: done, bestDone: done && bestDone, fen: stale ? 'other position' : fen, turn: color,
         best: outside
           ? { uci: color === 'w' ? 'g1f3' : 'e7e6', san: color === 'w' ? 'Nf3' : 'e6', score: { mate: color === 'w' ? 1 : -1 }, depth }
           : { uci: moves[0], san: 'e4', score: { cp: 500 }, depth },
       })
       const html = view(rep, color)
-      const matches = [...html.matchAll(/class="btn tiny engine-best"[^>]*title="Keep only ([^"]*)"/g)]
+      const matches = [...html.matchAll(/<button[^>]*data-variant="light"[^>]*title="Keep only ([^"]*)"/g)]
       if (outside && done && scores.length) {
-        expect(html).toContain('Outside repertoire')
         expect(html).not.toContain('q-best')
         if (matches.length) expect(html).toContain('Stockfish’s top choice among these moves')
       } else if (bestDone) expect(matches.length).toBe((html.match(/q-best/g) ?? []).length)
@@ -135,7 +136,7 @@ describe('Reduce navigation', () => {
     for (const move of rep.roots[0].children) setMove(rep, move, false)
     const html = view(rep)
     expect(html).toContain('No moves kept')
-    expect(html).toContain('disabled="">Add to my repertoire')
+    expect(button(html, 'Add to my repertoire')).toContain('disabled=""')
     expect(html).toContain('Keep all')
   })
 })

@@ -513,14 +513,6 @@ async function run() {
     const again = await planAddition(kv, slot, { before: after(['e4', 'e5', 'Nf3']), deviation: 'd6', response: 'd4' })
     check(again.kind === 'duplicate', 'Duplicate not detected')
 
-    // With Stockfish off, the page offers to turn it on.
-    const { analysis } = await import('../src/engine/analysis')
-    analysis.setEnabled(false)
-    await waitFor(() => Array.from(status()?.querySelectorAll('button') ?? []).some((b) => b.textContent?.trim() === 'Turn on Stockfish'),
-      'Missing the way to turn Stockfish on')
-    button('Turn on Stockfish', status()).click()
-    await waitFor(() => flat(status()).startsWith('All scored 2 / 2'), 'Stockfish did not turn on: ' + flat(status()))
-
     // Leaving the mode releases the engine.
     if (filters().hidden) button('Filters').click()
     await waitFor(() => !filters().hidden, 'Filters did not open')

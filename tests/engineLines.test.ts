@@ -2,11 +2,11 @@
 // the bar, only ever the position on the board, released when nobody shows it, and never in
 // the way of Reduce. A scripted UCI worker decides when each search reports and ends.
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Analysis, analysis, type Target } from '../src/engine/analysis'
 import { engineView, setEvaluation } from '../src/engine/evaluation'
-import { BoardEngine, EngineArea, lineMoves } from '../src/ui/Evaluation'
+import { BoardEngine, BoardPanel, lineMoves } from '../src/ui/Evaluation'
+import { renderPage, switches } from './render'
 
 vi.hoisted(() => vi.stubGlobal('localStorage', undefined))
 
@@ -228,23 +228,27 @@ describe('lines next to Reduce and the bars', () => {
     a.focus([target(START, ['e2e4', 'd2d4']), target(E4E5, ['g1f3'])])
     await settle()
     const w = engine()
-    w.info(18, 1, 'cp 30', 'e2e4')
-    w.info(18, 2, 'cp 25', 'd2d4')
-    w.finish()
-    await settle()
-    w.info(18, 1, 'cp 35', 'g1f3')
-    w.finish('g1f3')
-    await settle()
-    w.info(18, 1, 'cp 20', 'e7e5')
-    w.finish('e7e5')
-    await settle()
-    w.info(18, 1, 'cp 10', 'd7d5')
-    w.finish('d7d5')
-    await settle()
+    const play = async (...moves: string[]) => {
+      const depth = Number(w.searches.at(-1)!.go.split(' ')[2])
+      moves.forEach((move, i) => w.info(depth, i + 1, 'cp 20', move))
+      w.finish(moves[0])
+      await settle()
+    }
+    // Twice round the boards on screen: quickly, then at the chosen depth.
+    for (let turn = 0; turn < 2; turn++) {
+      await play('e2e4', 'd2d4')
+      await play('e7e5')
+      await play('g1f3')
+      await play('d7d5')
+    }
     expect(w.searches.map((s) => [s.fen, s.multipv, s.go])).toEqual([
+      [START, 2, 'go depth 10 searchmoves e2e4 d2d4'],
+      [E4, 3, 'go depth 10'],
+      [START, 1, 'go depth 10'],
+      [D4, 1, 'go depth 10'],
       [START, 2, 'go depth 18 searchmoves e2e4 d2d4'],
-      [START, 1, 'go depth 18'],
       [E4, 3, 'go depth 18'],
+      [START, 1, 'go depth 18'],
       [D4, 1, 'go depth 18'],
       [E4E5, 1, 'go depth 18 searchmoves g1f3'],
     ])
@@ -252,18 +256,17 @@ describe('lines next to Reduce and the bars', () => {
     lines()
   })
 
-  it('keeps the lines running when move scores go off, then releases the engine once idle', async () => {
+  it('keeps the lines running when Reduce has no moves to score, then releases the engine once idle', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const a = new Analysis()
     a.focus([target(START, ['e2e4', 'd2d4'])])
     const release = a.watchLines(E4, 3)
     await settle()
     const w = engine()
-    a.setEnabled(false)
+    a.focus([])
     await settle()
     expect(w.terminated).toBe(false)
     expect(w.searches.at(-1)).toEqual({ fen: E4, multipv: 3, go: 'go depth 18' })
-    a.focus([])
     release()
     await settle()
     // Nothing on screen: the search stops at once and the engine closes after a while.
@@ -324,24 +327,21 @@ describe('line text', () => {
   })
 })
 
-describe('the analysis area', () => {
-  const html = (on: boolean, place: 'top' | 'side' | 'under' | 'only' = 'only') => {
+describe('the analysis card', () => {
+  const html = (on: boolean) => {
     setEvaluation('analysis', on)
-    return renderToStaticMarkup(createElement(EngineArea, { area: 'analysis', fen: E4, place }))
+    return renderPage(createElement(BoardPanel, { area: 'analysis', fen: E4 }))
   }
 
   afterEach(() => setEvaluation('analysis', false))
 
   it('shows only the switch while off', () => {
     const off = html(false)
-    expect(off).toContain('role="switch" aria-checked="false"')
+    expect(switches(off)).toEqual([false])
     expect(off).toContain('Score and best lines')
-    expect(off).not.toContain('engine-lines')
-    expect(off).not.toContain('eval-readout')
-    expect(renderToStaticMarkup(createElement(BoardEngine, { area: 'analysis', fen: E4 }))).toContain('data-place="only"')
-    // At the top of a live panel (Study's question), the constantly changing score is never announced.
-    expect(html(false, 'top')).toContain('data-place="top"')
-    expect(html(true, 'top')).toContain('aria-live="off"')
+    expect(off).not.toMatch(/engine-lines|eval-readout|engine-depth/)
+    // Under a board whose column can sit away from it.
+    expect(renderPage(createElement(BoardEngine, { area: 'analysis', fen: E4 }))).toContain('class="card engine-card under"')
   })
 
   it('shows the score and depth, then this position’s lines, while on', async () => {
@@ -352,11 +352,11 @@ describe('the analysis area', () => {
     w.info(12, 2, 'cp 18', 'c7c5 g1f3')
     w.info(12, 3, 'mate -5', 'g7g5 d1h5')
     await settle()
-    const on = html(true, 'side')
-    expect(on).toContain('data-place="side" data-on=""')
-    expect(on).toMatch(/role="switch" aria-checked="true" aria-describedby="([^"]+)"[^]*class="eval-readout" id="\1" data-kind="score"/)
+    const on = html(true)
+    expect(switches(on)).toEqual([true])
+    expect(on).toMatch(/<input aria-describedby="([^"]+)"[^]*class="eval-readout" id="\1" data-kind="score"/)
     expect(on).toContain('−0.31')
-    expect(on).toContain('Depth 12/18')
+    expect(on).toContain('12/18')
     const items = on.split('<li>').slice(1)
     expect(items).toHaveLength(3)
     expect(items[0]).toContain('−0.31')

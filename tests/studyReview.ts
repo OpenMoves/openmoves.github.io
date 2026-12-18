@@ -213,8 +213,8 @@ async function run() {
   const { guardStorage } = await import('../src/storage/generation')
   const slots = await import('../src/storage/slots')
   await import('../src/main')
-  const { analysis } = await import('../src/engine/analysis')
-  analysis.setEnabled(false)
+  const { setEvaluation } = await import('../src/engine/evaluation')
+  for (const area of ['reduce', 'opponent'] as const) setEvaluation(area, false)
   await waitFor(() => slots.currentStore(), 'The app did not open its store')
 
   // Seeding goes through a second connection, while the app shows the library.

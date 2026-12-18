@@ -128,7 +128,6 @@ describe('session boundaries', () => {
     const done = sessionProgress(session, [{ item, outcome: 'wrong' }, first])
     expect(done.completed).toBe(1)
     expect(done.retries.size).toBe(0)
-    expect(done.stats).toEqual({ learned: 1, wrong: 1, right: 0 })
   })
 
   it('finishes targeted and extra practice without extending or advancing early dates', () => {

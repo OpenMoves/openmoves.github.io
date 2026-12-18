@@ -8,15 +8,13 @@ import type { Score } from '../src/engine/uci'
 import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
 import { createLineChecker, type CheckedGame } from '../src/practice/gameCheck'
+import { episodeVerdict } from './episodes'
 import { readGameLine } from './pgn'
 import type { HistoryGame } from '../src/practice/gameHistory'
 import {
   assessReply,
-  countStatuses,
   defaultReplyWindow,
   evaluationPlan,
-  episodeVerdict,
-  gameStatus,
   groupDeviations,
   isDeviationRow,
   maxReplyWindow,
@@ -295,7 +293,7 @@ const reply = (uci: string, at = fen): ReplyMove => ({ ply: 4, fen: at, uci, san
 
 function analysed(moves: Record<string, Score>, best: { uci: string; score: Score } | null, done = true): PositionAnalysis {
   return {
-    fen, turn: 'w', movesDone: done, bestDone: done,
+    fen, turn: 'w', searched: done ? 18 : 0, movesDone: done, bestDone: done,
     moves: new Map(Object.entries(moves).map(([uci, score]) => [uci, { uci, score, depth: 18 }])),
     best: best && { ...best, san: best.uci, depth: 18 },
   }
@@ -411,12 +409,6 @@ describe('verdicts', () => {
     expect(verdicts([scored(0), pending, scored(10)])).toMatchObject({ status: 'pending', first: -1 })
     expect(episodeVerdict(dev, 3, (r) => (r === dev.replies[1] ? unavailable : scored(0))).status).toBe('unscored')
     expect(verdicts([scored(0), scored(100), scored(0)]).status).toBe('clean')
-    expect(countStatuses([verdicts([scored(0), scored(0), scored(0)]), verdicts([scored(200), pending, pending])]))
-      .toEqual({ mistake: 1, clean: 1, pending: 0, unscored: 0, none: 0 })
-    // A game counts once, with its most serious status across its deviations.
-    expect(gameStatus([verdicts([scored(0), scored(0), scored(0)]), verdicts([scored(200), pending, pending])])).toBe('mistake')
-    expect(gameStatus([verdicts([scored(0), scored(0), scored(0)]), verdicts([pending, pending, pending])])).toBe('pending')
-    expect(gameStatus([])).toBe('none')
   })
 
   it('analyses the selected position first and merges positions reached with different clocks', async () => {

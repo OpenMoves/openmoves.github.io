@@ -1,5 +1,4 @@
 import { createElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
@@ -13,9 +12,10 @@ import { parseRoute, routeHref } from '../src/router'
 import { memoryKV } from '../src/storage/kv'
 import { DEFAULT_PRACTICE, type PracticeSettings } from '../src/storage/slots'
 import { evaluationOn, setEvaluation } from '../src/engine/evaluation'
-import { ToolNav } from '../src/ui/Chrome'
+import { AppHeader } from '../src/ui/Chrome'
 import { PracticeLine } from '../src/ui/SlotCard'
 import { summarize, type Progress } from '../src/practice/srs'
+import { chosen, renderPage, switches } from './render'
 
 const WHITE = `[Event "Open Sicilian"]
 1.e4 c5 2.Nf3 d6 (2...Nc6 3.d4) 3.d4 cxd4 4.Nxd4 *
@@ -192,7 +192,7 @@ function quizMarkup(pgn: string, color: Color, settings: PracticeSettings = DEFA
   const { deck } = setup(pgn, color, settings)
   return {
     deck,
-    html: renderToStaticMarkup(
+    html: renderPage(
       createElement(PracticeQuiz, {
         color,
         doc: doc(pgn, color, settings),
@@ -227,11 +227,11 @@ describe('practice screen', () => {
     // Practice is a mode of Study: Study stays the highlighted tool, and the switch goes back to Learn.
     expect(html).toMatch(/<a href="#\/practice" aria-current="page">Study<\/a>/)
     expect(html.match(/aria-current="page"/g)).toHaveLength(1)
-    expect(html).toMatch(/<input type="radio" name="game-mode" checked="" value="Practice"\/>Practice/)
+    expect(chosen(html, 'Mode')).toBe('Practice')
     // Reconciled with the engine work: the board offers one explicit evaluation
     // switch, off, with no bar, score or engine until it is used.
     const main = html.match(/<main.*<\/main>/s)?.[0] ?? ''
-    expect(main.match(/class="eval-toggle" role="switch" aria-checked="false"/g)).toHaveLength(1)
+    expect(switches(main)).toEqual([false])
     expect(main).not.toMatch(/eval-bar|eval-readout|data-bar|Loading Stockfish/)
   })
 
@@ -239,11 +239,11 @@ describe('practice screen', () => {
     const main = () => quizMarkup(WHITE, 'w').html.match(/<main.*<\/main>/s)?.[0] ?? ''
     try {
       for (const area of ['practice', 'drill', 'analysis', 'reduce', 'openings'] as const) setEvaluation(area, true)
-      expect(main()).toContain('role="switch" aria-checked="false"')
+      expect(switches(main())).toEqual([false])
       expect(main()).not.toMatch(/eval-bar|eval-readout/)
       setEvaluation('quiz', true)
       expect(main()).toMatch(/data-bar.*class="eval-bar"/s)
-      expect(main()).toContain('role="switch" aria-checked="true"')
+      expect(switches(main())).toEqual([true])
     } finally {
       for (const area of ['practice', 'quiz', 'drill', 'analysis', 'reduce', 'openings'] as const) setEvaluation(area, false)
     }
@@ -254,7 +254,7 @@ describe('practice screen', () => {
     const none = quizMarkup(WHITE, 'w', { ...DEFAULT_PRACTICE, chapters: [] }).html
     expect(none).toContain('Nothing to practice')
     expect(none).toContain('Pick at least one chapter')
-    expect(none).toContain('Back to Study')
+    expect(none).toContain('Back to Learn')
     const black = quizMarkup('1.e4 *', 'b').html
     expect(black).toContain('No Black moves in this selection')
   })
@@ -267,7 +267,7 @@ describe('practice screen', () => {
   })
 
   it('offers Practice next to the Study sessions without changing them', () => {
-    const render = (settings: PracticeSettings) => renderToStaticMarkup(
+    const render = (settings: PracticeSettings) => renderPage(
       createElement(PracticeScreen, {
         color: 'w',
         doc: doc(WHITE, 'w', settings),
@@ -275,31 +275,30 @@ describe('practice screen', () => {
       }),
     )
     const html = render(DEFAULT_PRACTICE)
-    expect(html).toContain('Learn 8 new moves →')
-    expect(html).toMatch(/<div role="group" aria-label="Mode" class="game-mode"><label><input type="radio" name="game-mode" checked="" value="Learn"\/>Learn<\/label><label><input type="radio" name="game-mode" value="Practice"\/>Practice<\/label><\/div>/)
+    // The first new move is on the board at once, with both modes beside it.
+    expect(html).toContain('<h1>Play 1.e4</h1>')
+    expect(chosen(html, 'Mode')).toBe('Learn')
+    expect(html).toMatch(/value="Practice"/)
     expect(html).toMatch(/aria-current="page">Study</)
-    // The repertoire page's way out are links, so they open in a new tab and show their address.
-    expect(html).toMatch(/<a class="btn ghost" href="#\/practice">← All repertoires<\/a>/)
-    expect(html).toMatch(/<a class="btn" href="#\/reduce\/white(\/[^"/]+)?\/practice">Reduce this repertoire<\/a>/)
-    expect(html).toMatch(/<a class="btn" id="review-games" href="#\/games\/white(\/[^"/]+)?">Review mistakes<\/a>/)
+    expect(html).toMatch(/<a class="link small" href="#\/reduce\/white(\/[^"/]+)?\/practice">Reduce this repertoire<\/a>/)
     expect(html).not.toMatch(/>Practice<\/a>/)
   })
 
   it.each([['w', 'White'], ['b', 'Black']] as const)('counts %s moves in the library as the repertoire page does', (color, side) => {
     const pgn = color === 'w' ? WHITE : BLACK
     const settings = { ...DEFAULT_PRACTICE, chapters: [0] }
-    const page = renderToStaticMarkup(
+    const page = renderPage(
       createElement(PracticeScreen, { color, doc: doc(pgn, color, settings), guard: { kv: memoryKV(true), check: async () => true } as never }),
     )
     const { deck } = setup(pgn, color, settings)
     const now = Date.now()
-    const card = (items: typeof deck, progress: Progress = {}) => renderToStaticMarkup(
+    const card = (items: typeof deck, progress: Progress = {}) => renderPage(
       createElement(PracticeLine, {
         info: { tool: 'practice', unsaved: false, slot: { color }, meta: { fileName: 'Synthetic.pgn', hash: '', size: 0, savedAt: now }, review: null, practice: summarize(items, progress, now) },
       }),
     ).match(/<p class="slot-stats">(.*?)<\/p>/)![1].replace(/<[^>]+>/g, '')
     // Both count your own moves in the chosen chapters, one per position.
-    expect(page).toContain(`<span class="muted">${deck.length} ${side} moves</span>`)
+    expect(page).toContain(`aria-label="0 of ${deck.length} up to date, 0 due"`)
     expect(card(deck)).toBe(`${deck.length} new ${side} moves`)
     const learned = { [deck[0].key]: { due: now + 86_400_000 } } as unknown as Progress
     expect(card(deck, learned)).toBe(`${deck.length} ${side} moves · ${deck.length - 1} new · 1 up to date`)
@@ -309,7 +308,7 @@ describe('practice screen', () => {
 })
 
 describe('tool tabs', () => {
-  const nav = (props: Parameters<typeof ToolNav>[0]) => renderToStaticMarkup(createElement(ToolNav, props))
+  const nav = (props: Parameters<typeof AppHeader>[0]) => renderPage(createElement(AppHeader, props))
 
   it('highlight Study, with no separate Practice tab', () => {
     const study = nav({ page: 'practice' })

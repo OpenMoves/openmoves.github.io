@@ -9,11 +9,10 @@ import type { PositionAnalysis } from '../src/engine/analysis'
 import type { Score } from '../src/engine/uci'
 import { parsePgn } from '../src/pgn/parse'
 import { createLineChecker, type CheckedGame } from '../src/practice/gameCheck'
+import { episodeVerdict } from './episodes'
 import { readGameLine } from './pgn'
 import {
   assessReply,
-  countStatuses,
-  episodeVerdict,
   evaluationPlan,
   groupDeviations,
   rankMistakes,
@@ -80,7 +79,7 @@ function judgeFor(groups: DeviationGroup[], window: number) {
     const spec = RESULTS[positionKey(reply.fen)]
     if (!target || !spec) return assessReply(reply, target, undefined, 'w')
     const result: PositionAnalysis = {
-      fen: target.fen, turn: 'w', movesDone: true, bestDone: true,
+      fen: target.fen, turn: 'w', searched: 18, movesDone: true, bestDone: true,
       moves: new Map(Object.entries(spec.moves).map(([uci, v]) => [uci, { uci, score: score(v), depth: 18 }])),
       best: { uci: spec.best[0], san: new Chess(reply.fen).move({ from: spec.best[0].slice(0, 2), to: spec.best[0].slice(2, 4) }).san,
         score: score(spec.best[1]), depth: 18 },
@@ -117,8 +116,8 @@ describe('your mistakes after a deviation, by position', () => {
       .toEqual(['d6', 'd4', 'exd4', 'Qxd4', 'Nc6', 'Qd1'])
     expect(visit.row.result.moves[visit.reply.ply - 1]).toMatchObject({ san: 'Nc6', from: 'b8', to: 'c6' })
     // Good replies, unscored moves and pending positions never flag a position.
-    const verdicts = groups[0].episodes.map(({ deviation }) => episodeVerdict(deviation, 3, judge))
-    expect(countStatuses(verdicts)).toEqual({ mistake: 4, clean: 1, pending: 1, unscored: 1, none: 0 })
+    expect(groups[0].episodes.map(({ deviation }) => episodeVerdict(deviation, 3, judge).status).sort())
+      .toEqual(['clean', 'mistake', 'mistake', 'mistake', 'mistake', 'pending', 'unscored'])
     const shown = new Set(list.flatMap((m) => m.mistakes.map((v) => v.row.sourceId)))
     expect([...shown].sort()).toEqual(['lichess:later1xx', 'lichess:later2xx', 'lichess:matexxxx', 'lichess:secondxx'])
     // The first position after the deviation was reached in every game, without a mistake.
