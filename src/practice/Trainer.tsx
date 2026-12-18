@@ -17,7 +17,7 @@ import type { Exercise } from './deck'
 import { comparisonKind, findConfusion } from './confusion'
 import { isPaired, keepReviewPick, withinComparisonLimit } from './pairedReview'
 import { PositionComparison } from './PositionComparison'
-import { StartOptions, TrainingControls } from './TrainingControls'
+import { TrainingControls } from './TrainingControls'
 import { positionBefore } from './lines'
 import { questionNotes } from './notes'
 import {
@@ -257,7 +257,7 @@ export function Trainer({
               <strong>{stats.wrong}</strong> Missed
             </span>
           </div>
-          {retriesLeft > 0 && <p className="muted">{plural(retriesLeft, 'retry', 'retries')} left</p>}
+          {retriesLeft > 0 && <p className="muted">{plural(retriesLeft, 'shown move')} to repeat</p>}
           {warmupMisses > 0 && <p className="muted">{plural(warmupMisses, 'warm-up miss', 'warm-up misses')}</p>}
           {saveFailed && <p className="warn">Couldn’t save your progress. Check your browser’s storage settings.</p>}
           {progressNotice && <p className="warn" role="status">{progressNotice}</p>}
@@ -266,7 +266,6 @@ export function Trainer({
           <details className="card live-settings">
             <summary>Study settings</summary>
             <div className="drill-settings">
-              <StartOptions settings={settings} onSettings={onSettings} />
               <TrainingControls settings={settings} onSettings={onSettings} deepest={deepest} titles={doc.rep.titles} />
             </div>
           </details>

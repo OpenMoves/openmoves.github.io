@@ -1,8 +1,9 @@
-import { useId, useState, type DragEvent } from 'react'
+import { useEffect, useId, useState, type DragEvent } from 'react'
 import { removeSlot, useSlotInfos, useSlotUpload } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { countMoves } from '../practice/srs'
 import { navigate } from '../router'
+import type { Slot } from '../storage/keys'
 import { renameSlot, SIDES, store, type SlotInfo, type Tool } from '../storage/slots'
 import { ImportPanel } from './ImportPanel'
 import { RepertoireMenu } from './RepertoireMenu'
@@ -58,6 +59,15 @@ function LibraryError({ reduced, study, onRetry }: { reduced?: boolean; study?: 
   )
 }
 
+/** A Replace asked for on a repertoire's own page, opened once in its Study card. */
+let replaceRequest: Slot | null = null
+
+/** Opens the Replace step of a Study repertoire's card, as its menu does. Nothing is replaced yet. */
+export function openReplace(slot: Slot): void {
+  replaceRequest = slot
+  navigate({ page: 'practice', color: null })
+}
+
 interface Props {
   tool: Tool
   color: Color
@@ -78,6 +88,13 @@ function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
     setAdding(false)
     setReplace(undefined)
   }
+  useEffect(() => {
+    const asked = replaceRequest
+    if (!asked || tool !== 'practice' || asked.color !== color || !files) return
+    replaceRequest = null
+    const info = files.find((i) => (i.slot.id ?? null) === (asked.id ?? null))
+    if (info) setReplace(info)
+  }, [files, tool, color])
   const drop = {
     onDragOver: (e: DragEvent) => {
       e.preventDefault()
@@ -303,7 +320,7 @@ function SavedFile({
                 Reduce
               </button>
               <button className="btn small" disabled={disabled} onClick={() => navigate({ page: 'games', ...info.slot })}>
-                Review deviations
+                Review mistakes
               </button>
             </>
           )}
@@ -349,14 +366,17 @@ function ReviewLine({ info }: { info: SlotInfo }) {
   )
 }
 
-function PracticeLine({ info }: { info: SlotInfo }) {
+/** A repertoire's Study counts in the library, as of its last save. */
+export function PracticeLine({ info }: { info: SlotInfo }) {
   const s = info.practice
   if (!s) return null
   const c = countMoves(s, Date.now())
+  // The repertoire's page counts the same deck: your own moves in its Study selection.
+  const unit = 'moves' in s ? `${sideName(info.slot.color)} move` : 'line'
   return (
     <>
       <p className="slot-stats">
-        <PracticeCounts counts={c} unit={'moves' in s ? 'move' : 'line'} />
+        <PracticeCounts counts={c} unit={unit} />
       </p>
       <LearnBar counts={c} />
     </>
@@ -368,7 +388,8 @@ export function PracticeCounts({
   unit = 'move',
 }: {
   counts: ReturnType<typeof countMoves>
-  unit?: 'move' | 'line'
+  /** Singular, such as "White move"; "line" for counts saved by older versions. */
+  unit?: string
 }) {
   const { total, learned, due, fresh } = counts
   if (fresh === total && total > 0) return plural(total, `new ${unit}`)

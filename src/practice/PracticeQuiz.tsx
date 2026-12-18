@@ -48,7 +48,7 @@ interface Round {
 
 /** Depth and chapters, as chosen in Study. */
 export function scopeText(settings: PracticeSettings, titles: string[]): string {
-  const parts = [settings.maxMove == null ? 'Whole lines' : `Up to move ${settings.maxMove}`]
+  const parts = [settings.maxMove == null ? 'All moves' : `Up to move ${settings.maxMove}`]
   if (titles.length > 1) {
     parts.push(settings.chapters ? `${settings.chapters.length} of ${plural(titles.length, 'chapter')}` : `All ${titles.length} chapters`)
   }
@@ -291,10 +291,11 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
       </section>
       <section className="card drill-task" aria-labelledby="quiz-heading">
         <EngineArea area="quiz" fen={board.fen} place="top" />
-        <div className="drill-context">
-          <span className="badge reason-recall">Practice</span>
-          {chapter && <span title={chapter}>{chapter}</span>}
-        </div>
+        {chapter && (
+          <div className="drill-context">
+            <span title={chapter}>{chapter}</span>
+          </div>
+        )}
         <div className="quiz-feedback" role="status">
           {state.kind === 'ask' ? (
             <>

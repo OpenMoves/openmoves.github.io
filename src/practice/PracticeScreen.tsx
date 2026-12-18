@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
-import { navigate, useRoute } from '../router'
+import { navigate, routeHref, useRoute } from '../router'
 import type { Color } from '../pgn/types'
 import type { Guard } from '../storage/generation'
 import { sameStoredValue } from '../storage/kv'
@@ -14,10 +14,10 @@ import {
 import { AppHeader, Footer } from '../ui/Chrome'
 import { confirm } from '../ui/dialogs'
 import { plural, repertoireName, sideName, timeAgo } from '../ui/format'
-import { LearnBar } from '../ui/SlotCard'
+import { LearnBar, openReplace } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
 import { buildDeck, atDepth, type Exercise } from './deck'
-import { DefaultsSeen, StartOptions, TrainingControls } from './TrainingControls'
+import { DefaultsSeen, TrainingControls } from './TrainingControls'
 import { MoveList } from './MoveList'
 import { PracticeQuiz } from './PracticeQuiz'
 import { quizPositions } from './quiz'
@@ -39,10 +39,9 @@ interface Props {
   guard: Guard
   color: Color
   doc: PracticeDoc
-  onBack(): void
 }
 
-export function PracticeScreen({ color, doc, onBack, guard }: Props) {
+export function PracticeScreen({ color, doc, guard }: Props) {
   const { kv } = guard
   const { rep } = doc
   const { games: checking, drill, quiz } = useRoute()
@@ -337,7 +336,7 @@ export function PracticeScreen({ color, doc, onBack, guard }: Props) {
         <main className="start-main game-page">
           <header className="setup-head">
             <div className="setup-title">
-              <h1 tabIndex={-1} ref={focusHeading}>Review deviations</h1>
+              <h1 tabIndex={-1} ref={focusHeading}>Review mistakes</h1>
               <span className="muted">{!drill && repertoireName(doc.fileName) + ' · '}{sideName(color)}</span>
             </div>
             <button
@@ -387,7 +386,6 @@ export function PracticeScreen({ color, doc, onBack, guard }: Props) {
         quizCount={quizCount}
         onPractice={openQuiz}
         onStudy={setStudy}
-        onBack={onBack}
         onReset={reset}
       />
       {study && (
@@ -425,7 +423,6 @@ interface SetupProps {
   onStart(session: Session): void
   onPractice(): void
   onStudy(view: StudyView): void
-  onBack(): void
   onReset(): void
 }
 
@@ -446,7 +443,6 @@ function Setup({
   quizCount,
   onPractice,
   onStudy,
-  onBack,
   onReset,
 }: SetupProps) {
   const { rep } = doc
@@ -466,22 +462,22 @@ function Setup({
           <div className="setup-title">
             <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
             <span className="muted">
-              {sideName(color)} · {plural(counts.total, 'move')}
+              {plural(counts.total, `${sideName(color)} move`)}
             </span>
           </div>
           <div className="setup-actions">
-            <button className="btn ghost" onClick={onBack}>
+            <a className="btn ghost" href={routeHref({ page: 'practice', color: null })}>
               ← All repertoires
-            </button>
-            <button className="btn" onClick={() => navigate({ page: 'reduce', ...doc.slot, editPractice: true })}>
+            </a>
+            <a className="btn" href={routeHref({ page: 'reduce', ...doc.slot, editPractice: true })}>
               Reduce this repertoire
-            </button>
-            <button className="btn" id="review-games" onClick={() => navigate({ page: 'games', ...doc.slot })}>
-              Review deviations
-            </button>
+            </a>
+            <a className="btn" id="review-games" href={routeHref({ page: 'games', ...doc.slot })}>
+              Review mistakes
+            </a>
           </div>
         </section>
-        <Warnings warnings={doc.warnings} />
+        <Warnings warnings={doc.warnings} onReplace={() => openReplace(doc.slot)} />
         {notice && <p role="status" tabIndex={-1} ref={focusHeading}>{notice}</p>}
         {saveFailed && (
           <p className="warn" role="alert">
@@ -505,7 +501,6 @@ function Setup({
                 {Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'}
               </p>
             )}
-            <StartOptions settings={settings} onSettings={onSettings} />
             <div className="row-actions session-actions">
               {choices.map(({ session, label }, i) => (
                 <button className={i ? 'btn' : 'btn primary big'} key={session.mode} onClick={() => onStart(session)}>
@@ -525,8 +520,7 @@ function Setup({
           <section className="card setup-card practice-card" aria-labelledby="practice-title">
             <h2 id="practice-title">Practice</h2>
             <p className="muted">
-              Random positions from this selection. Play your move; any move in your repertoire counts. Unscored, so
-              your Study schedule doesn’t change.
+              Random positions. Any move in your repertoire counts, and your Study schedule doesn’t change.
             </p>
             {quizCount ? (
               <div className="row-actions practice-actions">

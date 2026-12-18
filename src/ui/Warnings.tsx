@@ -12,7 +12,8 @@ function Warning({ warning }: { warning: ParseWarning }) {
 }
 
 /** Keep the first skipped continuation or game visible, even when a minor warning came first. */
-export function Warnings({ warnings }: { warnings: ParseWarning[] }) {
+/** onReplace: a partial import offers the repertoire's Replace, for a corrected file. */
+export function Warnings({ warnings, onReplace }: { warnings: ParseWarning[]; onReplace?(): void }) {
   if (!warnings.length) return null
   const [primary, ...skipped] = warnings.filter((w) => w.skipped)
   const rest = primary ? skipped.concat(warnings.filter((w) => !w.skipped)) : warnings
@@ -24,6 +25,13 @@ export function Warnings({ warnings }: { warnings: ParseWarning[] }) {
           <p>
             <Warning warning={primary} />
           </p>
+          {onReplace && (
+            <p>
+              <button type="button" className="link" onClick={onReplace}>
+                Replace with a corrected PGN…
+              </button>
+            </p>
+          )}
         </>
       )}
       {rest.length > 0 && (

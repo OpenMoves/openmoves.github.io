@@ -5,7 +5,7 @@ import { openingPreview, searchOpenings, type OpeningStudy } from '../openings'
 import { useSlotUpload } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { Board } from './Board'
-import { BoardEvalLine, EvalBoardFrame, EvalFrame, EvalLine } from './Evaluation'
+import { EvalFrame, EvalLine } from './Evaluation'
 import { plural, sideName } from './format'
 
 export function BrowseOpenings() {
@@ -193,10 +193,9 @@ export function OpeningPicker({
         tabIndex={inline && matches.length ? 0 : undefined}
         onKeyDown={(e) => {
           if (!inline || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || !(e.target instanceof HTMLButtonElement)) return
-          // Up and down stay in the same column: Analyze to Analyze, Evaluation to Evaluation,
-          // Import to Import. Other buttons (Try again) keep their keys.
+          // Up and down stay in the same column: Analyze to Analyze, Import to Import. Other
+          // buttons (Try again) keep their keys.
           const column = e.target.classList.contains('opening-analyze') ? '.opening-analyze'
-            : e.target.matches('.opening-eval .eval-toggle') ? '.opening-eval .eval-toggle'
             : e.target.parentElement?.parentElement === e.currentTarget ? ':scope > li > button'
             : null
           if (!column) return
@@ -313,9 +312,7 @@ const OpeningDetails = memo(function OpeningDetails({ study, inline, onAnalyze }
 }) {
   const preview = useMemo(() => openingPreview(study.moves), [study.moves])
   const analyze = useRef<HTMLButtonElement>(null)
-  // This preview's own evaluation: off until its switch is used, never shared with the other
-  // previews or the Analyze dialog, and released when the preview leaves the list.
-  const [evaluating, setEvaluating] = useState(false)
+  // No engine in the list: Analyze opens the position with its evaluation.
   return (
     <>
       {/* A pointer shortcut. The Analyze button is the same action for keyboards and screen readers. */}
@@ -325,9 +322,7 @@ const OpeningDetails = memo(function OpeningDetails({ study, inline, onAnalyze }
         title="Analyze this position"
         onClick={() => onAnalyze(study, analyze.current)}
       >
-        <EvalBoardFrame on={evaluating} fen={preview.fen} orientation={study.color} compact>
-          <Board fen={preview.fen} orientation={study.color} coordinates={false} />
-        </EvalBoardFrame>
+        <Board fen={preview.fen} orientation={study.color} coordinates={false} />
       </div>
       <div className="opening-info">
         <h3>{study.name}</h3>
@@ -356,13 +351,6 @@ const OpeningDetails = memo(function OpeningDetails({ study, inline, onAnalyze }
             {study.author}&nbsp;↗
           </a>
         </div>
-        <BoardEvalLine
-          className="opening-eval"
-          on={evaluating}
-          onToggle={() => setEvaluating((on) => !on)}
-          fen={preview.fen}
-          label={`Evaluation of ${study.name} after ${preview.notation}`}
-        />
       </div>
     </>
   )

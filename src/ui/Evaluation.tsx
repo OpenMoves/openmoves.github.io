@@ -112,26 +112,6 @@ export function EvalLine({ area, fen }: { area: EvalArea; fen: string }) {
   )
 }
 
-/**
- * The switch and score of one board that doesn't share an area's switch. `label` names the
- * board, so a list of them stays distinguishable. Unmounting releases the position.
- */
-export function BoardEvalLine({ on, onToggle, fen, label, className }: {
-  on: boolean
-  onToggle(): void
-  fen: string
-  label: string
-  className?: string
-}) {
-  const id = useId()
-  return (
-    <div className={className ? 'eval-line ' + className : 'eval-line'}>
-      <EvalSwitch on={on} onToggle={onToggle} label={label} describedBy={on ? id : undefined} />
-      {on && <EvalReadout id={id} fen={fen} />}
-    </div>
-  )
-}
-
 export function EvalSwitch({ area, on, describedBy, onToggle, label }: {
   /** The shared switch it flips. */
   area?: EvalArea

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoadedDoc } from '../src/doc'
 import { exportPgn } from '../src/export'
-import { commitReduction, openPractice, openPracticeReduction, openReduce, reductionState, type Opened } from '../src/pages/actions'
+import { commitReduction, openPractice, openPracticeReduction, openReduce, reductionState, replaceLosses, type Opened } from '../src/pages/actions'
+import { buildDeck } from '../src/practice/deck'
 import { buildLines } from '../src/practice/lines'
+import { quizPositions } from '../src/practice/quiz'
 import { setMove } from '../src/repertoire'
 import * as router from '../src/router'
 import { makeBackup, parseBackup, restoreBackup } from '../src/storage/backup'
@@ -224,5 +226,75 @@ describe('reversible reductions', () => {
     await expect(commitReduction(doc, state, why === 'invalid' ? '1.e4 e5 2.Qz9 *' : undefined)).rejects.toThrow()
     expect((await makeBackup(kv, null)).data).toEqual(before.data)
     expect(router.navigate).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps reduced-away lines through repeated reductions, a backup and restore, and brings them back one at a time', async () => {
+    // Every White move is unique, so each line can be told apart by its moves.
+    const book = '1.e4 e5 (1...c5 2.c3) (1...e6 2.d4 d5 3.e5) 2.Nf3 (2.Nc3 Nf6 3.f4) 2...Nc6 3.Bb5 *'
+    const slot = newSlot('w')
+    await slots.saveFile(slots.store(), 'practice', slot, 'Book.pgn', book)
+    // What Study schedules and what Practice asks, as your moves.
+    const offered = async () => {
+      const study = (await lines(slot)).flatMap((line) => line.moves.filter((_, i) => i % 2 === 0).map((m) => m.san))
+      const practice = quizPositions(buildDeck(await lines(slot), null)).flatMap((q) => q.items.map((i) => i.move.san))
+      expect([...new Set(study)].sort()).toEqual([...new Set(practice)].sort())
+      return [...new Set(practice)].sort()
+    }
+    const off = (doc: { rep: { nodes: { san: string; enabled: boolean }[] } }) =>
+      doc.rep.nodes.filter((n) => !n.enabled).map((n) => n.san).sort()
+    expect(await offered()).toEqual(['Bb5', 'Nc3', 'Nf3', 'c3', 'd4', 'e4', 'e5', 'f4'])
+
+    // First reduction: the Study copy loses 2.Nc3; the full book stays for Reduce.
+    const first = opened(await openPracticeReduction(slot)).doc
+    expect(first.original).toBe(book)
+    await commitReduction(first, toggle(first, 'Nc3', false))
+    expect(await offered()).toEqual(['Bb5', 'Nf3', 'c3', 'd4', 'e4', 'e5'])
+    expect((await slots.readPracticeSource(slots.store(), slot))?.text).toBe(book)
+
+    // Reopened later (as after a reload): 2.Nc3 is shown switched off, and a second reduction adds to it.
+    const second = opened(await openPracticeReduction(slot)).doc
+    expect(second.original).toBe(book)
+    expect(off(second)).toEqual(['Nc3'])
+    await commitReduction(second, toggle(second, 'e6', false))
+    expect(await offered()).toEqual(['Bb5', 'Nf3', 'c3', 'e4'])
+    expect((await slots.readReduceState(slots.store(), slot, 'practice'))?.disabled).toHaveLength(2)
+
+    // A backup carries the full book and both switches.
+    const restored = memoryKV(true)
+    await restoreBackup(restored, null, parseBackup(JSON.stringify(await makeBackup(slots.store(), null))))
+    vi.mocked(slots.store).mockReturnValue(restored)
+    expect(await offered()).toEqual(['Bb5', 'Nf3', 'c3', 'e4'])
+
+    // Undo the reductions separately: each line comes back on its own.
+    const third = opened(await openPracticeReduction(slot)).doc
+    expect(off(third)).toEqual(['Nc3', 'e6'])
+    await commitReduction(third, toggle(third, 'Nc3', true))
+    expect(await offered()).toEqual(['Bb5', 'Nc3', 'Nf3', 'c3', 'e4', 'f4'])
+    const fourth = opened(await openPracticeReduction(slot)).doc
+    expect(off(fourth)).toEqual(['e6'])
+    await commitReduction(fourth, toggle(fourth, 'e6', true))
+    expect(await offered()).toEqual(['Bb5', 'Nc3', 'Nf3', 'c3', 'd4', 'e4', 'e5', 'f4'])
+    expect(off(opened(await openPracticeReduction(slot)).doc)).toEqual([])
+    expect(dialogs.ask).not.toHaveBeenCalled()
+  })
+
+  it('names what replacing the file would drop: lines kept for Reduce and responses added in Review', async () => {
+    const kv = slots.store()
+    const slot = newSlot('w')
+    await slots.saveFile(kv, 'practice', slot, 'My book.pgn', white)
+    expect(await replaceLosses(slot, '1.c4 e5 *')).toEqual({ switchedOff: false, added: [] })
+    const first = opened(await openPracticeReduction(slot)).doc
+    await commitReduction(first, toggle(first, 'd4', false))
+    expect(await replaceLosses(slot, white)).toEqual({ switchedOff: true, added: [] })
+    // Once every move is back on, nothing kept for Reduce is lost.
+    const second = opened(await openPracticeReduction(slot)).doc
+    await commitReduction(second, toggle(second, 'd4', true))
+    expect(await replaceLosses(slot, '1.c4 e5 *')).toEqual({ switchedOff: false, added: [] })
+
+    const addition = '[Event "OpenMoves addition"]\n[ChapterName "Reply to 1…c5"]\n\n1.e4 c5 2.Nf3 *'
+    const added = newSlot('w')
+    await slots.saveFile(kv, 'practice', added, 'Added.pgn', `[Event "Book"]\n\n${black.replace('1...c5 2.Nf3 d6', '1...d5')}\n\n${addition}`)
+    expect(await replaceLosses(added, '1.e4 e5 *')).toEqual({ switchedOff: false, added: ['Reply to 1…c5'] })
+    expect(await replaceLosses(added, `1.e4 e5 *\n\n${addition}`)).toEqual({ switchedOff: false, added: [] })
   })
 })

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
 import {
   DEFAULT_PRACTICE,
   DefaultsChangedError,
@@ -10,6 +10,7 @@ import {
 } from '../storage/slots'
 import { PRACTICE_DEFAULTS_KEY } from '../storage/keys'
 import { confirm } from '../ui/dialogs'
+import { Tip } from '../ui/Tip'
 import { ADVANCE_DELAYS, PAUSES, PLAYBACK_SPEEDS, playbackSpeed } from './playback'
 import { previewSounds, stopSounds, unlockAudio } from './sound'
 import { MAX_RETRY_GAP } from './srs'
@@ -29,16 +30,20 @@ function Choice<T extends string | number>({
   value,
   options,
   change,
+  tip,
 }: {
   label: string
   value: T
   options: readonly Option<T>[]
   change(v: T): void
+  /** A short explanation behind a circled "!" next to the label. */
+  tip?: ReactNode
 }) {
   const id = useId()
+  const name = <label htmlFor={id}>{label}</label>
   return (
     <div className="training-option">
-      <label htmlFor={id}>{label}</label>
+      {tip ? <span className="training-label">{name}{tip}</span> : name}
       <select
         id={id}
         value={value}
@@ -72,36 +77,6 @@ const gaps = Array.from(
 )
 const delays: Option<number>[] = [[0, 'Automatic'], ...ADVANCE_DELAYS.map((ms) => [ms, ms / 1000 + ' s'] as const)]
 const pauses = PAUSES.map((ms, i) => [ms, ['Short', 'Normal', 'Long', 'Extra long'][i]] as const)
-
-export function StartOptions({ settings: s, onSettings }: Pick<Props, 'settings' | 'onSettings'>) {
-  const update = (patch: Partial<PracticeSettings>) => onSettings({ ...s, ...patch })
-  return (
-    <div className="start-options">
-      <Choice
-        label="Before a new move"
-        value={s.newMoveStart ?? 'play'}
-        options={[
-          ['play', 'Warm up from start'],
-          ['watch', 'Watch from start'],
-          ['skip', 'Direct to position'],
-        ]}
-        change={(newMoveStart) => update({ newMoveStart })}
-      />
-      <Choice
-        label="Before a review"
-        value={s.replayScope ?? 'two'}
-        options={[
-          ['last', 'Replay last branch'],
-          ['two', 'Replay last 2 branches'],
-          ['full', 'Watch from start'],
-          ['play', 'Warm up from start'],
-          ['skip', 'Direct to position'],
-        ]}
-        change={(replayScope) => update({ replayScope })}
-      />
-    </div>
-  )
-}
 
 /** Shared by setup and the live session. Only the chapter selection is file-specific. */
 export function TrainingControls({ deepest, titles, settings: s, onSettings, onReset }: Props) {
@@ -179,14 +154,39 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
           </div>
         </details>
       )}
-      <Choice
-        label="Playback speed"
-        value={playbackSpeed(s.playbackSpeed)}
-        options={PLAYBACK_SPEEDS.map((v) => [v, v + '×'] as const)}
-        change={(playbackSpeed) => update({ playbackSpeed })}
-      />
       <details className="training-groups">
         <summary>Advanced settings</summary>
+        <details>
+          <summary>Playback</summary>
+          <Choice
+            label="Before a new move"
+            value={s.newMoveStart ?? 'play'}
+            options={[
+              ['play', 'Warm up from start'],
+              ['watch', 'Watch from start'],
+              ['skip', 'Direct to position'],
+            ]}
+            change={(newMoveStart) => update({ newMoveStart })}
+          />
+          <Choice
+            label="Before a review"
+            value={s.replayScope ?? 'two'}
+            options={[
+              ['last', 'Replay last branch'],
+              ['two', 'Replay last 2 branches'],
+              ['full', 'Watch from start'],
+              ['play', 'Warm up from start'],
+              ['skip', 'Direct to position'],
+            ]}
+            change={(replayScope) => update({ replayScope })}
+          />
+          <Choice
+            label="Playback speed"
+            value={playbackSpeed(s.playbackSpeed)}
+            options={PLAYBACK_SPEEDS.map((v) => [v, v + '×'] as const)}
+            change={(playbackSpeed) => update({ playbackSpeed })}
+          />
+        </details>
         <details>
           <summary>Hints</summary>
           <Toggle label="Show new moves" checked={s.showNew} change={(showNew) => update({ showNew })} />
@@ -238,6 +238,12 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
                   [6, '6 changed squares'],
                 ]}
                 change={(compareSquares) => update({ compareSquares })}
+                tip={
+                  <Tip label="About changed squares">
+                    The number of squares whose contents differ between two positions. Lookalikes that differ on
+                    more squares aren’t compared.
+                  </Tip>
+                }
               />
             </>
           )}
@@ -249,6 +255,12 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
             value={s.retryGap ?? 2}
             options={gaps}
             change={(retryGap) => update({ retryGap })}
+            tip={
+              <Tip label="About question gaps">
+                Both gaps count the other questions asked before a missed move, or one you were shown, comes up
+                again. A small selection can make them shorter.
+              </Tip>
+            }
           />
           <Choice
             label="After a shown move"

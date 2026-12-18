@@ -14,6 +14,8 @@ import { memoryKV } from '../src/storage/kv'
 import { DEFAULT_PRACTICE, type PracticeSettings } from '../src/storage/slots'
 import { evaluationOn, setEvaluation } from '../src/engine/evaluation'
 import { ToolNav } from '../src/ui/Chrome'
+import { PracticeLine } from '../src/ui/SlotCard'
+import { summarize, type Progress } from '../src/practice/srs'
 
 const WHITE = `[Event "Open Sicilian"]
 1.e4 c5 2.Nf3 d6 (2...Nc6 3.d4) 3.d4 cxd4 4.Nxd4 *
@@ -261,7 +263,7 @@ describe('practice screen', () => {
 
   it('describes the scope it uses', () => {
     const titles = ['A', 'B', 'C']
-    expect(scopeText(DEFAULT_PRACTICE, titles)).toBe('Whole lines · All 3 chapters')
+    expect(scopeText(DEFAULT_PRACTICE, titles)).toBe('All moves · All 3 chapters')
     expect(scopeText({ ...DEFAULT_PRACTICE, maxMove: 8, chapters: [0, 2] }, titles)).toBe('Up to move 8 · 2 of 3 chapters')
     expect(scopeText({ ...DEFAULT_PRACTICE, maxMove: 4 }, ['Only'])).toBe('Up to move 4')
   })
@@ -272,7 +274,6 @@ describe('practice screen', () => {
         color: 'w',
         doc: doc(WHITE, 'w', settings),
         guard: { kv: memoryKV(true), check: async () => true } as never,
-        onBack() {},
       }),
     )
     const html = render(DEFAULT_PRACTICE)
@@ -280,10 +281,36 @@ describe('practice screen', () => {
     expect(html).toMatch(/<h2 id="practice-title">Practice<\/h2>/)
     expect(html).toMatch(/id="start-practice">Practice 7 positions →/)
     expect(html).toMatch(/aria-current="page">Study</)
+    // The repertoire page's way out are links, so they open in a new tab and show their address.
+    expect(html).toMatch(/<a class="btn ghost" href="#\/practice">← All repertoires<\/a>/)
+    expect(html).toMatch(/<a class="btn" href="#\/reduce\/white(\/[^"/]+)?\/practice">Reduce this repertoire<\/a>/)
+    expect(html).toMatch(/<a class="btn" id="review-games" href="#\/games\/white(\/[^"/]+)?">Review mistakes<\/a>/)
     expect(html).not.toMatch(/>Practice<\/a>/)
     const empty = render({ ...DEFAULT_PRACTICE, chapters: [] })
     expect(empty).not.toContain('start-practice')
     expect(empty).toContain('No positions to practice in this selection.')
+  })
+
+  it.each([['w', 'White'], ['b', 'Black']] as const)('counts %s moves in the library as the repertoire page does', (color, side) => {
+    const pgn = color === 'w' ? WHITE : BLACK
+    const settings = { ...DEFAULT_PRACTICE, chapters: [0] }
+    const page = renderToStaticMarkup(
+      createElement(PracticeScreen, { color, doc: doc(pgn, color, settings), guard: { kv: memoryKV(true), check: async () => true } as never }),
+    )
+    const { deck } = setup(pgn, color, settings)
+    const now = Date.now()
+    const card = (items: typeof deck, progress: Progress = {}) => renderToStaticMarkup(
+      createElement(PracticeLine, {
+        info: { slot: { color }, meta: { fileName: 'Synthetic.pgn', hash: '', size: 0, savedAt: now }, review: null, practice: summarize(items, progress, now) },
+      }),
+    ).match(/<p class="slot-stats">(.*?)<\/p>/)![1].replace(/<[^>]+>/g, '')
+    // Both count your own moves in the chosen chapters, one per position.
+    expect(page).toContain(`<span class="muted">${deck.length} ${side} moves</span>`)
+    expect(card(deck)).toBe(`${deck.length} new ${side} moves`)
+    const learned = { [deck[0].key]: { due: now + 86_400_000 } } as unknown as Progress
+    expect(card(deck, learned)).toBe(`${deck.length} ${side} moves · ${deck.length - 1} new · 1 up to date`)
+    expect(card(deck.slice(0, 1))).toBe(`1 new ${side} move`)
+    expect(card(deck.slice(0, 1), learned)).toBe(`1 ${side} move · 1 up to date`)
   })
 })
 

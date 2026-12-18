@@ -164,7 +164,11 @@ export function ImportPanel({
               setPasted(e.target.value)
               if (error) clearError()
             }}
-            placeholder={'[Event "My repertoire"]\n\n1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *'}
+            placeholder={
+              color === 'b'
+                ? '[Event "My repertoire"]\n\n1. e4 c5 (1. d4 Nf6 2. c4 e6) 2. Nf3 d6 *'
+                : '[Event "My repertoire"]\n\n1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *'
+            }
             rows={6}
             spellCheck={false}
             aria-label="PGN text"

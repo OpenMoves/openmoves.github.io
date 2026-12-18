@@ -72,7 +72,7 @@ function PracticeSlot({ color, id }: Slot) {
   }, [color, id, attempt])
 
   if (state.kind === 'ready' && state.guard) {
-    return <PracticeScreen color={color} doc={state.doc} guard={state.guard} onBack={() => navigate({ page: 'practice', color: null })} />
+    return <PracticeScreen color={color} doc={state.doc} guard={state.guard} />
   }
   return (
     <LoadingScreen

@@ -452,7 +452,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       <div className="stats" aria-label="Lines and moves kept">
         {unsaved && <span role="status">Unsaved changes</span>}
         <Stat now={stats.lines} was={rep.original.lines} label="lines" />
-        <Stat now={stats.moves} was={rep.original.moves} label="moves" />
+        <Stat now={stats.moves} was={rep.original.moves} label="moves (both sides)" />
         {rep.games.length > 1 && <Stat now={keptChapters} was={rep.games.length} label="chapters" />}
       </div>
       <div className="top-actions">
@@ -472,7 +472,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
               strokeLinejoin="round"
             />
           </svg>
-          Undo
+          <span className="undo-label">Undo</span>
         </button>
         <button className="btn" onClick={() => setDownloadOpen(true)}>
           Download PGN

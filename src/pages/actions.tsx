@@ -143,7 +143,7 @@ export function useSlotUpload(tool: Tool) {
       // changes it before the write, nothing is saved.
       let expected: string | null = null
       if (existing) {
-        const confirmed = await confirmReplace(tool, slot, name, hash)
+        const confirmed = await confirmReplace(tool, slot, name, hash, text)
         if (!confirmed) return
         expected = confirmed.hash
       } else name = uniqueName(await listSlots(store(), tool), side, name)
@@ -173,7 +173,10 @@ async function chooseSide(color: Color, parsed: ParseResult): Promise<Color | nu
       guess.how === 'tag' ? (
         <p>The PGN opens from {sideName(looks)}’s side.</p>
       ) : (
-        <p>{sideName(color)} has more variations in this PGN.</p>
+        <p>
+          Most branches in this PGN are {sideName(looks === 'w' ? 'b' : 'w')} moves, so it looks like a {sideName(looks)}{' '}
+          repertoire.
+        </p>
       ),
     choices: [
       { id: 'cancel', label: 'Cancel', kind: 'ghost' },
@@ -184,20 +187,55 @@ async function chooseSide(color: Color, parsed: ParseResult): Promise<Color | nu
   return id === 'keep' ? color : id === 'switch' ? looks : null
 }
 
+/**
+ * What replacing a Study repertoire's file loses besides its old moves: the lines kept for
+ * Reduce (its full source and switches), when any move is switched off, and the responses
+ * added in Review that the new file doesn't have.
+ */
+export async function replaceLosses(slot: Slot, text: string): Promise<{ switchedOff: boolean; added: string[] }> {
+  const kv = store()
+  const [source, state, current] = await Promise.all([
+    readPracticeSource(kv, slot),
+    readReduceState(kv, slot, 'practice'),
+    readText(kv, 'practice', slot),
+  ])
+  const base = source?.text ?? current
+  return {
+    switchedOff: !!source && !!state?.disabled.length,
+    added: base ? await additionsDroppedBy(base, text) : [],
+  }
+}
+
 /** The hash of the file being replaced (null when the slot is empty), or null to cancel. */
-async function confirmReplace(tool: Tool, slot: Slot, fileName: string, hash: string): Promise<{ hash: string | null } | null> {
+async function confirmReplace(
+  tool: Tool,
+  slot: Slot,
+  fileName: string,
+  hash: string,
+  text: string,
+): Promise<{ hash: string | null } | null> {
   const meta = await readMeta(store(), tool, slot)
   if (!meta || meta.hash === hash) return { hash: meta?.hash ?? null }
+  const lost = tool === 'practice' ? await replaceLosses(slot, text) : { switchedOff: false, added: [] }
   const ok = await confirm({
     title: 'Replace repertoire?',
     body: (
-      <p>
-        <strong>{fileName}</strong> will replace <strong>{meta.fileName}</strong>.{' '}
-        {tool === 'reduce' ? 'Edits and review progress will reset.' : 'Shared moves keep their progress.'}
-      </p>
+      <>
+        <p>
+          <strong>{fileName}</strong> will replace <strong>{meta.fileName}</strong>.{' '}
+          {tool === 'reduce' ? 'Edits and review progress will reset.' : 'Shared moves keep their progress.'}
+        </p>
+        {lost.switchedOff && <p>Moves switched off in Reduce aren’t kept. The new file is studied in full.</p>}
+        {lost.added.length > 0 && (
+          <p>
+            {lost.added.length === 1 ? 'A response added in Review isn’t' : `${lost.added.length} responses added in Review aren’t`}{' '}
+            in the new file and will be removed: {lost.added.join(', ')}.
+          </p>
+        )}
+      </>
     ),
     ok: 'Replace',
-    danger: tool === 'reduce',
+    danger: tool === 'reduce' || lost.switchedOff || lost.added.length > 0,
   })
   return ok ? { hash: meta.hash } : null
 }

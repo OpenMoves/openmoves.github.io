@@ -10,7 +10,7 @@ import {
   whiteShare,
   type EvalArea,
 } from '../src/engine/evaluation'
-import { BoardEvalLine, EvalBarView, EvalBoardFrame, EvalFrame, EvalLine, Readout } from '../src/ui/Evaluation'
+import { EvalBarView, EvalBoardFrame, EvalFrame, EvalLine, Readout } from '../src/ui/Evaluation'
 import { OpeningPicker } from '../src/ui/BrowseOpenings'
 
 vi.hoisted(() => vi.stubGlobal('localStorage', undefined))
@@ -208,7 +208,7 @@ describe('switches', () => {
 })
 
 describe('opening previews', () => {
-  it('give every preview its own named switch, off, with no bar, score or engine until it is used', () => {
+  it('keep the list free of evaluation switches, bars and engines: Analyze opens the evaluation', () => {
     const areas: EvalArea[] = ['practice', 'quiz', 'drill', 'analysis', 'reduce', 'openings']
     for (const color of ['w', 'b'] as const) {
       const html = renderToStaticMarkup(
@@ -216,18 +216,16 @@ describe('opening previews', () => {
       )
       const items = html.split('<li').slice(1).filter((li) => li.includes('opening-preview'))
       expect(items.length).toBeGreaterThan(5)
-      const labels = items.map((li) => /role="switch" aria-checked="false" aria-label="([^"]+)"/.exec(li)?.[1])
-      // One switch per preview, inside the item, named after its study and moves.
-      expect(labels.every((label) => label?.startsWith('Evaluation of '))).toBe(true)
-      expect(new Set(labels).size).toBe(items.length)
-      expect(items.every((li) => li.split('role="switch"').length === 2)).toBe(true)
+      // One Analyze button per preview, named after its study and moves, and no switch.
+      expect(items.every((li) => /aria-label="Analyze [^"]+ after [^"]+"/.test(li))).toBe(true)
+      expect(html).not.toContain('role="switch"')
       expect(html).not.toMatch(/eval-bar|eval-readout|data-bar/)
     }
     expect(areas.map(evaluationOn)).toEqual([false, false, false, false, false, false])
     expect(FakeWorker.all).toEqual([])
   })
 
-  it('frame a preview with a thin bar only while its own switch is on, keeping the board element', () => {
+  it('frame a compact board with a thin bar only while its switch is on, keeping the board element', () => {
     const board = createElement('svg', { className: 'board', 'data-board': 'kept' })
     const frame = (on: boolean) =>
       renderToStaticMarkup(createElement(EvalBoardFrame, { on, fen: START, orientation: 'b', compact: true, children: board }))
@@ -237,11 +235,6 @@ describe('opening previews', () => {
     expect(frame(true)).toMatch(
       /^<div class="eval-frame" data-bar="" data-compact=""><div class="eval-bar" data-orientation="black"[^]*?<\/div><\/div><div class="eval-board"><svg class="board" data-board="kept"><\/svg><\/div><\/div>$/,
     )
-    const line = (on: boolean) =>
-      renderToStaticMarkup(createElement(BoardEvalLine, { on, onToggle() {}, fen: START, label: 'Evaluation of Test after 1.e4' }))
-    expect(line(false)).toContain('role="switch" aria-checked="false" aria-label="Evaluation of Test after 1.e4"')
-    expect(line(false)).not.toContain('eval-readout')
-    expect(line(true)).toMatch(/aria-checked="true" aria-label="Evaluation of Test after 1.e4" aria-describedby="([^"]+)"[^]*class="eval-readout" id="\1"/)
     expect(FakeWorker.all).toEqual([])
   })
 })

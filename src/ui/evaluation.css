@@ -158,31 +158,10 @@
   background: linear-gradient(to bottom, transparent calc(50% - 0.5px), rgb(127 127 127 / 0.85) 0 calc(50% + 0.5px), transparent 0);
 }
 
-/* Opening-list previews: nothing runs until a preview's own switch is turned on.
-   Analyze still opens one position, larger, in a dialog. */
+/* Opening-list previews never run the engine. Analyze opens one position, larger, in a
+   dialog with its evaluation. */
 .opening-preview {
   cursor: pointer;
-}
-.opening-eval.eval-line {
-  gap: 0 0.6rem;
-  margin-top: 0.2rem;
-  min-height: 1.5rem;
-  font-size: 0.8rem;
-}
-.opening-eval .eval-toggle {
-  gap: 0.35rem;
-  min-height: 1.5rem;
-  font-weight: 600;
-}
-.opening-eval .eval-score {
-  min-width: 0;
-  font-size: 0.9rem;
-}
-/* Narrow inline lists hide their previews; with no board there is nothing to evaluate. */
-@container (max-width: 21rem) {
-  .inline-openings .opening-eval {
-    display: none;
-  }
 }
 .opening-preview:hover .board {
   outline: 2px solid var(--accent);
