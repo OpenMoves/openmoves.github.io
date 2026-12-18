@@ -59,8 +59,9 @@ export class RecentEncounters {
     this.limit = encounterLimit(limit)
   }
 
-  // Providers stream newest first. PGNs specify their tie-breaker separately.
-  add(game: CheckedGame, time: number, order = -game.number) {
+  // Games arrive newest first, so of two at the same time, the first one counts as newer.
+  add(game: CheckedGame, time: number) {
+    const order = -game.number
     for (const { position, ply } of game.encounters ?? []) {
       this.encounters++
       const visits = this.positions.get(position.key)?.visits ?? []
@@ -86,23 +87,3 @@ export class RecentEncounters {
   }
 }
 
-export type FileOrder = 'oldest' | 'newest'
-
-/** Never mix an unknown date with an invented timestamp. If any game lacks
- * a usable day the player must identify the order of the whole file.
- * For days with incomplete timestamps, use the chosen order within that day. */
-export function recentPgn(games: CheckedGame[], order?: FileOrder, limit?: number) {
-  const missing = games.some((game) => game.time == null)
-  const daysWithoutTimes = new Set(games.filter((g) => g.date.length === 10).map((g) => g.date))
-  const byDate = !missing
-  const times = games.map((game) => {
-    if (!byDate) return 0
-    if (daysWithoutTimes.has(game.date.slice(0, 10))) return Date.parse(game.date.slice(0, 10) + 'T00:00:00Z')
-    return game.time!
-  })
-  const tied = new Set(times).size !== times.length
-  if (missing && games.length > 1 && !order) return { missing, tied, summary: null }
-  const recent = new RecentEncounters(limit)
-  games.forEach((game, i) => recent.add(game, times[i], order === 'newest' ? -game.number : game.number))
-  return { missing, tied, summary: recent.summary() }
-}

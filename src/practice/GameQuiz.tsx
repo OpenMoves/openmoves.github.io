@@ -10,34 +10,6 @@ import { playFor, unlockFor } from './sound'
 import { useAutoAdvance } from './useAutoAdvance'
 import './gameQuiz.css'
 
-export function GameMode({ quiz, disabled, onChange }: {
-  quiz?: boolean
-  disabled?: boolean
-  onChange?(quiz: boolean): void
-}) {
-  return (
-    <div role="group" aria-label="Result mode" className="game-mode">
-      {['Learn', 'Quiz'].map((label) => {
-        const isQuiz = label === 'Quiz'
-        return (
-          <label key={label}>
-            <input
-              type="radio"
-              name="game-mode"
-              value={label}
-              disabled={disabled}
-              defaultChecked={onChange ? undefined : !isQuiz}
-              checked={onChange ? !!quiz === isQuiz : undefined}
-              onChange={() => onChange?.(isQuiz)}
-            />
-            {label}
-          </label>
-        )
-      })}
-    </div>
-  )
-}
-
 /** Your answer: right, wrong, still being checked, or impossible to check, with a `note`: after a
  * wrong answer, what was expected; for one that can't be checked, why. */
 export interface QuizVerdict {

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { parsePgn, parsePgnAsync } from '../src/pgn/parse'
-import { checkGame, ownerOf } from '../src/practice/gameCheck'
+import { ownerOf } from '../src/practice/gameCheck'
 import { buildRepertoire, moveComments, setMove } from '../src/repertoire'
+import { checkGame } from './pgn'
 
 function repertoire(pgn: string) {
   const { games, warnings } = parsePgn(pgn)
@@ -99,8 +100,8 @@ describe('checking one played game', () => {
   })
 
   it.each([
-    ['', /game PGN with moves/],
-    ['[Event "Empty"]\n*', /game PGN with moves/],
+    ['', /No games with moves/],
+    ['[Event "Empty"]\n*', /No moves/],
     ['1.e4 e5 *\n1.d4 *', /one game/],
     ['1.e4 e5 2.Qz9 *', /Qz9/],
     ['1.d4 d5 2.Qz9 *', /Qz9/],

@@ -3,14 +3,24 @@ import { parsePgn } from '../pgn/parse'
 import type { Color } from '../pgn/types'
 import { buildRepertoire, type Repertoire } from '../repertoire'
 import type { Account } from './accountHistory'
+import { accountId } from './accountRows'
 import { checkLineNames, createLineChecker, playerIssue, readPublicLine, type CheckedGame, type SavedLine } from './gameCheck'
 import type { HistoryGame } from './gameHistory'
 import { usernameKey } from './gameSources'
 import { RecentEncounters, type RecentSummary } from './recent'
 
+/** Where a review's games come from: a Lichess or Chess.com account, or a PGN file uploaded on
+ * the Review page, with your name in its games as the username. */
+export type GameSource = Account | { provider: 'pgn'; username: string; id: string; name: string }
+
+export const sourceKey = (source: GameSource) => source.provider === 'pgn' ? 'pgn/' + source.id : accountId(source)
+
+/** date: when it was played, as the PGN says, for a game without an exact time. */
+export type ReviewGame = HistoryGame & { date?: string }
+
 export interface ReviewSource {
-  account: Account
-  games: HistoryGame[]
+  account: GameSource
+  games: ReviewGame[]
   /** Appended batches can be in arrival order until the account load finishes. */
   live?: boolean
   /** Inclusive start and exclusive end in UTC milliseconds. */
@@ -43,9 +53,9 @@ export function combineBooks(books: Repertoire[]): Repertoire {
 
 // Large histories store some games as raw moves. Reuse recent parses while
 // allowing the browser to reclaim their position strings under memory pressure.
-const parsed = new WeakMap<HistoryGame, { provider: Account['provider']; name: string; pgn: string; line: WeakRef<SavedLine> }>()
+const parsed = new WeakMap<HistoryGame, { provider: GameSource['provider']; name: string; pgn: string; line: WeakRef<SavedLine> }>()
 
-async function readLine(game: HistoryGame, provider: Account['provider'], name: string, signal: AbortSignal) {
+async function readLine(game: HistoryGame, provider: GameSource['provider'], name: string, signal: AbortSignal) {
   const { pgn } = game
   const previous = parsed.get(game)
   const saved = previous?.pgn === pgn && previous.provider === provider && previous.name === name && previous.line.deref()
@@ -136,7 +146,8 @@ export function createReview(rep: Repertoire, color: Color, recent: boolean, lim
         }
         if (time < start || time >= end) continue
         received++
-        const sourceId = provider + ':' + id
+        // A PGN game's id is already its Lichess or Chess.com link, or unique to its file.
+        const sourceId = provider === 'pgn' ? id : provider + ':' + id
         const issue = !id ? 'Missing game ID' : seen.has(sourceId) ? 'Duplicate games' : playerIssue(game, color, name)
         if (issue) {
           skip(issue)
@@ -148,8 +159,11 @@ export function createReview(rep: Repertoire, color: Color, recent: boolean, lim
           continue
         }
         seen.add(sourceId)
-        const date = new Date(time).toISOString().slice(0, 19).replace('T', ' ')
-        const row = { number: ++checked, provider, sourceId, time, date, white, black, error: '', ...check(line) }
+        const date = game.date ?? new Date(time).toISOString().slice(0, 19).replace('T', ' ')
+        const row = {
+          number: ++checked, provider: provider === 'pgn' ? undefined : provider, sourceId, time, date, white, black, error: '',
+          ...check(line),
+        }
         if (visits) visits.add(row, time)
         else rows.push(row)
       }

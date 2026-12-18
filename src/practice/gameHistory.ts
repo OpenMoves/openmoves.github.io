@@ -88,15 +88,6 @@ export function infoOf(data: HistoryData): HistoryInfo {
   return info
 }
 
-/** The index entry as stored (unchecked), to save later only over the same version. */
-export async function readIndex(kv: KV, key: string): Promise<unknown> {
-  try {
-    return await kv.get<unknown>(key)
-  } catch {
-    throw new Error(unreadable)
-  }
-}
-
 /** Another tab restored a backup or deleted all data, so this tab can't save any more (a
  * `StaleDataError`). Saved games may be gone, so nothing is "unchanged"; the page's reload
  * banner says which of the two happened. */

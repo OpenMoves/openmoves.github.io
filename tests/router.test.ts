@@ -25,10 +25,7 @@ describe('routing', () => {
   })
 
   it('keeps Games and its drills addressable with or without a Practice shortcut', () => {
-    for (const path of [
-      '#/games', '#/games/white', '#/games/black/6b306763cbdcdf62',
-      '#/games/search', '#/games/white/6b306763cbdcdf62/search',
-    ]) {
+    for (const path of ['#/games', '#/games/white', '#/games/black/6b306763cbdcdf62']) {
       expect(parseRoute(path).page).toBe('games')
       expect(routeHref(parseRoute(path))).toBe(path)
       expect(parseRoute(path + '/practice')).toEqual({ ...parseRoute(path), drill: true })
@@ -37,14 +34,10 @@ describe('routing', () => {
     expect(parseRoute('#/games/white/bad')).toEqual({ page: 'games', color: null })
   })
 
-  it('opens game analysis for a named or legacy practice slot without leaking search parameters', () => {
-    for (const path of ['#/practice/white/games', '#/practice/black/6b306763cbdcdf62/games']) {
-      expect(parseRoute(path).games).toBe(true)
-      expect(routeHref(parseRoute(path))).toBe(path)
-      const drill = path + '/practice'
-      expect(parseRoute(drill)).toEqual({ ...parseRoute(path), drill: true })
-      expect(routeHref(parseRoute(drill))).toBe(drill)
-    }
+  it('opens Review for links to Study’s old Review mistakes page', () => {
+    expect(parseRoute('#/practice/white/games')).toEqual({ page: 'games', color: 'w' })
+    expect(parseRoute('#/practice/black/6b306763cbdcdf62/games')).toEqual({ page: 'games', color: 'b', id: '6b306763cbdcdf62' })
+    expect(parseRoute('#/practice/black/6b306763cbdcdf62/games/practice')).toEqual({ page: 'games', color: 'b', id: '6b306763cbdcdf62' })
     for (const path of ['#/reduce/white/games', '#/practice/white/bad/games', '#/practice/white/games/other',
       '#/practice/white/bad/games/practice', '#/reduce/white/games/practice']) {
       expect(parseRoute(path).color).toBeNull()

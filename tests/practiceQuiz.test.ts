@@ -168,7 +168,6 @@ describe('practice route', () => {
     for (const path of ['#/practice/white/quiz', '#/practice/black/6b306763cbdcdf62/quiz']) {
       const route = parseRoute(path)
       expect(route).toMatchObject({ page: 'practice', quiz: true })
-      expect(route.games).toBeUndefined()
       expect(routeHref(route)).toBe(path)
       expect(routeHref({ ...route, quiz: undefined })).toBe(path.replace(/\/quiz$/, ''))
     }
@@ -181,7 +180,6 @@ describe('practice route', () => {
       expect(parseRoute(path).quiz).toBeUndefined()
     }
     expect(parseRoute('#/practice/white/quiz/games').color).toBeNull()
-    expect(parseRoute('#/practice/white/6b306763cbdcdf62/games')).toMatchObject({ games: true })
   })
 })
 
@@ -226,10 +224,10 @@ describe('practice screen', () => {
     expect(task).not.toMatch(/Open Sicilian|French|Najdorf|Indian/)
     expect(section(html, 'card drill-stats')).toContain(`Position 1 of ${quiz.length}`)
     expect(html).toContain('Unscored. Your Study schedule doesn’t change.')
-    // Practice, not Study, is the highlighted tool while the quiz is open.
-    expect(html).toMatch(/<a href="#\/practice">Study<\/a><a href="#\/practice\/(white|black)(\/[0-9a-f]+)?\/quiz" aria-current="page">Practice<\/a>/)
+    // Practice is a mode of Study: Study stays the highlighted tool, and the switch goes back to Learn.
+    expect(html).toMatch(/<a href="#\/practice" aria-current="page">Study<\/a>/)
     expect(html.match(/aria-current="page"/g)).toHaveLength(1)
-    expect(html).toContain('End practice')
+    expect(html).toMatch(/<input type="radio" name="game-mode" checked="" value="Practice"\/>Practice/)
     // Reconciled with the engine work: the board offers one explicit evaluation
     // switch, off, with no bar, score or engine until it is used.
     const main = html.match(/<main.*<\/main>/s)?.[0] ?? ''
@@ -278,17 +276,13 @@ describe('practice screen', () => {
     )
     const html = render(DEFAULT_PRACTICE)
     expect(html).toContain('Learn 8 new moves →')
-    expect(html).toMatch(/<h2 id="practice-title">Practice<\/h2>/)
-    expect(html).toMatch(/id="start-practice">Practice 7 positions →/)
+    expect(html).toMatch(/<div role="group" aria-label="Mode" class="game-mode"><label><input type="radio" name="game-mode" checked="" value="Learn"\/>Learn<\/label><label><input type="radio" name="game-mode" value="Practice"\/>Practice<\/label><\/div>/)
     expect(html).toMatch(/aria-current="page">Study</)
     // The repertoire page's way out are links, so they open in a new tab and show their address.
     expect(html).toMatch(/<a class="btn ghost" href="#\/practice">← All repertoires<\/a>/)
     expect(html).toMatch(/<a class="btn" href="#\/reduce\/white(\/[^"/]+)?\/practice">Reduce this repertoire<\/a>/)
     expect(html).toMatch(/<a class="btn" id="review-games" href="#\/games\/white(\/[^"/]+)?">Review mistakes<\/a>/)
     expect(html).not.toMatch(/>Practice<\/a>/)
-    const empty = render({ ...DEFAULT_PRACTICE, chapters: [] })
-    expect(empty).not.toContain('start-practice')
-    expect(empty).toContain('No positions to practice in this selection.')
   })
 
   it.each([['w', 'White'], ['b', 'Black']] as const)('counts %s moves in the library as the repertoire page does', (color, side) => {
@@ -317,14 +311,11 @@ describe('practice screen', () => {
 describe('tool tabs', () => {
   const nav = (props: Parameters<typeof ToolNav>[0]) => renderToStaticMarkup(createElement(ToolNav, props))
 
-  it('highlight Study, and Practice instead while Practice is open', () => {
+  it('highlight Study, with no separate Practice tab', () => {
     const study = nav({ page: 'practice' })
     expect(study).toMatch(/<a href="#\/practice" aria-current="page">Study<\/a>/)
     expect(study).not.toContain('>Practice<')
-    const practice = nav({ page: 'practice', practice: routeHref({ page: 'practice', color: 'b', id: 'a1b2c3d4e5f60718', quiz: true }) })
-    expect(practice).toMatch(/<a href="#\/practice">Study<\/a><a href="#\/practice\/black\/a1b2c3d4e5f60718\/quiz" aria-current="page">Practice<\/a>/)
-    expect(practice.match(/aria-current="page"/g)).toHaveLength(1)
-    expect(practice.match(/<nav.*<\/nav>/s)?.[0].match(/<a /g)).toHaveLength(4)
+    expect(study.match(/<nav.*<\/nav>/s)?.[0].match(/<a /g)).toHaveLength(3)
   })
 
   it('leave the other tools as they were', () => {

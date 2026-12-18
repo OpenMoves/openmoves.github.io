@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { extraAccount, readGameUsername, saveExtraAccount, saveGameUsername, type ExtraAccount } from '../storage/gameUsernames'
 import { StaleDataError } from '../storage/kv'
 import { preference, readWindow, remember, rememberWindow, windowKey } from '../storage/reviewPrefs'
@@ -325,9 +325,6 @@ export function GameAccount({ state, number, duplicate = false, onRemove, autoFo
   const { site, provider, username, included, loaded, busy, reading, valid, progress } = state
   const history = duplicate ? undefined : loaded?.history
   const saved = !!history?.savedAt
-  const dates = loaded?.window.dates
-  const times = loaded?.window.times
-  const fullDays = times?.from === '00:00' && times?.to === '23:59'
   // The first row keeps the plain names it has with one account per site.
   const which = number && number > 1 ? ', account ' + number : ''
   return (
@@ -374,16 +371,38 @@ export function GameAccount({ state, number, duplicate = false, onRemove, autoFo
       {state.unsaved && <span className="warn small">Username change only lasts in this tab.</span>}
       {!!username.trim() && !valid && <span role="alert" className="error">Use letters, digits, underscores or hyphens.</span>}
       {duplicate && <span className="small muted">Already listed above. That row’s checkbox counts it once.</span>}
-      {!duplicate && <AccountDetails state={state} saved={saved} dates={dates} times={times} fullDays={fullDays} />}
+      {!duplicate && <AccountDetails state={state} saved={saved} />}
     </section>
   )
 }
 
-function AccountDetails({ state, saved, dates, times, fullDays }: {
-  state: ReturnType<typeof useAccount>; saved: boolean; dates?: ReviewWindow['dates']; times?: ReviewWindow['times']; fullDays: boolean
-}) {
+/** The dates that count, as "Jan 7 – Feb 29, 2024". Game times are UTC. */
+function rangeText({ dates, times }: ReviewWindow) {
+  const fullDays = times.from === '00:00' && times.to === '23:59'
+  const at = (day: string, time: string) => new Date(`${day}T${fullDays ? '00:00' : time}:00Z`)
+  const start = at(dates.from, times.from)
+  const end = at(dates.to, times.to)
+  // While a date is being typed it can be empty, or after the other one.
+  if (!(start <= end)) return `${dates.from || '…'} – ${dates.to || '…'}`
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC',
+    ...(!fullDays && { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  }).formatRange(start, end)
+}
+
+function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>; saved: boolean }) {
   const { provider, included, loaded, selection, busy, reading, valid, progress } = state
   const history = loaded?.history
+  // One panel opens below the row: the dates that count, or the saved games' options.
+  const [open, setOpen] = useState<'dates' | 'manage' | null>(null)
+  const panel = useId()
+  const manage = (saved || (!!state.error && valid)) && !busy
+  const toggle = (which: 'dates' | 'manage') => ({
+    'aria-expanded': open === which,
+    'aria-controls': open === which ? panel : undefined,
+    onClick: () => setOpen(open === which ? null : which),
+  })
+  const remove = <button type="button" className="link small" onClick={state.remove}>Remove saved games</button>
   return (
     <>
       {(reading || progress || state.message) && (
@@ -393,30 +412,48 @@ function AccountDetails({ state, saved, dates, times, fullDays }: {
         // After a restore or deletion elsewhere, the saved games shown here may no longer exist.
         ? <span className="small error">{state.stale ? 'Not saved · Reload this page' : saved ? 'Update failed · Saved games kept' : 'Load failed'}</span>
         : <details className="small error"><summary>{state.stale ? 'Not saved' : 'Load failed'}</summary>{state.error}</details>)}
-      {loaded && selection && dates && times && (
-        <details className="account-window">
-          <summary>
-            {dates.from}{!fullDays && ' ' + times.from} – {dates.to}{!fullDays && ' ' + times.to} UTC
-          </summary>
+      {/* Saved games that can't be read can still be removed. */}
+      {manage && !loaded && remove}
+      {loaded && selection && (
+        <div className="account-tools">
+          <button type="button" className="date-field" title="Choose which dates count"
+            aria-label={'Dates: ' + rangeText(loaded.window)} {...toggle('dates')}>
+            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+              <rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+              <path d="M2 6.5h12M5.5 1.75v2.5M10.5 1.75v2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+            </svg>
+            <span>{rangeText(loaded.window)}</span>
+            <svg className="date-chevron" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
+          {manage && (
+            <button type="button" className="btn small account-more" title="Manage saved games"
+              aria-label="Manage saved games" {...toggle('manage')}>
+              ⋯
+            </button>
+          )}
+        </div>
+      )}
+      {loaded && selection && open === 'dates' && (
+        <div className="account-window" id={panel}>
           <GameDateRange
             query={selection.query}
             bounds={loaded.bounds}
             range={selection.range}
             disabled={false}
-            times={times}
+            times={loaded.window.times}
             onChange={({ from, to }) => state.change({ dates: { from, to } })}
             onTime={(times) => state.change({ times })}
           />
-          {saved && history && <p className="muted small">Saved {localStamp(history.savedAt)}</p>}
-        </details>
+        </div>
       )}
-      {selection?.error && !selection.range.error && <span role="alert" className="error">{selection.error}</span>}
-      {(saved || (state.error && valid)) && !busy && (
-        <details className="account-manage">
-          <summary>Manage saved games</summary>
-          {saved && (
+      {loaded && manage && open === 'manage' && (
+        <div className="account-manage" id={panel}>
+          {saved && history && (
             <>
               <p className="small muted">
+                Saved {localStamp(history.savedAt)}.{' '}
                 {provider === 'lichess'
                   ? 'Updates revisit unfinished games. For older corrections, recheck all public games.'
                   : 'Archives can be delayed. Recheck all months for older corrections.'}
@@ -424,9 +461,10 @@ function AccountDetails({ state, saved, dates, times, fullDays }: {
               <button type="button" className="btn small" onClick={() => void state.load(true)}>Recheck all history</button>
             </>
           )}
-          <button type="button" className="link small" onClick={state.remove}>Remove saved games</button>
-        </details>
+          {remove}
+        </div>
       )}
+      {selection?.error && !selection.range.error && <span role="alert" className="error">{selection.error}</span>}
     </>
   )
 }

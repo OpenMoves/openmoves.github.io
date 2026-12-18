@@ -1,15 +1,14 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
-import { accountId, countRows } from '../practice/accountRows'
+import { countRows } from '../practice/accountRows'
 import { GameAccount, useAccount } from '../practice/GameAccount'
-import { GameChecker } from '../practice/GameChecker'
 import { providers, type Provider } from '../practice/gameSources'
-import { GameMode } from '../practice/GameQuiz'
 import { GameResults, type GameBatch } from '../practice/GameResults'
 import type { CheckedGame } from '../practice/gameCheck'
 import { OpponentDeviations, type BookPart } from '../practice/DeviationReview'
 import { AdvancedSettings, ComparisonMode, ReplyWindowSettings, useEncounterSetting, useReplyWindow } from '../practice/ReviewOptions'
-import { combineBooks, createReview, extendsReview, type ReviewSource } from '../practice/reviewGames'
+import { PgnFiles, usePgnFiles } from '../practice/PgnFileCards'
+import { combineBooks, createReview, extendsReview, sourceKey, type ReviewSource } from '../practice/reviewGames'
 import { StartingBoard } from '../practice/reviewParts'
 import type { Repertoire } from '../repertoire'
 import { navigate, routeHref, type Route } from '../router'
@@ -17,6 +16,7 @@ import { EXTRA_ACCOUNTS, readExtraAccounts, saveExtraAccount } from '../storage/
 import { preference, remember } from '../storage/reviewPrefs'
 import { type PracticeSettings, type SlotInfo } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
+import { ModeSwitch } from '../ui/ModeSwitch'
 import { repertoireName, sideName } from '../ui/format'
 import { openPractice, useSlotInfos } from './actions'
 import { LoadingScreen, useTitle } from './common'
@@ -151,12 +151,8 @@ function Workspace({ route, infos, refresh }: { route: Route; infos: SlotInfo[];
     <div className="start">
       <AppHeader page="games" />
       <main className="start-main game-page games-hub">
-        {route.search && book ? (
-          <CustomSearch route={route} book={book} color={color} onChanged={() => void refresh()} />
-        ) : (
-          <SavedReview book={book} route={route} color={color} controls={controls} hasBooks={!!books.length}
-            onChanged={() => void refresh()} />
-        )}
+        <SavedReview book={book} route={route} color={color} controls={controls} hasBooks={!!books.length}
+          onChanged={() => void refresh()} />
       </main>
       <Footer />
     </div>
@@ -168,13 +164,11 @@ function ReviewHeading({ route, color, children }: { route: Route; color: Color;
     <header className="setup-head">
       <div className="setup-title">
         <h1>Review mistakes</h1>
-        {(route.drill || route.search) && <span className="muted">{sideName(color)}</span>}
+        {route.drill && <span className="muted">{sideName(color)}</span>}
       </div>
       <div className="setup-actions">
         {route.drill ? (
           <button className="btn" onClick={() => history.back()}>← Back to results</button>
-        ) : route.search ? (
-          <a className="btn" href={routeHref({ ...route, search: undefined })}>← Saved games</a>
         ) : (
           <>
             {route.color && (
@@ -201,18 +195,6 @@ function useDrill(route: Route, batch: GameBatch | null, change: (batch: GameBat
     navigate({ ...route, drill: true })
   }
   return { practicing, start }
-}
-
-function CustomSearch({ route, book, color, onChanged }: { route: Route; book: Book; color: Color; onChanged(): void }) {
-  const [batch, setBatch] = useState<GameBatch | null>(null)
-  const drill = useDrill(route, batch, setBatch)
-  return (
-    <>
-      <ReviewHeading route={route} color={color} />
-      <GameChecker {...book} color={color} batch={batch} setBatch={setBatch}
-        practicing={drill.practicing} onPractice={drill.start} onChanged={onChanged} />
-    </>
-  )
 }
 
 function siteMessage(site: string, message: string) {
@@ -338,7 +320,6 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   const [notice, setNotice] = useState('')
   const dismissed = useDismissed()
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 800px)').matches)
-  const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
   const filters = useRef<HTMLElement>(null)
@@ -354,27 +335,28 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   }, [])
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
-  const reading = included.some((a) => a.reading)
+  const pgn = usePgnFiles()
+  const reading = included.some((a) => a.reading) || pgn.list.some(({ file, games }) => file.included && !games)
   const invalid = included.some((a) => a.selection?.error)
-  const busy = accounts.some((a) => a.busy)
   const loading = included.filter(a => a.busy).map(siteOf).join(' + ')
   const missing = included.filter((a) => !a.selection && !a.busy && !a.reading).map(siteOf).join(', ')
+  const unnamed = pgn.list.filter(({ file, games, player }) => file.included && games && !player).map(({ file }) => file.name).join(', ')
 
   // Account snapshots change during a load. A filter change is a new comparison,
   // while another batch for the same choices must keep the user's board mounted.
   const selections = useSameItems(included.flatMap((a) => a.selection ? [a.selection] : []))
-  const filterKey = JSON.stringify(included.map(a => [
+  const filterKey = JSON.stringify([...included.map(a => [
     a.provider, a.username.trim(), a.selection?.source.start ?? 0, a.selection?.source.end ?? Infinity,
-  ]))
+  ]), ...pgn.sources.map(s => [sourceKey(s.account), s.account.username])])
   // Opponent deviations apply the encounter limit on screen: changing it compares nothing again.
   const compareLimit = opponent ? undefined : limit
   const compare = useMemo(() => book && createReview(book.rep, color, !opponent, compareLimit, opponent),
     [book, color, compareLimit, opponent, filterKey])
   const job = useMemo(() => {
     if (!compare || invalid) return null
-    const sources: ReviewSource[] = selections.map((selection) => selection.source)
+    const sources: ReviewSource[] = [...selections.map((selection) => selection.source), ...pgn.sources]
     return sources.length ? { sources, compare, color } : null
-  }, [selections, compare, color, invalid])
+  }, [selections, pgn.sources, compare, color, invalid])
   // Finish a valid prefix even if more games arrive during a slow comparison.
   // The next pass takes only the newest pending snapshot. Changed filters,
   // withdrawn records and other non-prefix replacements invalidate it at once.
@@ -396,10 +378,11 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   }
   const drill = useDrill(route, batch, change)
   const unaided = drill.practicing || (quiz && !!job)
-  const setup = !accounts.some((account) => account.loaded)
+  const setup = !accounts.some((account) => account.loaded) && !pgn.list.length
   const [editingSetup, setEditingSetup] = useState(false)
   const below = narrow && (setup || editingSetup) && !drawer
-  const showFilters = !unaided && (narrow ? drawer || below || !!route.search : !collapsed || !job)
+  // Phones show the filters in a drawer; wider screens always beside the board.
+  const showFilters = !unaided && (!narrow || drawer || below)
   const wasBelow = useRef(below)
   useLayoutEffect(() => {
     // The initial form sits below the board. Bring the first result back
@@ -436,15 +419,15 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
           if (!signal.aborted) setStatus('Comparing saved games… ' + done + ' / ' + total)
         })
         if (signal.aborted) return
-        const label = sideName(color) + ' · ' + sources.map(({ account }) =>
-          providers[account.provider] + (sources.filter((s) => s.account.provider === account.provider).length > 1 ? ' ' + account.username : ''),
+        const label = sideName(color) + ' · ' + sources.map(({ account }) => account.provider === 'pgn' ? account.name
+          : providers[account.provider] + (sources.filter((s) => s.account.provider === account.provider).length > 1 ? ' ' + account.username : ''),
         ).join(' + ')
         setResult(prev => {
           let keep = prev?.job.compare === compare ? prev.batch : undefined
           // An unsuccessful update can withdraw an unsaved preview. Keep an
           // active position if it still exists, never a withdrawn game detail.
           if (keep && prev?.job.sources.some(old => {
-            const next = sources.find(s => accountId(s.account) === accountId(old.account))
+            const next = sources.find(s => sourceKey(s.account) === sourceKey(old.account))
             return !next || next.games.length < old.games.length
           })) {
             const key = keep.group?.key
@@ -452,7 +435,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             keep = group ? { ...keep, group, detail: undefined } : undefined
           }
           return { job: active, batch: {
-            ...keep, rows: local.rows, local: { ...local, label }, player: '', includeUnnamed: false,
+            ...keep, rows: local.rows, local: { ...local, label },
           } }
         })
       } catch (err) {
@@ -536,12 +519,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
           </Fragment>
         )
       })}
-      <button className="btn" disabled={!book || busy} onClick={() => {
-        window.scrollTo(0, 0)
-        navigate({ ...route, search: true })
-      }}>
-        PGN or custom search
-      </button>
+      <PgnFiles state={pgn} />
       {setup && <p className="muted small">Games stay in this browser.</p>}
     </div>
   )
@@ -552,18 +530,17 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
       <div className="review-side">
         <ReviewHeading route={route} color={color}>
           {!drill.practicing && (
-            <GameMode quiz={quiz} onChange={(next) => {
+            <ModeSwitch second="Quiz" on={quiz} onChange={(next) => {
               if (batch) change({ ...batch, detail: undefined, canResume: false })
               setDrawer(false)
               setQuiz(next)
             }} />
           )}
-          {!unaided && (narrow || job) && (
+          {!unaided && narrow && (
             <button className="btn filter-toggle" ref={toggle} aria-controls="review-filters"
               aria-expanded={below ? undefined : showFilters}
               onClick={() => {
-                if (!narrow) setCollapsed(!collapsed)
-                else if (drawer) closeDrawer(false)
+                if (drawer) closeDrawer(false)
                 else {
                   setEditingSetup(false)
                   setDrawer(true)
@@ -578,8 +555,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
                   })
                 }
               }}>
-              {narrow ? drawer ? 'Close filters' : setup ? 'Set up games' : 'Filters'
-                : showFilters ? 'Hide filters' : 'Show filters'}
+              {drawer ? 'Close filters' : setup ? 'Set up games' : 'Filters'}
             </button>
           )}
         </ReviewHeading>
@@ -641,9 +617,10 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
               : invalid ? 'Check the dates and times in Filters.'
               : !hasBooks ? !showFilters || below ? <a className="link" href="#/practice">Add a {sideName(color)} repertoire in Study</a> : null
               : !book ? 'Select a repertoire to review.'
-              : setup ? 'Load games from Lichess or Chess.com, or use a PGN.'
+              : setup ? 'Load games from Lichess or Chess.com, or upload a PGN.'
               : missing ? 'Load games for ' + missing + '.'
-              : 'Select Lichess, Chess.com or both.'}
+              : unnamed ? 'Choose your name in ' + unnamed + '.'
+              : 'Select the games to review.'}
           </StartingBoard>
         )}
       </div>

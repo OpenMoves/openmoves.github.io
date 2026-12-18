@@ -77,10 +77,6 @@ export function useEncounterSetting(): EncounterSetting {
   return { limit, onChange }
 }
 
-export function EncounterSettings({ limit, onChange, disabled }: EncounterSetting & { disabled?: boolean }) {
-  return <AdvancedSettings encounters={{ limit, onChange }} disabled={disabled} />
-}
-
 /**
  * How many of the latest encounters of each position count, in both modes: any whole number.
  * A typed number applies when you leave the field or press Enter, since it compares the games again.

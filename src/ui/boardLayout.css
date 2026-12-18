@@ -14,14 +14,16 @@
   --page-head: 3.5rem;
   --board-top: 0.75rem;
   --board-gap: 1.25rem;
+  /* What the board gives to the panel on its right, where Study and Reduce need the room. */
+  --board-trim: 40px;
   /* The height left under the header with room for a row of controls, and at least
-     250px for each side column: 448px at 1024 × 664, as on Lichess. */
-  --board-size: clamp(288px, min(100svh - 215px, 100vw - 572px), 896px);
+     250px for each side column, less the trim: 408px at 1024 × 664. */
+  --board-size: clamp(288px, min(100svh - 215px, 100vw - 572px) - var(--board-trim), 896px - var(--board-trim));
 }
 /* Whole pixels per square keep the board's lines sharp. */
 @supports (width: round(down, 10px, 8px)) {
   :root {
-    --board-size: round(down, clamp(288px, min(100svh - 215px, 100vw - 572px), 896px), 8px);
+    --board-size: round(down, clamp(288px, min(100svh - 215px, 100vw - 572px) - var(--board-trim), 896px - var(--board-trim)), 8px);
   }
 }
 
@@ -83,10 +85,10 @@
   }
 
   /* An evaluation bar sits in the gap right of the board, so turning it on never shrinks it. */
-  :is(.review-stage, .games-hub > .game-results > .analysis-panel, .drill-board, .board-col) .eval-frame[data-bar] {
+  :is(.review-stage, .drill-board, .board-col) .eval-frame[data-bar] {
     padding-inline-end: 0;
   }
-  :is(.review-stage, .games-hub > .game-results > .analysis-panel, .drill-board, .board-col) .eval-frame > .eval-bar {
+  :is(.review-stage, .drill-board, .board-col) .eval-frame > .eval-bar {
     inset-inline-end: -1rem;
   }
 
@@ -118,11 +120,10 @@
   /* ---- Review: the board with its navigation, notices and details on the left, the
      Evaluation and the list of positions on the right. */
   /* The page, not the panel's width, decides this layout. */
-  .games-hub .review-stage .analysis-panel,
-  .games-hub > .game-results > .analysis-panel {
+  .games-hub .review-stage .analysis-panel {
     container-type: normal;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board {
+  .games-hub > .review-workspace > .review-stage .departure-board {
     display: grid;
     grid-template-columns: var(--board-size) minmax(0, 1fr);
     grid-template-areas: "diagram ranking" "nav ranking" "notices ranking" "info ranking";
@@ -131,38 +132,38 @@
     align-items: start;
     gap: 0.75rem var(--board-gap);
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board.game-quiz {
+  .games-hub > .review-workspace > .review-stage .departure-board.game-quiz {
     grid-template-areas: "diagram info" "nav info" "notices info";
     grid-template-rows: auto auto 1fr;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board > :is(.position-nav, .position-diagram, .departure-info) {
+  .games-hub > .review-workspace > .review-stage .departure-board > :is(.position-nav, .position-diagram, .departure-info) {
     width: auto;
     align-self: start;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board > .position-diagram {
+  .games-hub > .review-workspace > .review-stage .departure-board > .position-diagram {
     grid-area: diagram;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board > .position-nav {
+  .games-hub > .review-workspace > .review-stage .departure-board > .position-nav {
     grid-area: nav;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board > .departure-info {
+  .games-hub > .review-workspace > .review-stage .departure-board > .departure-info {
     grid-area: info;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board > .board-notices {
+  .games-hub > .review-workspace > .review-stage .departure-board > .board-notices {
     grid-area: notices;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board > .position-ranking {
+  .games-hub > .review-workspace > .review-stage .departure-board > .position-ranking {
     grid-area: ranking;
     position: static;
   }
   /* A game opened from the list replaces the board. */
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .departure-board:has(> .game-extra) {
+  .games-hub > .review-workspace > .review-stage .departure-board:has(> .game-extra) {
     grid-template-columns: minmax(0, 1fr) clamp(16rem, 30%, 20rem);
     grid-template-areas: "detail ranking" "notices ranking";
     grid-template-rows: auto 1fr;
   }
   /* No position yet: the starting position, with the Evaluation right of it. */
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .review-placeholder {
+  .games-hub > .review-workspace > .review-stage .review-placeholder {
     display: grid;
     grid-template-columns: var(--board-size) minmax(0, 1fr);
     align-items: start;
@@ -170,22 +171,20 @@
     width: auto;
     margin: 0;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .review-placeholder > * {
+  .games-hub > .review-workspace > .review-stage .review-placeholder > * {
     grid-column: 1;
     margin-top: 0;
   }
-  :is(.games-hub > .review-workspace > .review-stage, .games-hub > .game-results > .analysis-panel) .review-placeholder > .engine-card {
+  .games-hub > .review-workspace > .review-stage .review-placeholder > .engine-card {
     grid-column: 2;
     grid-row: 1;
   }
   /* Under the board, the results summary, notices and list of games are as wide as its column. */
-  .games-hub > .review-workspace > .review-stage > .game-results:has(> .analysis-panel :is(.departure-board, .review-placeholder)) > :is(.game-summary-card, .review-notices, .checked-games),
-  .games-hub > .game-results:has(> .analysis-panel :is(.departure-board, .review-placeholder)) > :is(.review-notices, .checked-games) {
+  .games-hub > .review-workspace > .review-stage > .game-results:has(> .analysis-panel :is(.departure-board, .review-placeholder)) > :is(.game-summary-card, .review-notices, .checked-games) {
     width: var(--board-size);
   }
   /* A game opened from the list takes the board's place, in a wider column. */
-  .games-hub > .review-workspace > .review-stage > .game-results:has(> .analysis-panel .departure-board > .game-extra) > :is(.game-summary-card, .review-notices, .checked-games),
-  .games-hub > .game-results:has(> .analysis-panel .departure-board > .game-extra) > :is(.review-notices, .checked-games) {
+  .games-hub > .review-workspace > .review-stage > .game-results:has(> .analysis-panel .departure-board > .game-extra) > :is(.game-summary-card, .review-notices, .checked-games) {
     width: auto;
     margin-right: calc(clamp(16rem, 30%, 20rem) + var(--board-gap));
   }
@@ -194,11 +193,12 @@
 
 @media (min-width: 1000px) {
   /* Study's row has room for the same labels as the other pages. */
-  .trainer:not(.practice-quiz) > .topbar :is(.brand, .data-entry) span {
+  .trainer > .topbar :is(.brand, .data-entry) span {
     display: inline;
   }
 
-  /* Left column · board · right column. */
+  /* Left column · board · right column. The right one starts with the board's trim, so it is
+     that much wider than the left. */
   .start-main.games-hub:has(> .review-workspace) {
     max-width: none;
     padding: 0;
@@ -207,7 +207,7 @@
   .trainer > .drill-grid:not(.session-end),
   .review > .review-main {
     display: grid;
-    grid-template-columns: minmax(0, 30rem) var(--board-size) minmax(0, 30rem);
+    grid-template-columns: minmax(0, 30rem) var(--board-size) minmax(var(--board-trim), calc(30rem + var(--board-trim)));
     justify-content: center;
     align-items: start;
     gap: 0.75rem var(--board-gap);
@@ -262,41 +262,6 @@
   .games-hub > .review-workspace > .review-stage {
     grid-column: 2 / 4;
     gap: 0.75rem;
-  }
-  /* ---- A custom search: its heading and counts left, the results as in saved games. */
-  .start-main.games-hub:has(> .game-results) {
-    display: grid;
-    grid-template-columns: minmax(0, 30rem) var(--board-size) minmax(0, 30rem);
-    grid-template-rows: auto auto 1fr;
-    justify-content: center;
-    align-items: start;
-    gap: 0.75rem var(--board-gap);
-    max-width: none;
-    margin: 0;
-    padding: var(--board-top) 1rem 1.5rem;
-  }
-  .games-hub:has(> .game-results) > .setup-head {
-    grid-column: 1;
-    grid-row: 1;
-    padding-top: 0;
-    gap: 0.6rem;
-  }
-  .games-hub:has(> .game-results) > .setup-head .setup-title h1 {
-    font-size: 1.4rem;
-  }
-  .games-hub > .game-results {
-    display: contents;
-  }
-  .games-hub > .game-results > * {
-    grid-column: 1;
-    min-width: 0;
-  }
-  .games-hub > .game-results > .analysis-panel {
-    grid-column: 2 / 4;
-    grid-row: 1 / span 3;
-  }
-  .games-hub > .game-results > :is(.review-notices, .checked-games) {
-    grid-column: 2 / 4;
   }
 
   /* ---- Reduce: the repertoire, its actions and similar positions left; the board with the
@@ -395,11 +360,11 @@
    What the widest layout shows left of the board follows that panel, or comes below. */
 @media (min-width: 801px) and (max-width: 999px) {
   :root {
-    --board-size: clamp(288px, min(100svh - 215px, 100vw - 23.5rem), 736px);
+    --board-size: clamp(288px, min(100svh - 215px, 100vw - 23.5rem) - var(--board-trim), 736px - var(--board-trim));
   }
   @supports (width: round(down, 10px, 8px)) {
     :root {
-      --board-size: round(down, clamp(288px, min(100svh - 215px, 100vw - 23.5rem), 736px), 8px);
+      --board-size: round(down, clamp(288px, min(100svh - 215px, 100vw - 23.5rem) - var(--board-trim), 736px - var(--board-trim)), 8px);
     }
   }
 
@@ -412,7 +377,7 @@
   .games-hub > .review-workspace,
   .start-main.games-hub:has(> .game-results) {
     display: grid;
-    grid-template-columns: var(--board-size) minmax(18rem, 22rem);
+    grid-template-columns: var(--board-size) minmax(calc(18rem + var(--board-trim)), calc(22rem + var(--board-trim)));
     grid-template-rows: auto auto 1fr;
     justify-content: center;
     align-items: start;
@@ -454,30 +419,6 @@
   }
   .games-hub > .review-workspace > .review-side > .setup-head {
     padding-top: 0;
-  }
-
-  /* A custom search: the same, with its counts and games below the board. */
-  .games-hub:has(> .game-results) > .setup-head {
-    grid-column: 1 / -1;
-    padding-top: 0;
-  }
-  .games-hub > .game-results {
-    display: contents;
-  }
-  .games-hub > .game-results > * {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-  .games-hub > .game-results:has(.departure-board) > .analysis-panel {
-    grid-row: 1;
-  }
-  /* Its counts follow the board here too, as wide as the board's column. */
-  .games-hub > .game-results:has(> .analysis-panel :is(.departure-board, .review-placeholder)) > .game-summary-card {
-    width: var(--board-size);
-  }
-  .games-hub > .game-results:has(> .analysis-panel .departure-board > .game-extra) > .game-summary-card {
-    width: auto;
-    margin-right: calc(clamp(16rem, 30%, 20rem) + var(--board-gap));
   }
 
   /* Reduce: the repertoire and its actions, then the Evaluation and the moves. */

@@ -14,33 +14,33 @@ export interface Route {
   id?: string
   /** Reduce the named Practice slot, including the original no-id slot. */
   editPractice?: true
-  games?: true
-  /** Practice: a random quiz on this Study repertoire (#/practice/white/<id>/quiz). */
+  /** Study's Practice mode: a random quiz on this repertoire (#/practice/white/<id>/quiz). */
   quiz?: true
-  search?: true
+  /** Review: drilling the current position (#/games/white/<id>/practice). */
   drill?: true
 }
 
 export function parseRoute(hash: string): Route {
   const parts = hash.split('?')[0].replace(/^#\/?/, '').replace(/\/$/, '').split('/')
   if (parts[0] === 'data') return { page: 'data', color: null }
+  // Study's own Review mistakes page (#/practice/white/<id>/games) moved to Review.
+  if (parts[0] === 'practice' && parts.at(-2) === 'games' && parts.at(-1) === 'practice') parts.pop()
+  const moved = parts[0] === 'practice' && parts.length >= 3 && parts.at(-1) === 'games'
+  if (moved) {
+    parts[0] = 'games'
+    parts.pop()
+  }
   if (parts[0] === 'games') {
-    const drill = parts.at(-1) === 'practice'
+    const drill = !moved && parts.at(-1) === 'practice'
     if (drill) parts.pop()
-    const search = parts.at(-1) === 'search'
-    if (search) parts.pop()
     const [, side, id, extra] = parts
     const color = side === 'white' ? 'w' : side === 'black' ? 'b' : null
     if ((side && !color) || extra != null || (id != null && !validId(id))) return { page: 'games', color: null }
-    return { page: 'games', color, ...(id ? { id } : {}), ...(search ? { search: true as const } : {}), ...(drill ? { drill: true as const } : {}) }
+    return { page: 'games', color, ...(id ? { id } : {}), ...(drill ? { drill: true as const } : {}) }
   }
   const editPractice = parts[0] === 'reduce' && parts.length >= 3 && parts.at(-1) === 'practice'
   if (editPractice) parts.pop()
-  const drill = parts[0] === 'practice' && parts.at(-2) === 'games' && parts.at(-1) === 'practice'
-  if (drill) parts.pop()
-  const games = parts[0] === 'practice' && parts.length >= 3 && parts.at(-1) === 'games'
-  if (games) parts.pop()
-  const quiz = !games && !drill && parts[0] === 'practice' && parts.length >= 3 && parts.at(-1) === 'quiz'
+  const quiz = parts[0] === 'practice' && parts.length >= 3 && parts.at(-1) === 'quiz'
   if (quiz) parts.pop()
   const [page, side, id, extra] = parts
   const color = side === 'white' ? 'w' : side === 'black' ? 'b' : null
@@ -50,19 +50,16 @@ export function parseRoute(hash: string): Route {
     color: badPath ? null : color,
     ...(color && id && !badPath ? { id } : {}),
     ...(color && editPractice && !badPath ? { editPractice: true as const } : {}),
-    ...(color && games && !badPath ? { games: true as const } : {}),
-    ...(color && games && drill && !badPath ? { drill: true as const } : {}),
     ...(color && quiz && !badPath ? { quiz: true as const } : {}),
   }
 }
 
 export function routeHref(r: Route): string {
   const slot = `#/${r.page}` + (r.color ? `/${sideSlug(r.color)}${r.id ? `/${r.id}` : ''}` : '')
-  if (r.page === 'games') return slot + (r.search ? '/search' : '') + (r.drill ? '/practice' : '')
+  if (r.page === 'games') return slot + (r.drill ? '/practice' : '')
   if (!r.color) return slot
   if (r.page === 'reduce') return r.editPractice ? slot + '/practice' : slot
-  if (!r.games) return r.quiz ? slot + '/quiz' : slot
-  return slot + (r.drill ? '/games/practice' : '/games')
+  return r.quiz ? slot + '/quiz' : slot
 }
 
 const listeners = new Set<() => void>()

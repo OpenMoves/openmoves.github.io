@@ -7,7 +7,7 @@
 import { analysis } from '../src/engine/analysis'
 import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
-import { createGameChecker } from '../src/practice/gameCheck'
+import { checkGames } from './pgn'
 import {
   assessReply, episodeVerdict, evaluationPlan, groupDeviations, type EpisodeVerdict, type MoveVerdict, type ReplyMove,
 } from '../src/practice/opponentDeviations'
@@ -59,7 +59,7 @@ function describe(v: MoveVerdict) {
 
 async function verdicts(color: Color, book: string, pgn: string, deadline: number): Promise<EpisodeVerdict[]> {
   const rep = buildRepertoire(parsePgn(book).games)
-  const rows = await createGameChecker(rep, color, false, true)(pgn)
+  const rows = await checkGames(pgn, rep, color, undefined, false, true)
   const checked = rows.flatMap((row) => (row.result ? [{ ...row, result: row.result }] : []))
   const groups = groupDeviations(checked)
   if (!groups.length) throw new Error('No deviation found in ' + pgn)

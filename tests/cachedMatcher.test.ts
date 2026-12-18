@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
-import { createLineChecker, isSavedLine, readGameLine } from '../src/practice/gameCheck'
+import { createLineChecker, isSavedLine } from '../src/practice/gameCheck'
+import { readGameLine } from './pgn'
 import { buildRepertoire, setMove } from '../src/repertoire'
 
 function book(pgn: string) {

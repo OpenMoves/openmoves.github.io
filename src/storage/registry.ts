@@ -5,6 +5,7 @@
 //   practice|reduce/white|black/[<id>/]<part>   repertoires, progress, settings, reductions
 //   practice/defaults                           settings for new repertoires
 //   game-history/v1/<site>/<username>/<scope>   saved public games (+ /games)
+//   pgn-files/v1/<id>                           a PGN uploaded on the Review page (+ /text)
 //   engine-scores/v1                            Stockfish's scores from Opponent deviations, so
 //                                               positions aren't scored again: a cache, deleted
 //                                               with everything else but never backed up
@@ -43,6 +44,15 @@ export function parseHistoryKey(key: string): HistoryKey | null {
   return { provider: provider as Provider, username, scope, games: !!games }
 }
 
+export const PGN_FILE_PREFIX = 'pgn-files/v1/'
+const PGN_FILE_KEY = /^pgn-files\/v1\/([a-f0-9]{16})(\/text)?$/
+
+/** A PGN file's id, and whether the key holds its text or its name and choices. */
+export function parsePgnFileKey(key: string): { id: string; text: boolean } | null {
+  const match = PGN_FILE_KEY.exec(key)
+  return match && { id: match[1], text: !!match[2] }
+}
+
 export type EntryCategory = 'repertoire' | 'defaults' | 'games' | 'cache' | 'internal' | 'unknown'
 
 export function entryCategory(key: string): EntryCategory {
@@ -50,7 +60,7 @@ export function entryCategory(key: string): EntryCategory {
   if (key === SCORES_KEY) return 'cache'
   if (key === PRACTICE_DEFAULTS_KEY) return 'defaults'
   if (parseSlotKey(key)) return 'repertoire'
-  if (parseHistoryKey(key)) return 'games'
+  if (parseHistoryKey(key) || parsePgnFileKey(key)) return 'games'
   return 'unknown'
 }
 

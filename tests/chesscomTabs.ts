@@ -7,7 +7,7 @@
 // served stale for hours) and its 429 for parallel requests. Every response it serves is checked
 // against that contract. Synthetic data only; the database is deleted after.
 //
-// On the real Games page and review page, with Chess.com saved games: concurrent updates in
+// On the real Review page, with Chess.com saved games: concurrent updates in
 // both orders, a stale cached month, a rate limit, a released tab in both orders, removal
 // during another tab's update, and a tab whose data was deleted elsewhere. After each step the
 // stored games are checked: no game that was saved is dropped without a message.
@@ -20,7 +20,7 @@ import { guardStorage as releasedGuard } from './released/generation'
 import { saveGamesWhole } from './released/writers'
 import { check, waitFor } from './pageKit'
 
-/** Waits for `test`; a function message describes the state when the wait timed out. */
+/** The first button in `scope` whose text is `label`, or matches it. */
 function buttonMatching(label: string | RegExp, scope: ParentNode = document) {
   return Array.from(scope.querySelectorAll('button')).find((b) => {
     const text = b.textContent?.trim() ?? ''
@@ -383,10 +383,11 @@ async function run() {
   const hold2 = holdNext()
   const thereRemoved = syncThere().then((v) => ({ ok: true as const, v }), (e: Error) => ({ ok: false as const, e }))
   await hold2.came
-  const manage = Array.from(card().querySelectorAll('details > summary')).find((s) => s.textContent?.trim() === 'Manage saved games')
+  const manage = card().querySelector<HTMLButtonElement>('button[aria-label="Manage saved games"]')
   check(manage, 'Missing Manage saved games')
-  if (!(manage.parentElement as HTMLDetailsElement).open) (manage as HTMLElement).click()
-  button('Remove saved games', card()).click()
+  if (manage.getAttribute('aria-expanded') !== 'true') manage.click()
+  const removeSaved = await waitFor(() => buttonMatching('Remove saved games', card()), 'Manage saved games did not open')
+  removeSaved.click()
   const ask = await waitFor(() => document.querySelector<HTMLDialogElement>('dialog.ask[open]'), 'No question before removing')
   button('Remove', ask).click()
   await waitFor(async () => !(await kv.get(KEY)), 'Removing did not remove the saved games')
@@ -397,56 +398,6 @@ async function run() {
   check(!left.length, 'Removed games are back: ' + left.join(', '))
   steps.removed = { otherTab: afterRemove.ok ? '' : afterRemove.e.message }
   console.info('5. removal: kept; the other tab’s in-flight update could not save them back')
-
-  // ---- the review page with Chess.com -------------------------------------------------------------
-  location.hash = '#/practice/white/' + SLOT.id + '/games'
-  const toggle = await waitFor(() => buttonMatching('Chess.com'), 'Missing Chess.com source')
-  toggle.click()
-  await waitFor(() => toggle.getAttribute('aria-pressed') === 'true', 'Chess.com was not chosen')
-  const username = await waitFor(() => document.querySelector<HTMLInputElement>('#game-username'), 'Missing username')
-  type(username, 'Kestrel')
-  const reviewReady = () => {
-    const found = buttonMatching('Update games') ?? buttonMatching('Load all games')
-    return found && !found.disabled ? found : null
-  }
-  const warnings = () => Array.from(document.querySelectorAll('.warn[role=alert]'), (n) => n.textContent ?? '').join(' | ')
-  // 6. Another tab saves while this page loads.
-  finish(12)
-  meanwhile = async () => {
-    const there = await syncThere()
-    check(there.savedAt, 'The other tab could not save')
-  }
-  ;(await waitFor(reviewReady, 'Load all games stayed disabled')).click()
-  await waitFor(() => /changed in another tab/.test(warnings()), () => 'No message on the review page: ' + warnings(), 15000)
-  await noneLost('review page conflict', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
-  await snap('cc-review-conflict')
-  button('Change search').click()
-  let before = served.length
-  ;(await waitFor(reviewReady, 'Update games stayed disabled')).click()
-  await waitFor(() => served.length > before && buttonMatching('Change search'), 'The review page did not finish updating', 15000)
-  const reviewRetry = warnings()
-  steps.reviewConflict = { retryWarnings: reviewRetry, stored: await noneLost('review page retry', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12) }
-  console.info('6. review page: refused with a message while another tab saved; Update games saves; nothing lost')
-
-  // 7. Another tab saved game 13 from a fresh copy; this page then gets Chess.com's stale month.
-  const fresh = monthBody('2026/12')
-  finish(13)
-  check((await syncThere()).savedAt, 'The other tab could not save game 13')
-  stale.set('2026/12', fresh)
-  const savedBefore = (await kv.get<{ savedAt: number }>(KEY))!.savedAt
-  button('Change search').click()
-  before = served.length
-  ;(await waitFor(reviewReady, 'Update games stayed disabled')).click()
-  await waitFor(async () => served.length > before && buttonMatching('Change search') &&
-    (/omitted/.test(warnings()) || (await kv.get<{ savedAt: number }>(KEY))!.savedAt !== savedBefore),
-  () => 'The review page did not finish: ' + warnings(), 15000)
-  const reviewStale = warnings()
-  await snap('cc-review-stale-month')
-  await noneLost('review page with a stale month', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13)
-  check(/omitted 1 saved game/.test(reviewStale), 'No message that Chess.com left out a saved game: ' + reviewStale)
-  stale.delete('2026/12')
-  steps.reviewStale = { warning: reviewStale }
-  console.info('7. review page, stale month: refused with a message; the saved game stays')
 
   // 8. This tab after Delete all data in another tab: its update saves nothing.
   location.hash = '#/games/white/' + SLOT.id
@@ -467,30 +418,6 @@ async function run() {
   steps.deleted = { banner: banner.textContent, card: outdated, notice: alertText() }
   await snap('cc-deleted-elsewhere')
   console.info('8. data deleted in another tab: this tab saves nothing and asks to reload')
-
-  // 9. RECONCILED (added): the review page in the same out-of-date tab. Another, current tab adds
-  // the repertoire again; this tab can still read and compare, but saves nothing and says why.
-  const current: Guard = await guardStorage(await openIndexedDb(TEST_DB), { channel: TEST_DB + '-current', listen: false })
-  await slots.saveFile(current.kv, 'practice', SLOT, 'Line.pgn', LINE)
-  current.close()
-  location.hash = '#/practice/white/' + SLOT.id + '/games'
-  const source = await waitFor(() => buttonMatching('Chess.com'), 'Missing Chess.com source')
-  if (source.getAttribute('aria-pressed') !== 'true') source.click()
-  await waitFor(() => source.getAttribute('aria-pressed') === 'true', 'Chess.com was not chosen')
-  const name9 = await waitFor(() => document.querySelector<HTMLInputElement>('#game-username'), 'Missing username')
-  if (name9.value.trim() !== 'Kestrel') type(name9, 'Kestrel')
-  before = served.length
-  ;(await waitFor(reviewReady, 'The review page did not get ready')).click()
-  const staleWarning = await waitFor(() => served.length > before && /replaced or deleted in another tab/.test(warnings()) ? warnings() : null,
-    () => 'No out-of-date warning on the review page: ' + warnings(), 15000)
-  check(staleWarning.includes('These results weren’t saved. Reload this page to continue.') && !/browser storage|unchanged/.test(staleWarning),
-    'Misleading review warning: ' + staleWarning)
-  const leftAfterReview = (await kv.keys()).filter((k) => k.startsWith('game-history/'))
-  check(!leftAfterReview.length, 'An out-of-date review page saved games: ' + leftAfterReview.join(', '))
-  check(document.querySelector('.stale-banner'), 'The reload banner went away')
-  steps.deletedReview = { warning: staleWarning }
-  await snap('cc-deleted-elsewhere-review')
-  console.info('9. review page in the same tab: compared, nothing saved, and the warning says why')
 
   metrics.requests = served.length
   metrics.contract = contract

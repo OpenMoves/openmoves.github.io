@@ -1,17 +1,15 @@
 // Repertoire writers against another tab that saved first: they merge or refuse, never write
 // over newer data. The same scenarios run in real IndexedDB in tests/race.html. Synthetic data.
 
-import { Chess } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import { hashText } from '../src/doc'
 import { additionsDroppedBy, applyAddition, planAddition } from '../src/practice/addResponse'
-import { createGameChecker, recheckDeviations, type SavedLine } from '../src/practice/gameCheck'
 import type { DeviationScan } from '../src/practice/opponentDeviations'
-import { positionKey } from '../src/repertoire'
 import { guardStorage } from '../src/storage/generation'
 import { memoryKV, StaleDataError, type KV } from '../src/storage/kv'
 import { GENERATION_KEY } from '../src/storage/registry'
 import { DEFAULT_PRACTICE, mergeChapters, mergeIds, readText, saveFile, saveSettings } from '../src/storage/slots'
+import { checkGames } from './pgn'
 import { guardStorage as releasedGuard } from './released/generation'
 import {
   announcesEdits, failsWhole, keepsLosing, OTHER, P, rep, runScenario, scenarios, SICILIAN, STUDY, type Stores,
@@ -157,10 +155,10 @@ describe('updating a practice copy from Reduce', () => {
   })
 })
 
-describe('comparing downloaded games again', () => {
-  it('finds no deviation where a response was added, from the moves kept with each game', async () => {
+describe('comparing games again', () => {
+  it('finds no deviation where a response was added', async () => {
     const pgn = '[White "me"]\n[Black "them"]\n\n1. e4 c5 2. Nf3 a6 3. c3 Nf6 *\n'
-    const before = await createGameChecker(rep(STUDY), 'w', false, true)(pgn)
+    const before = await checkGames(pgn, rep(STUDY), 'w', undefined, false, true)
     expect(episodes(before[0].deviation)).toBe(1)
     const raw = memoryKV(true)
     const guard = await guardStorage(raw, { listen: false })
@@ -169,27 +167,11 @@ describe('comparing downloaded games again', () => {
     if (planned.kind !== 'plan') throw new Error(planned.kind)
     await applyAddition(guard.kv, planned.plan)
     const updated = rep((await readText(guard.kv, 'practice', P))!)
-    // Rows from a game search keep their line; rows without one can't be compared again.
-    const rows = [{ ...before[0], line: lineOf(['e4', 'c5', 'Nf3', 'a6', 'c3', 'Nf6']) }]
-    const again = recheckDeviations(rows, updated, 'w')!
+    const again = await checkGames(pgn, updated, 'w', undefined, false, true)
     expect(episodes(again[0].deviation)).toBe(0)
     expect(again[0]).toMatchObject({ number: before[0].number, white: 'me', black: 'them' })
-    expect(recheckDeviations([before[0]], updated, 'w')).toBeNull()
     guard.close()
   })
 })
 
 const episodes = (scan: DeviationScan | undefined) => (scan && 'episodes' in scan ? scan.episodes.length : 0)
-
-function lineOf(sans: string[]): SavedLine {
-  // What a game search keeps: position keys and each move's squares and SAN.
-  const chess = new Chess()
-  const positions = [positionKey(chess.fen())]
-  const moves: string[] = []
-  for (const san of sans) {
-    const move = chess.move(san)
-    moves.push(move.from + move.to + move.san)
-    positions.push(positionKey(chess.fen()))
-  }
-  return { white: 'me', black: 'them', moveNo: 1, positions, moves }
-}

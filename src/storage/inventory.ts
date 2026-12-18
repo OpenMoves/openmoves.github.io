@@ -3,9 +3,12 @@
 
 import type { Color } from '../pgn/types'
 import type { Provider } from '../practice/gameSources'
+import { readPgnFiles } from '../practice/pgnFiles'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Slot, type Tool } from './keys'
 import type { KV } from './kv'
-import { isCacheEntry, isStoredData, localCategory, ownedLocalItems, parseHistoryKey, prefAccounts, type LocalStore } from './registry'
+import {
+  isCacheEntry, isStoredData, localCategory, ownedLocalItems, parseHistoryKey, parsePgnFileKey, prefAccounts, type LocalStore,
+} from './registry'
 
 export interface SavedRepertoire {
   tool: Tool
@@ -23,6 +26,8 @@ export interface SavedAccount {
 export interface Inventory {
   repertoires: SavedRepertoire[]
   games: SavedAccount[]
+  /** PGN files uploaded on the Review page. */
+  pgns: { name: string; games: number }[]
   usernames: { provider: Provider; username: string }[]
   settings: { defaults: boolean; order: boolean; engine: boolean; review: number }
   /** Stockfish's scores kept for Opponent deviations: deleted with the rest, never backed up. */
@@ -44,6 +49,7 @@ export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inve
   const inventory: Inventory = {
     repertoires: [],
     games: [],
+    pgns: [],
     usernames: [],
     settings: { defaults: false, order: false, engine: false, review: 0 },
     scores,
@@ -75,6 +81,7 @@ export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inve
       accounts.set(id, account)
       continue
     }
+    if (parsePgnFileKey(key)) continue
     inventory.other++
   }
 
@@ -104,6 +111,7 @@ export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inve
     inventory.games.push({ provider, username, games })
   }
   inventory.games.sort((a, b) => a.provider.localeCompare(b.provider) || a.username.localeCompare(b.username))
+  inventory.pgns = (await readPgnFiles(kv)).map(({ name, games }) => ({ name, games }))
 
   for (const [key, value] of ownedLocalItems(ls)) {
     inventory.total++

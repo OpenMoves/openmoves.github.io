@@ -181,10 +181,6 @@
 .review-filters .segmented button {
   padding-inline: 0.6rem;
 }
-.review-filters .account-manage button {
-  margin-top: 0.5rem;
-  display: block;
-}
 /* Focused only to start the keyboard at the board, like the stage. */
 .review-stage:focus, .review-filters:focus, .review-stage .analysis-panel:focus {
   outline: none;
@@ -224,15 +220,59 @@
   min-height: 2.75rem;
   padding-inline: 0.75rem;
 }
+/* Under the username: the dates that count, drawn as a field to open, and the saved games' options. */
+.account-tools {
+  display: flex;
+  gap: 0.4rem;
+}
+.date-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.6rem;
+  font: inherit;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.date-field > span {
+  flex: 1;
+  min-width: 0;
+}
+.date-field > svg {
+  flex: none;
+  color: var(--muted);
+}
+.date-field:hover, .date-field[aria-expanded='true'] {
+  border-color: var(--muted);
+}
+.date-field[aria-expanded='true'] .date-chevron {
+  transform: rotate(180deg);
+}
+.account-more {
+  min-width: 2.25rem;
+  padding-inline: 0.5rem;
+  font-size: 1rem;
+  line-height: 1;
+}
+.account-more[aria-expanded='true'] {
+  border-color: var(--muted);
+}
+.account-manage {
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+}
 .account-card summary {
   cursor: pointer;
-  font-size: 0.88rem;
-  color: var(--accent-strong);
-  font-weight: 550;
-  padding-block: 0.3rem;
-}
-.account-manage summary {
-  color: var(--muted);
 }
 /* Several accounts per site (Advanced settings). */
 .account-card .game-summary .account-remove {
@@ -250,6 +290,21 @@
 }
 .account-name[data-single] {
   grid-template-columns: minmax(0, 1fr);
+}
+/* An uploaded PGN: its name over its game count, then Delete. */
+.pgn-card > .game-summary {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.pgn-card > .game-summary > .check {
+  flex: 1;
+  min-width: 0;
+}
+.pgn-name {
+  overflow-wrap: anywhere;
+}
+.pgn-name > span {
+  display: block;
 }
 .account-options .check {
   min-height: 2.75rem;
@@ -468,15 +523,4 @@
 }
 .add-response p {
   margin: 0.45rem 0 0;
-}
-@media (min-width: 801px) {
-  /* A PGN search: the summary and the games under the board, as wide as its column. */
-  .games-hub > .game-results > .analysis-panel:has(> .deviation-board) {
-    display: grid;
-    gap: 0.75rem;
-    align-content: start;
-  }
-  .games-hub > .game-results > .analysis-panel > :is(.deviation-summary, .deviation-games) {
-    width: var(--board-size);
-  }
 }

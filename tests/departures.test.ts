@@ -1,18 +1,17 @@
 import { expect, it } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
 import type { DepartureGroup } from '../src/practice/departures'
-import { checkGames, filterGames } from '../src/practice/gameCheck'
-import { recentPgn } from '../src/practice/recent'
 import { buildRepertoire } from '../src/repertoire'
+import { reviewPgn } from './pgn'
 
-/** My deviations in undated games, in file order (oldest first), counting every encounter. */
+/** My deviations in undated games, which count as played in file order, counting every encounter. */
 async function deviations(book: string, games: string[], side: 'w' | 'b' = 'w') {
   const rep = buildRepertoire(parsePgn(book).games)
-  const rows = await checkGames(games.map((moves) => moves + ' *').join('\n\n'), rep, side, undefined, true)
-  const { checked, skipped } = filterGames(rows, side, '', true)
-  expect(skipped).toEqual([])
-  expect(checked).toHaveLength(games.length)
-  return recentPgn(checked, 'oldest', games.length).summary!.groups
+  const text = games.map((moves) => `[White "Robin"]\n[Black "Pat"]\n${moves} *`).join('\n\n')
+  const { checked, skipped, recent } = await reviewPgn(text, rep, side, side === 'w' ? 'Robin' : 'Pat', true, games.length)
+  expect(skipped).toEqual({})
+  expect(checked).toBe(games.length)
+  return recent!.groups
 }
 
 function gameNumbers(groups: DepartureGroup[]) {

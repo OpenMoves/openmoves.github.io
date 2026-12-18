@@ -279,10 +279,6 @@ scenarios.rects = async () => {
   await measure(page, rects, 'recent-learn-dismissed')
   await page.click(q('button[aria-label="Next position"]'), 'next position')
   await measure(page, rects, 'recent-learn-next')
-  await page.click(q('.filter-toggle'), 'hide filters')
-  await page.waitFor(`document.querySelector('#review-filters').hidden`, 'filters hidden')
-  await measure(page, rects, 'filters-hidden')
-  await page.click(q('.filter-toggle'), 'show filters')
   // Integration: the Stockfish area has a copy under the board for narrow layouts, hidden here.
   await page.click(`[...document.querySelectorAll('.departure-board .eval-toggle')].find((e) => e.getClientRects().length)`, 'evaluation on')
   await page.waitFor(`!!document.querySelector('.departure-board .eval-bar')`, 'eval bar')
@@ -467,7 +463,7 @@ scenarios.dismiss = async () => {
   check(!(await page.eval(notice)), 'closed warning came back with the error')
   await page.shot('dismiss-error-still-shown')
   // A changed warning (one more unreadable game) shows again, in this tab and another.
-  await page.click(byText('.account-card[data-provider=lichess] summary', 'Manage saved games'), 'manage')
+  await page.click(q('.account-card[data-provider=lichess] button[aria-label="Manage saved games"]'), 'manage')
   await page.click(byText('.account-card[data-provider=lichess] button', 'Remove saved games'), 'remove')
   await page.click(byText('dialog[open] button', 'Remove'), 'confirm remove')
   await page.waitFor(`/Saved games removed/.test(document.querySelector('.account-card[data-provider=lichess]').innerText)`, 'removed')

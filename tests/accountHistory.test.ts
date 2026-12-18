@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
 import { readAccount, removeAccount, syncAccount, type Account } from '../src/practice/accountHistory'
 import { historyEntries, historyKey, type HistoryData } from '../src/practice/gameHistory'
-import { loadPublicGames } from '../src/practice/publicGames'
+import { reviewGames } from '../src/practice/reviewGames'
 import { buildRepertoire } from '../src/repertoire'
 import { memoryKV, type KV } from '../src/storage/kv'
 
@@ -50,6 +50,20 @@ function archives(byMonth: Record<string, Sample[] | number>) {
 const sync = (kv: KV, account = lichess, signal = new AbortController().signal, progress = (_message: string) => {}) =>
   syncAccount(kv, account, signal, progress)
 
+/** A Lichess save by an earlier version: one side's history, or a date range, with no checkpoint. */
+async function legacySave(kv: KV, samples: Sample[], range = { from: '', to: '' }) {
+  const query = { ...lichess, ...range }
+  const all = !range.from
+  const games = samples.map(({ li }) => ({
+    id: li.id, time: li.createdAt, white: li.players.white.user.name, black: li.players.black.user.name, pgn: li.moves, error: '',
+  }))
+  await kv.put(historyEntries(historyKey(query, 'w', all), { query, savedAt: Date.now(), count: games.length, limited: false }, games))
+}
+
+/** The saved games, reviewed for one side. */
+const review = (games: HistoryData['games'], color: 'w' | 'b') =>
+  reviewGames([{ account: lichess, games, start: 0, end: Infinity }], book, color, true, new AbortController().signal)
+
 beforeEach(() => {
   fetcher.mockReset().mockRejectedValue(new TypeError('Offline'))
   vi.stubGlobal('fetch', fetcher)
@@ -70,11 +84,7 @@ it('loads both Lichess colors once, reuses the per-side cache offline and update
   expect(urls()[0].searchParams.has('color')).toBe(false)
   expect(urls()[0].searchParams.has('since')).toBe(false)
   expect(fetcher.mock.calls[0][1]).toMatchObject({ credentials: 'omit', referrerPolicy: 'no-referrer' })
-  for (const color of ['w', 'b'] as const) {
-    const result = await loadPublicGames({ ...lichess, from: '', to: '' }, book, color,
-      new AbortController().signal, undefined, 'recent', undefined, { kv, action: 'saved' })
-    expect(result).toMatchObject({ checked: 1, openedLocally: true })
-  }
+  for (const color of ['w', 'b'] as const) expect(await review(account.games, color)).toMatchObject({ checked: 1 })
   expect((await readAccount(kv, { ...lichess, username: '  rOBIN ' }))?.games).toEqual(account.games)
   expect(fetcher).toHaveBeenCalledTimes(1)
 
@@ -100,9 +110,7 @@ it('recognizes an all-games export with only one color, with no 500-game cap', a
 
 it('verifies all dates and both colors once when a legacy single-color save lacks a checkpoint', async () => {
   const kv = memoryKV(true)
-  fetcher.mockResolvedValueOnce(exportGames(old))
-  await loadPublicGames({ ...lichess, from: '', to: '' }, book, 'w',
-    new AbortController().signal, undefined, 'recent', undefined, { kv, action: 'update' })
+  await legacySave(kv, [old])
   const existing = await readAccount(kv, lichess)
   expect(existing).toMatchObject({ partial: expect.stringMatching(/White/), games: [{ id: '1' }] })
   fetcher.mockResolvedValueOnce(new Response(null, { status: 429 }))
@@ -134,9 +142,7 @@ it('cancels a stalled first stream without creating an incomplete checkpoint', a
 
 it('shows an existing range as partial and never uses its newest date to skip older games', async () => {
   const kv = memoryKV(true)
-  fetcher.mockResolvedValueOnce(exportGames(latest))
-  await loadPublicGames({ ...lichess, from: '2024-03-01', to: '2024-03-01' }, book, 'w',
-    new AbortController().signal, undefined, 'first', undefined, { kv, action: 'update' })
+  await legacySave(kv, [latest], { from: '2024-03-01', to: '2024-03-01' })
   const partial = await readAccount(kv, lichess)
   expect(partial).toMatchObject({ partial: expect.stringMatching(/range/), games: [{ id: '3' }] })
   await expect(sync(kv)).rejects.toThrow(/connection/)
@@ -241,9 +247,7 @@ it('saves a complete export with an isolated bad PGN, remembers the warning, and
   expect(first.partial).toMatch(/Skipped 1 game/)
   expect(first.games[0]).toMatchObject({ pgn: 'e4 Qz9', error: 'Invalid game or moves' })
   expect(await readAccount(kv, lichess)).toEqual(first)
-  const result = await loadPublicGames({ ...lichess, from: '', to: '' }, book, 'w',
-    new AbortController().signal, undefined, 'recent', undefined, { kv, action: 'saved' })
-  expect(result).toMatchObject({ received: 2, checked: 1, skipped: { 'Invalid game or moves': 1 } })
+  expect(await review(first.games, 'w')).toMatchObject({ received: 2, checked: 1, skipped: { 'Invalid game or moves': 1 } })
   fetcher.mockResolvedValueOnce(exportGames(latest, game(2, feb, 'e4 Qz9')))
   expect((await sync(kv)).games).toHaveLength(3)
   expect(urls().at(-1)!.searchParams.get('since')).toBe(String(feb - 1))

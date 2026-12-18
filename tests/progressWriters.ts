@@ -45,8 +45,9 @@ export interface Writers {
   reset(kv: KV, slot: Slot, at: number): Promise<unknown>
   /** Save for new repertoires: `seen` is what the page read when it opened. */
   saveDefaults(kv: KV, settings: PracticeSettings, seen: { value: unknown }): Promise<unknown>
-  /** A review page's "Update games" for an account's recent games. */
-  searchGames(kv: KV, query: GameQuery, color: Color): Promise<{ savedAt?: number; cacheWarning?: string }>
+  /** The released version's review page search: "Update games" for an account's recent games.
+   * This version has no such search; its account cards save games with `syncGames`. */
+  searchGames?(kv: KV, query: GameQuery, color: Color): Promise<{ savedAt?: number; cacheWarning?: string }>
   /** The Games page's "Update games" for an account's whole history. */
   syncGames(kv: KV, query: GameQuery): Promise<unknown>
   removeGames(kv: KV, query: GameQuery): Promise<unknown>
@@ -268,7 +269,6 @@ const recentKey = historyKey(WREN, 'w', true)
 const savedIds = async (kv: KV) => ((await kv.get<HistoryData>(recentKey + '/games'))?.games ?? []).map((g) => g.id).sort()
 const ids = (...n: number[]) => n.map((i) => site(i).id).sort()
 const gameKeys = async (kv: KV) => (await kv.keys()).filter((key) => key.startsWith('game-history/'))
-const otherTab = /another tab/i
 
 // ---- scenarios ------------------------------------------------------------------------------
 
@@ -442,50 +442,6 @@ export const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'Two review pages save the same account’s games',
-    async seed(kv, w) {
-      serve([site(1)])
-      const saved = await w.searchGames(kv, WREN, 'w')
-      if (!saved.savedAt) throw new Error('seeding games failed: ' + saved.cacheWarning)
-      return {}
-    },
-    async open(a, b) {
-      return {
-        a: async () => (serve([site(2), site(1)]), a.w.searchGames(a.kv, WREN, 'w')),
-        b: async () => (serve([site(3), site(1)]), b.w.searchGames(b.kv, WREN, 'w')),
-      }
-    },
-    async check(c) {
-      const [first, second] = c.order === 'a-first' ? (['a', 'b'] as const) : (['b', 'a'] as const)
-      const got = { a: value<{ savedAt?: number; cacheWarning?: string }>(c.out.a), b: value<{ savedAt?: number; cacheWarning?: string }>(c.out.b) }
-      c.want(got[first]?.savedAt && !got[first]?.cacheWarning, 'the first save failed')
-      c.want(!got[second]?.savedAt && otherTab.test(got[second]?.cacheWarning ?? ''),
-        'the second save replaced the other tab’s games, or said nothing: ' + got[second]?.cacheWarning)
-      c.want(same(await savedIds(c.kv), first === 'a' ? ids(1, 2) : ids(1, 3)), 'the stored games are not the first save’s')
-    },
-  },
-  {
-    name: 'Removing saved games vs a review page loading them',
-    async seed(kv, w) {
-      serve([site(1)])
-      await w.searchGames(kv, WREN, 'w')
-      return {}
-    },
-    async open(a, b) {
-      return {
-        a: () => a.w.removeGames(a.kv, WREN),
-        b: async () => (serve([site(2), site(1)]), b.w.searchGames(b.kv, WREN, 'w')),
-      }
-    },
-    async check(c) {
-      c.want(c.out.a.ok, 'removing failed')
-      c.want(!(await gameKeys(c.kv)).length, 'removed games are back: ' + (await gameKeys(c.kv)).join(', '))
-      if (c.order === 'a-first') {
-        c.want(otherTab.test(value<{ cacheWarning?: string }>(c.out.b)?.cacheWarning ?? ''), 'the loading page did not say why nothing was saved')
-      }
-    },
-  },
-  {
     name: 'Two Games pages update the same account',
     async seed(kv, w) {
       serve([site(1)])
@@ -526,13 +482,13 @@ export const scenarios: Scenario[] = [
     b: 'released',
     async seed(kv, w) {
       serve([site(1)])
-      await w.searchGames(kv, WREN, 'w')
+      await w.syncGames(kv, WREN)
       return {}
     },
     async open(a, b) {
       return {
-        a: async () => (serve([site(2), site(1)]), a.w.searchGames(a.kv, WREN, 'w')),
-        b: async () => (serve([site(3), site(1)]), b.w.searchGames(b.kv, WREN, 'w')),
+        a: async () => (serve([site(2), site(1)]), a.w.syncGames(a.kv, WREN)),
+        b: async () => (serve([site(3), site(1)]), b.w.searchGames!(b.kv, WREN, 'w')),
       }
     },
     async check(c) {
@@ -540,7 +496,7 @@ export const scenarios: Scenario[] = [
         c.want(c.failed(c.out.b, 'StaleDataError'), 'the released tab replaced newer saved games')
         c.want(same(await savedIds(c.kv), ids(1, 2)), 'this version’s saved games were lost')
       } else {
-        c.want(otherTab.test(value<{ cacheWarning?: string }>(c.out.a)?.cacheWarning ?? ''), 'the released tab’s games were replaced without saying so')
+        c.want(c.failed(c.out.a, 'SavedGamesChangedError'), 'the released tab’s games were replaced without saying so')
         c.want(same(await savedIds(c.kv), ids(1, 3)), 'the released tab’s saved games were lost')
       }
     },

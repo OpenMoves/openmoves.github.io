@@ -311,16 +311,12 @@ function SavedFile({
           </button>
           {tool === 'practice' && (
             <>
-              <button className="btn small" disabled={disabled}
-                onClick={() => navigate({ page: 'practice', ...info.slot, quiz: true })}>
-                Practice
+              <button className="btn small" disabled={disabled} onClick={() => navigate({ page: 'games', ...info.slot })}>
+                Review mistakes
               </button>
               <button className="btn small" disabled={disabled}
                 onClick={() => navigate({ page: 'reduce', ...info.slot, editPractice: true })}>
                 Reduce
-              </button>
-              <button className="btn small" disabled={disabled} onClick={() => navigate({ page: 'games', ...info.slot })}>
-                Review mistakes
               </button>
             </>
           )}

@@ -8,7 +8,8 @@ import { describe, expect, it } from 'vitest'
 import type { PositionAnalysis } from '../src/engine/analysis'
 import type { Score } from '../src/engine/uci'
 import { parsePgn } from '../src/pgn/parse'
-import { createLineChecker, readGameLine, type CheckedGame } from '../src/practice/gameCheck'
+import { createLineChecker, type CheckedGame } from '../src/practice/gameCheck'
+import { readGameLine } from './pgn'
 import {
   assessReply,
   countStatuses,

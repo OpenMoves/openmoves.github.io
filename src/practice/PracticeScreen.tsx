@@ -1,5 +1,5 @@
-// A Study repertoire: its settings and progress, the sessions played from it,
-// and Practice, a random quiz on the same selection.
+// A Study repertoire, in two modes: Learn (its progress, settings and the sessions played
+// from it) and Practice (a random quiz on the same selection).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
@@ -14,16 +14,14 @@ import {
 import { AppHeader, Footer } from '../ui/Chrome'
 import { confirm } from '../ui/dialogs'
 import { plural, repertoireName, sideName, timeAgo } from '../ui/format'
+import { ModeSwitch } from '../ui/ModeSwitch'
 import { LearnBar, openReplace } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
 import { buildDeck, atDepth, type Exercise } from './deck'
 import { DefaultsSeen, TrainingControls } from './TrainingControls'
 import { MoveList } from './MoveList'
 import { PracticeQuiz } from './PracticeQuiz'
-import { quizPositions } from './quiz'
 import { StudyDialog, type StudyView } from './StudyDialog'
-import { GameChecker } from './GameChecker'
-import type { GameBatch } from './GameResults'
 import { sessionChoices, type Session } from './session'
 import { unlockFor } from './sound'
 import { buildLines } from './lines'
@@ -54,11 +52,8 @@ interface Props {
 export function PracticeScreen({ color, doc, guard }: Props) {
   const { kv } = guard
   const { rep } = doc
-  const { games: checking, drill, quiz } = useRoute()
-  const fromSetup = useRef(!checking)
+  const { quiz } = useRoute()
   const wasQuiz = useRef(false)
-  const wasChecking = useRef(false)
-  const [batch, setBatch] = useState<GameBatch | null>(null)
   const [settings, setSettings] = useState<PracticeSettings>(doc.settings)
   const [progress, setProgress] = useState<Progress>(doc.progress)
   const [running, setRunning] = useState<{ session: Session; id: number } | null>(null)
@@ -78,7 +73,6 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   }, [rep, color, settings.chapters])
   const deck = useMemo(() => atDepth(all, settings.maxMove), [all, settings.maxMove])
   const deepest = useMemo(() => all.reduce((n, item) => Math.max(n, item.move.moveNo), 1), [all])
-  const quizCount = useMemo(() => quizPositions(deck).length, [deck])
 
   const start = (session: Session) => {
     setNotice(undefined)
@@ -87,23 +81,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
     setRunning((prev) => ({ session, id: (prev?.id ?? 0) + 1 }))
   }
 
-  // Only the view goes into browser history. Keep the batch in this slot's
-  // memory so Back/Forward never has to reconstruct a query or reload games.
-  useLayoutEffect(() => {
-    if (drill && !batch?.canResume) navigate({ page: 'practice', ...doc.slot, games: true }, { replace: true })
-  }, [drill, batch, doc.slot])
-  useLayoutEffect(() => {
-    setRunning(null)
-    setNotice(undefined)
-    setStudy(null)
-    if (checking) window.scrollTo(0, 0)
-    else if (wasChecking.current) {
-      requestAnimationFrame(() => document.getElementById('review-games')?.focus())
-    }
-    wasChecking.current = !!checking
-  }, [checking])
-
-  // Practice has its own address, so Back returns to this overview.
+  // Practice has its own address, so Back returns to Learn.
   useLayoutEffect(() => {
     if (quiz) {
       setRunning(null)
@@ -111,7 +89,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
       setStudy(null)
       window.scrollTo(0, 0)
     } else if (wasQuiz.current) {
-      requestAnimationFrame(() => document.getElementById('start-practice')?.focus())
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.setup-head .game-mode input:checked')?.focus())
     }
     wasQuiz.current = !!quiz
   }, [quiz])
@@ -329,44 +307,6 @@ export function PracticeScreen({ color, doc, guard }: Props) {
       </DefaultsSeen.Provider>
     )
   }
-  if (checking) {
-    return (
-      <div className="start">
-        <AppHeader page="practice" />
-        <main className="start-main game-page">
-          <header className="setup-head">
-            <div className="setup-title">
-              <h1 tabIndex={-1} ref={focusHeading}>Review mistakes</h1>
-              <span className="muted">{!drill && repertoireName(doc.fileName) + ' · '}{sideName(color)}</span>
-            </div>
-            <button
-              className="btn ghost"
-              onClick={() => {
-                if (drill || fromSetup.current) window.history.back()
-                else navigate({ page: 'practice', ...doc.slot }, { replace: true })
-              }}
-            >
-              {drill ? '← Back to results' : '← Back to Study'}
-            </button>
-          </header>
-          <GameChecker
-            rep={rep}
-            color={color}
-            settings={settings}
-            batch={batch}
-            setBatch={setBatch}
-            practicing={!!drill}
-            onPractice={() => {
-              if (!batch) return
-              setBatch((current) => current && { ...current, canResume: true })
-              navigate({ page: 'practice', ...doc.slot, games: true, drill: true })
-            }}
-          />
-        </main>
-        <Footer />
-      </div>
-    )
-  }
   return (
     <DefaultsSeen.Provider value={defaultsSeen}>
       <Setup
@@ -383,7 +323,6 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         resetElsewhere={resetElsewhere}
         progress={progress}
         onStart={start}
-        quizCount={quizCount}
         onPractice={openQuiz}
         onStudy={setStudy}
         onReset={reset}
@@ -418,7 +357,6 @@ interface SetupProps {
   resetElsewhere: string
   progress: Progress
   notice?: string
-  quizCount: number
   onRetrySave(): Promise<boolean>
   onStart(session: Session): void
   onPractice(): void
@@ -440,7 +378,6 @@ function Setup({
   notice,
   onRetrySave,
   onStart,
-  quizCount,
   onPractice,
   onStudy,
   onReset,
@@ -466,14 +403,15 @@ function Setup({
             </span>
           </div>
           <div className="setup-actions">
+            <ModeSwitch second="Practice" on={false} onChange={(practice) => practice && onPractice()} />
             <a className="btn ghost" href={routeHref({ page: 'practice', color: null })}>
               ← All repertoires
             </a>
-            <a className="btn" href={routeHref({ page: 'reduce', ...doc.slot, editPractice: true })}>
-              Reduce this repertoire
-            </a>
             <a className="btn" id="review-games" href={routeHref({ page: 'games', ...doc.slot })}>
               Review mistakes
+            </a>
+            <a className="btn" href={routeHref({ page: 'reduce', ...doc.slot, editPractice: true })}>
+              Reduce this repertoire
             </a>
           </div>
         </section>
@@ -514,22 +452,6 @@ function Setup({
                   ? 'Pick at least one chapter.'
                   : `No moves for ${sideName(color)} at this depth.`}
               </p>
-            )}
-          </section>
-
-          <section className="card setup-card practice-card" aria-labelledby="practice-title">
-            <h2 id="practice-title">Practice</h2>
-            <p className="muted">
-              Random positions. Any move in your repertoire counts, and your Study schedule doesn’t change.
-            </p>
-            {quizCount ? (
-              <div className="row-actions practice-actions">
-                <button className="btn" id="start-practice" onClick={onPractice}>
-                  Practice {plural(quizCount, 'position')} →
-                </button>
-              </div>
-            ) : (
-              <p className="muted small">No positions to practice in this selection.</p>
             )}
           </section>
 

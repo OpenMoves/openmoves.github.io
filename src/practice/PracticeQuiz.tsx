@@ -14,6 +14,7 @@ import { Footer, SideChip, ToolNav } from '../ui/Chrome'
 import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, plural, sideName } from '../ui/format'
 import { Logo } from '../ui/Logo'
+import { ModeSwitch } from '../ui/ModeSwitch'
 import { NextButton } from '../ui/NextButton'
 import { MoveEntry } from './Continuation'
 import type { Exercise } from './deck'
@@ -100,14 +101,12 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
           <Logo size={24} />
           <span>OpenMoves</span>
         </a>
-        <ToolNav page="practice" practice={routeHref({ page: 'practice', ...doc.slot, quiz: true })} />
+        <ToolNav page="practice" />
         <div className="session-controls">
           <SideChip color={color} />
           <div className="top-actions">
             <SoundToggle settings={settings} onSettings={onSettings} />
-            <button className="btn" onClick={onExit}>
-              End practice
-            </button>
+            <ModeSwitch second="Practice" on onChange={(practice) => !practice && onExit()} />
           </div>
         </div>
       </header>

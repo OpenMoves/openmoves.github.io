@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
 import { START_FEN } from '../src/pgn/types'
 import { readAccount, syncAccount } from '../src/practice/accountHistory'
-import { loadPublicGames } from '../src/practice/publicGames'
 import { reviewGames } from '../src/practice/reviewGames'
 import { buildRepertoire } from '../src/repertoire'
 import { memoryKV, type KV } from '../src/storage/kv'
@@ -65,17 +64,6 @@ it('saves a complete archive with verified opponent name differences and two fin
   }
   expect(fetchArchive).toHaveBeenCalledTimes(2)
   expect((await sync(kv)).games).toEqual(result.games)
-})
-
-it.each(['recent', 'first'] as const)('uses the same checks in a %s search, including offline replay', async mode => {
-  const kv = memoryKV(true)
-  const query = { ...account, from: '2024-02-14', to: '2024-02-14' }
-  for (const action of ['update', 'saved'] as const) {
-    const result = await loadPublicGames(query, rep, 'w', signal, undefined, mode, undefined, { kv, action })
-    expect(result).toMatchObject({ partial: '', received: 5, checked: 2 })
-    expect(result.skipped).toEqual({ 'You played Black': 2, 'No moves played': 1 })
-  }
-  expect(fetchArchive).toHaveBeenCalledTimes(2)
 })
 
 it('checks raw fallback games with the correct provider and account, even after a cached parse', async () => {

@@ -8,7 +8,7 @@
 // On the real screens: answers given here and in another tab are both kept; a reset in the
 // other tab is shown here and not undone; Reset progress here clears answers the other tab
 // gave before it; Save for new repertoires asks before replacing defaults saved in another
-// tab; and both game pages say so, and keep the other tab's games, when it saved first.
+// tab; and the Review page says so, and keeps the other tab's games, when it saved first.
 
 import { buildDeck } from '../src/practice/deck'
 import { historyKey, type HistoryData } from '../src/practice/gameHistory'
@@ -160,7 +160,6 @@ async function run() {
   const { guardStorage } = await import('../src/storage/generation')
   const slots = await import('../src/storage/slots')
   const { syncAccount } = await import('../src/practice/accountHistory')
-  const { loadPublicGames } = await import('../src/practice/publicGames')
   await import('../src/main')
   const { analysis } = await import('../src/engine/analysis')
   analysis.setEnabled(false)
@@ -261,37 +260,7 @@ async function run() {
   await snap('defaults-replaced')
   console.info('defaults: asked before replacing; kept on Cancel, replaced on Replace; released tab fenced')
 
-  // ---- 5. Review mistakes: the other tab saved the same games while these loaded ---------
-  location.hash = '#/practice/white/' + SLOT.id + '/games'
-  const username = await waitFor(() => document.querySelector<HTMLInputElement>('#game-username'), 'Missing username')
-  type(username, 'Wren')
-  await waitFor(() => !button('Load all games').disabled, 'Load all games stayed disabled')
-  const recentKey = historyKey(WREN, 'w', true)
-  const savedIds = async () => ((await kv.get<HistoryData>(recentKey + '/games'))?.games ?? []).map((g) => g.id).sort()
-  serving = [site(2), site(1)]
-  meanwhile = async () => {
-    const mine = serving
-    serving = [site(3), site(1)]
-    const there = await loadPublicGames(WREN, buildRepertoire(parsePgn(LINE).games), 'w', new AbortController().signal,
-      undefined, 'recent', undefined, { kv, action: 'update' })
-    check(there.savedAt, 'The other tab could not save')
-    serving = mine
-  }
-  button('Load all games').click()
-  const warning = await waitFor(() => Array.from(document.querySelectorAll('.warn[role=alert]'))
-    .find((n) => n.textContent?.includes('changed in another tab')), 'No message that the games were not saved', 15000)
-  check(JSON.stringify(await savedIds()) === JSON.stringify([site(1).id, site(3).id].sort()), 'The other tab’s games were replaced')
-  warning.scrollIntoView({ block: 'center' })
-  await snap('games-conflict')
-  // Update again: from the newer copy, nothing is lost.
-  button('Change search').click()
-  await waitFor(() => buttonMatching('Update games'), 'Missing Update games')
-  button('Update games').click()
-  await waitFor(async () => (await savedIds()).length === 3, async () => 'Updating again did not combine both: ' + JSON.stringify(await savedIds()), 15000)
-  metrics.review = { warning: warning.textContent, afterUpdate: await savedIds() }
-  console.info('review page: refused with a message, then combined on Update games')
-
-  // ---- 6. Games page: the other tab updated the account during this update ---------------
+  // ---- 5. Review page: the other tab updated the account during this update ---------------
   location.hash = '#/games/white/' + SLOT.id
   const card = () => document.querySelector<HTMLElement>('.account-card[data-provider=lichess]')!
   const name = await waitFor(() => card()?.querySelector<HTMLInputElement>('input[aria-label="Lichess username"]'), 'Missing account')

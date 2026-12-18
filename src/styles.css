@@ -1576,18 +1576,6 @@ a.btn {
   gap: 1rem;
   align-items: start;
 }
-.setup-grid:has(> .practice-card) {
-  grid-template-rows: auto 1fr;
-}
-/* Practice sits under Progress; Settings fills the column beside both. */
-.setup-grid > .practice-card {
-  grid-column: 1;
-  grid-row: 2;
-}
-.setup-grid > .practice-card ~ .settings-card {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-}
 .setup-card {
   min-width: 0;
   display: flex;
@@ -1600,15 +1588,13 @@ a.btn {
 .setup-card .btn.big {
   align-self: flex-start;
 }
-.row-actions.session-actions,
-.practice-actions {
+.row-actions.session-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.55rem;
 }
-.session-actions .btn,
-.practice-actions .btn {
+.session-actions .btn {
   max-width: 100%;
   white-space: normal;
 }
@@ -1851,19 +1837,6 @@ a.btn {
 }
 .game-page .setup-title span {
   overflow-wrap: anywhere;
-}
-.game-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 1.25rem;
-}
-.game-layout > * {
-  min-width: 0;
-}
-.game-preview {
-  width: min(100%, max(360px, 65dvh));
-  justify-self: center;
 }
 .analysis-panel, .departure-board {
   scroll-margin-top: 0.75rem;
@@ -2174,12 +2147,12 @@ a.btn {
     align-self: center;
     width: min(100%, var(--board-limit));
   }
-  .departure-board .game-layout, .departure-board .study-grid {
+  .departure-board .study-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @container review (max-width: 55rem) {
-  .game-extra .game-layout, .game-extra .study-grid {
+  .game-extra .study-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -2200,13 +2173,6 @@ a.btn {
   }
   .game-page .setup-head .btn, .position-nav .btn {
     padding-inline: 0.5rem;
-  }
-  .game-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.8rem;
-  }
-  .game-preview {
-    display: none;
   }
   .departure-board {
     display: flex;
@@ -2281,32 +2247,11 @@ a.btn {
   grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
   gap: 0.75rem;
 }
-.game-account {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-}
-.game-account .btn {
-  min-height: 2.8rem;
-}
 .game-query label {
   display: grid;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.3rem;
-}
-.game-username {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: 1.8rem auto;
-  align-items: center;
-  gap: 0.3rem;
-}
-.game-username input, .game-username [role="status"] {
-  grid-column: 1 / -1;
-}
-.game-username .link {
-  grid-area: 1 / 2;
 }
 .game-query input {
   font-size: 16px;
@@ -2898,35 +2843,6 @@ button.game-row[aria-pressed='true'] {
     font-size: 0.9rem;
   }
 }
-/* Practice adds a fourth tab. Keep the tools on one row on phones: tighter tabs first, then
-   no logo (the Study tab leads to the same library), then the tightest spacing. */
-@media (max-width: 400px) {
-  .trainer.practice-quiz .tabs {
-    gap: 0.1rem;
-  }
-  .trainer.practice-quiz .tabs a {
-    padding-inline: 0.3rem;
-    font-size: 0.86rem;
-  }
-}
-@media (max-width: 380px) {
-  .trainer.practice-quiz .topbar .brand {
-    display: none;
-  }
-}
-@media (max-width: 352px) {
-  .trainer.practice-quiz .tabs {
-    padding: 2px;
-    gap: 0;
-  }
-  .trainer.practice-quiz .tabs a {
-    padding-inline: 0.12rem;
-  }
-  .trainer.practice-quiz .data-entry {
-    min-width: 2.1rem;
-    padding-inline: 0.3rem;
-  }
-}
 
 /* ---- public opening studies -------------------------------------------------------- */
 
@@ -3225,11 +3141,6 @@ button.game-row[aria-pressed='true'] {
 @media (max-width: 720px) {
   .setup-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .setup-grid > .practice-card,
-  .setup-grid > .practice-card ~ .settings-card {
-    grid-column: auto;
-    grid-row: auto;
   }
 }
 @media (max-width: 600px) {

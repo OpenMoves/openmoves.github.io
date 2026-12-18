@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
-import { readGameLine } from '../src/practice/gameCheck'
+import { readGameLine } from './pgn'
 import type { HistoryGame } from '../src/practice/gameHistory'
 import { combineBooks, createReview, reviewGames, type ReviewSource } from '../src/practice/reviewGames'
 import { buildRepertoire, moveComments, setMove } from '../src/repertoire'

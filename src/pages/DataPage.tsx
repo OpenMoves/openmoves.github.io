@@ -93,20 +93,20 @@ function reloadWith(notice: Notice, owner: RefObject<HTMLElement | null>) {
 function noticeText(notice: Notice): string {
   if (notice.kind === 'deleted') return browserLocalStore()
     ? 'All OpenMoves data was deleted from this browser.'
-    : 'Accessible OpenMoves data was deleted. Preferences could not be checked.'
-  const were = notice.skipped === 1 ? 'was' : 'were'
+    : 'Your saved data was deleted. This browser blocks access to settings, so those couldn’t be checked.'
   const notes = [
-    notice.skipped ? `${plural(notice.skipped, 'damaged or unrecognized item')} in the file ${were} left out.` : '',
-    notice.prefsNotRestored ? 'This browser blocks preference storage, so preferences weren’t restored.' : '',
+    notice.skipped ? `Left out ${plural(notice.skipped, 'item')} that ${notice.skipped === 1 ? 'was' : 'were'} damaged or unknown.` : '',
+    notice.prefsNotRestored ? 'Settings weren’t restored because this browser blocks saving them.' : '',
   ]
   return ['Backup restored.', ...notes].filter(Boolean).join(' ')
 }
 
 // ---- what is saved ---------------------------------------------------------------------
 
-function names(list: string[], max = 4): string {
-  const shown = list.slice(0, max).map(repertoireName).join(', ')
-  return list.length > max ? `${shown} and ${list.length - max} more` : shown
+/** “A, B and C”, or “A, B, C, D and 3 more”. */
+function listed(list: string[], max = 4): string {
+  const shown = list.length > max ? [...list.slice(0, max), `${list.length - max} more`] : list
+  return shown.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}` : shown.join('')
 }
 
 function inventoryLines(inventory: Inventory): [label: string, detail: string][] {
@@ -114,11 +114,8 @@ function inventoryLines(inventory: Inventory): [label: string, detail: string][]
   for (const tool of ['practice', 'reduce'] as const) {
     const items = inventory.repertoires.filter((r) => r.tool === tool)
     if (!items.length) continue
-    const white = items.filter((r) => r.color === 'w').length
-    const sides = [white && `${white} White`, items.length - white && `${items.length - white} Black`].filter(Boolean)
-    const extra = tool === 'practice' ? ', with progress and settings' : ', with your review'
-    const count = `${plural(items.length, 'repertoire')} (${sides.join(', ')})`
-    lines.push([toolName(tool), `${count}${extra}: ${names(items.map((r) => r.name))}`])
+    const extra = tool === 'practice' ? 'with your progress and settings' : 'with what you kept and cut'
+    lines.push([toolName(tool), `${listed(items.map((r) => repertoireName(r.name)))}, ${extra}`])
   }
   if (inventory.games.length) {
     const accounts = inventory.games.map(
@@ -127,6 +124,9 @@ function inventoryLines(inventory: Inventory): [label: string, detail: string][]
     )
     lines.push(['Saved games', accounts.join(', ')])
   }
+  if (inventory.pgns.length) {
+    lines.push(['PGN files', inventory.pgns.map(({ name, games }) => `${name} (${plural(games, 'game')})`).join(', ')])
+  }
   if (inventory.usernames.length) {
     const usernames = inventory.usernames.map(({ provider, username }) => `${providers[provider]} · ${username}`)
     lines.push(['Usernames', usernames.join(', ')])
@@ -134,13 +134,13 @@ function inventoryLines(inventory: Inventory): [label: string, detail: string][]
   const { defaults, engine, order, review } = inventory.settings
   const settings = [
     defaults && 'defaults for new repertoires',
-    engine && 'Stockfish',
+    engine && 'Stockfish settings',
     order && 'Reduce order',
-    review && 'review choices, encounter count and dates',
+    review && 'Review choices',
   ].filter((s): s is string => !!s)
-  if (settings.length) lines.push(['Settings', settings.join(', ').replace(/^./, (c) => c.toUpperCase())])
-  if (inventory.scores) lines.push(['Stockfish scores', 'Positions already scored in Opponent deviations'])
-  if (inventory.legacy) lines.push(['Older version', 'A review saved by an earlier version'])
+  if (settings.length) lines.push(['Settings', listed(settings, settings.length).replace(/^./, (c) => c.toUpperCase())])
+  if (inventory.scores) lines.push(['Stockfish scores', 'Kept so Opponent deviations doesn’t score the same position twice'])
+  if (inventory.legacy) lines.push(['Older version', 'A review from an earlier version of OpenMoves'])
   if (inventory.other) lines.push(['Other', `${plural(inventory.other, 'item')} this version doesn’t use`])
   return lines
 }
@@ -220,7 +220,7 @@ function BackupButton({ primary = false, label = 'Create backup', nothing = fals
     try {
       const file = await downloadBackup()
       setStatus({
-        text: file ? `Created ${file.name} (${fileSize(file.size)}). Check your downloads.` : 'Nothing to back up yet.',
+        text: file ? `Downloaded ${file.name} (${fileSize(file.size)}).` : 'Nothing to back up yet.',
       })
     } catch {
       setStatus({ text: 'Couldn’t create a backup. Try again.', error: true })
@@ -294,7 +294,7 @@ function RestoreDialog({ backup, onClose }: { backup: CheckedBackup; onClose(): 
   const cancel = useRef<HTMLButtonElement>(null)
   const effect = useId()
   const repertoires = describeBackup(backup)
-  const { games, usernames, settings } = summarizeBackup(backup)
+  const { games, pgns, usernames, settings } = summarizeBackup(backup)
   const date = new Date(backup.exportedAt)
 
   const restore = async () => {
@@ -315,13 +315,14 @@ function RestoreDialog({ backup, onClose }: { backup: CheckedBackup; onClose(): 
     ...repertoires.slice(0, 8),
     ...(repertoires.length > 8 ? [`and ${plural(repertoires.length - 8, 'more repertoire')}`] : []),
     ...(games.length ? [`Saved games: ${games.join(', ')}`] : []),
+    ...(pgns.length ? [`PGN files: ${pgns.join(', ')}`] : []),
     ...(usernames.length ? [`Usernames: ${usernames.join(', ')}`] : []),
     ...(settings ? ['Settings'] : []),
   ]
   return (
     <Modal title="Restore this backup?" describedBy={effect} busy={busy} onClose={onClose} focus={cancel}>
       <div className="ask-body">
-        <p>Created {Number.isNaN(date.getTime()) ? 'on an unknown date' : date.toLocaleString()}</p>
+        <p>{Number.isNaN(date.getTime()) ? 'The file doesn’t say when it was made.' : `Made ${date.toLocaleString()}`}</p>
         {contents.length > 0 && (
           <ul className="ask-list">
             {contents.map((line, i) => (
@@ -331,7 +332,7 @@ function RestoreDialog({ backup, onClose }: { backup: CheckedBackup; onClose(): 
         )}
         {backup.skipped.length > 0 && (
           <div className="warn">
-            {plural(backup.skipped.length, 'item')} in this file can’t be restored and will be left out:{' '}
+            {plural(backup.skipped.length, 'item')} in this file {backup.skipped.length === 1 ? 'is' : 'are'} damaged or unknown and won’t be restored:{' '}
             {backup.skipped.slice(0, 4).join('; ')}
             {backup.skipped.length > 4 ? '; …' : ''}
           </div>
@@ -339,12 +340,12 @@ function RestoreDialog({ backup, onClose }: { backup: CheckedBackup; onClose(): 
         <p id={effect}>
           {backup.scope === 'all' ? (
             <>
-              <strong>This replaces everything saved in this browser,</strong> including saved games, usernames and
-              settings that aren’t in this backup.
+              <strong>Everything saved in this browser will be replaced.</strong> Anything that isn’t in this backup
+              will be gone.
             </>
           ) : (
             <>
-              <strong>This replaces the repertoires, progress and settings in this browser.</strong> Saved games and
+              <strong>Your repertoires, progress and settings will be replaced.</strong> Saved games, PGN files and
               usernames stay.
             </>
           )}
@@ -433,10 +434,10 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
     body = (
       <>
         <p id={description}>
-          <strong>This permanently deletes everything below from this browser. It can’t be undone.</strong>
+          <strong>Everything below will be deleted from this browser for good.</strong>
         </p>
         <InventoryList inventory={inventory} empty="Everything OpenMoves saved in this browser." />
-        <p>Downloaded backups aren’t affected. Close other OpenMoves tabs first.</p>
+        <p>Close any other OpenMoves tabs first. Backup files you’ve downloaded stay as they are.</p>
         <BackupButton label="Download a backup first" nothing={nothingToBackUp} />
       </>
     )
@@ -460,7 +461,7 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
           void remove()
         }}
       >
-        <p id={description}>Repertoires, progress, reviews, saved games, usernames and settings will be deleted.</p>
+        <p id={description}>This deletes your repertoires, progress, saved games, PGN files, usernames and settings.</p>
         <label htmlFor={inputId}>
           Type <strong>{CONFIRM_WORD}</strong> to confirm
         </label>
@@ -588,7 +589,7 @@ export function DataPage() {
       <main className="start-main data-page">
         <section className="hero">
           <h1>Your data</h1>
-          <p>Saved only in this browser, with no account or online copy.</p>
+          <p>Everything you save stays in this browser. There’s no account and no online copy.</p>
         </section>
         {stale?.here && !pending && !deleting && (
           <p className="warn" role="alert">
@@ -602,13 +603,13 @@ export function DataPage() {
         )}
         {!persistent && (
           <p className="warn" role="alert">
-            <strong>Temporary session.</strong> Nothing is being saved: reloading or closing this tab loses it. Back up
-            before you leave.
+            <strong>Temporary session.</strong> This browser isn’t letting OpenMoves save, so reloading or closing the
+            tab loses your work. Download a backup before you leave.
           </p>
         )}
 
         {!browserLocalStore() && (
-          <p className="warn" role="alert">Preference storage is unavailable. Backups, restores and deletion can only include accessible data.</p>
+          <p className="warn" role="alert">This browser blocks part of its storage, so settings and usernames can’t be backed up, restored or deleted here.</p>
         )}
         <section className="data-section" aria-labelledby="data-saved">
           <h2 id="data-saved">Saved in this browser</h2>
@@ -617,7 +618,7 @@ export function DataPage() {
 
         <section className="data-section" aria-labelledby="data-backup">
           <h2 id="data-backup">Backup</h2>
-          <p>Keep a copy, or move your data to another browser or device.</p>
+          <p>Save everything to one file. Restore it later, or in another browser to carry on there.</p>
           <div className="data-buttons">
             <BackupButton primary nothing={inventory !== null && inventory !== 'error' && inventory.total === 0} />
             <button
@@ -631,7 +632,7 @@ export function DataPage() {
           </div>
           {!persistent && (
             <p id="restore-unavailable" className="muted small">
-              Restoring needs browser storage, which this session doesn’t have.
+              You can’t restore here because this tab can’t save.
             </p>
           )}
           {restoreError && (
@@ -655,8 +656,8 @@ export function DataPage() {
 
         <section className="data-section data-danger" aria-labelledby="data-delete">
           <h2 id="data-delete">Delete all data</h2>
-          <p>Permanently deletes everything saved in this browser. Downloaded backups aren’t affected.</p>
-          {!persistent && <p className="muted small">Deletion needs access to saved data. Close this tab to discard temporary changes.</p>}
+          <p>Removes everything OpenMoves saved in this browser. Backup files you’ve downloaded aren’t touched.</p>
+          {!persistent && <p className="muted small">This tab hasn’t saved anything. Close it to throw away your changes.</p>}
           <button className="btn danger-outline" disabled={!persistent || !!stale} onClick={() => { selection.current++; setDeleting(true) }}>
             Delete all data…
           </button>

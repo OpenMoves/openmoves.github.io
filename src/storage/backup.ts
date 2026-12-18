@@ -7,6 +7,7 @@
 // repertoires, progress and settings: restoring one of those leaves the rest alone.
 
 import { providers, usernameKey } from '../practice/gameSources'
+import { isPgnFile } from '../practice/pgnFiles'
 import { repertoireName, sideName, toolName } from '../ui/format'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, randomId, type Part } from './keys'
 import { StaleDataError, type KV } from './kv'
@@ -20,6 +21,7 @@ import {
   ownedLocalItems,
   isStoredData,
   parseHistoryKey,
+  parsePgnFileKey,
   prefAccounts,
   type LocalStore,
 } from './registry'
@@ -148,6 +150,11 @@ function entryProblem(key: string, value: unknown, scope: CheckedBackup['scope']
     if (validHistory(key, value)) return null
     return `Damaged saved games: ${providers[history.provider]} · ${history.username}`
   }
+  const pgn = parsePgnFileKey(key)
+  if (pgn && scope === 'all') {
+    if (pgn.text ? typeof value === 'string' && !!value.trim() : isPgnFile(value)) return null
+    return 'Damaged PGN file'
+  }
   return `Unrecognized item: ${key.length > 60 ? key.slice(0, 57) + '…' : key}`
 }
 
@@ -220,6 +227,8 @@ export function describeBackup(b: Backup): string[] {
 export interface BackupSummary {
   /** Accounts with saved games, as “Lichess · name”. */
   games: string[]
+  /** Names of the PGN files uploaded on the Review page. */
+  pgns: string[]
   usernames: string[]
   settings: boolean
 }
@@ -227,11 +236,13 @@ export interface BackupSummary {
 /** Everything else in a backup, by kind. */
 export function summarizeBackup(b: Backup): BackupSummary {
   const accounts = new Set<string>()
+  const pgns: string[] = []
   let settings = false
-  for (const key of Object.keys(b.data)) {
+  for (const [key, value] of Object.entries(b.data)) {
     if (key === PRACTICE_DEFAULTS_KEY) settings = true
     const history = parseHistoryKey(key)
     if (history) accounts.add(`${providers[history.provider]} · ${history.username}`)
+    if (!parsePgnFileKey(key)?.text && isPgnFile(value)) pgns.push(value.name)
   }
   const usernames: string[] = []
   for (const [key, value] of Object.entries(b.prefs)) {
@@ -240,7 +251,7 @@ export function summarizeBackup(b: Backup): BackupSummary {
     // Usernames, and Review → Advanced: more accounts per site.
     for (const { provider, username } of prefAccounts(key, value)) usernames.push(`${providers[provider]} · ${username}`)
   }
-  return { games: [...accounts].sort(), usernames: usernames.sort(), settings }
+  return { games: [...accounts].sort(), pgns: pgns.sort(), usernames: usernames.sort(), settings }
 }
 
 // ---- restoring -----------------------------------------------------------------------------

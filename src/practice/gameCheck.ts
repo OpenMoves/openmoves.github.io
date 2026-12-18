@@ -46,7 +46,7 @@ export function isSavedLine(value: unknown): value is SavedLine {
   return true
 }
 
-const noMoves = 'Paste or upload a game PGN with moves.'
+const noMoves = 'No moves'
 
 function mainline(game: Game): SavedLine | string {
   if (['white', 'black'].some((key) => game.headers.filter(([k]) => k.toLowerCase() === key).length > 1))
@@ -72,13 +72,6 @@ async function readOneGame(text: string, onProgress?: (fraction: number) => void
   if (!text || text.length > 256_000) return null
   const { games, warnings } = await parsePgnAsync(text, onProgress, { mainlineOnly: true })
   return warnings.length || games.length !== 1 ? null : games[0]
-}
-
-export async function readGameLine(text: string, onProgress?: (fraction: number) => void): Promise<SavedLine | null> {
-  const game = await readOneGame(text, onProgress)
-  if (!game) return null
-  const line = mainline(game)
-  return typeof line === 'string' ? null : line
 }
 
 export const noMovesPlayed = 'No moves played'
@@ -124,9 +117,9 @@ function confirmsGame(record: RecordData, game: Game, name: string, final: strin
     (black === name) === (record.black.toLowerCase() === name)
 }
 
-/** Shared by account imports, custom searches and replay of uncached moves. */
+/** Shared by account imports and replay of uncached moves. */
 export async function readPublicLine(
-  record: RecordData, provider: Provider, name: string, signal: AbortSignal,
+  record: RecordData, provider: Provider | 'pgn', name: string, signal: AbortSignal,
 ): Promise<SavedLine | typeof invalidMoves | typeof noMovesPlayed | typeof conflictingNames> {
   const progress = () => signal.throwIfAborted()
   const game = await readOneGame(record.pgn, progress).catch(() => null)
@@ -222,8 +215,6 @@ export interface GameRow {
   encounters?: Encounter[]
   /** Only when the comparison asked for opponent deviations. */
   deviation?: DeviationScan
-  /** A downloaded game's moves, kept with its deviations so they can be compared again. */
-  line?: SavedLine
   result: GameCheck | null
   error: string
 }
@@ -269,82 +260,39 @@ function pgnDate(game: Game): { date: string; time?: number } {
   return { date: 'Date unknown' }
 }
 
-/** Parse once, index the full repertoire once and never merge played games.
- * A warning invalidates that game, including any otherwise legal prefix. */
-export async function checkGames(
-  text: string,
-  rep: Repertoire,
-  color: Color,
-  onProgress?: (fraction: number) => void,
-  collectEncounters = false,
-  collectDeviations = false,
-): Promise<GameRow[]> {
-  return createGameChecker(rep, color, collectEncounters, collectDeviations)(text, onProgress)
+/** One game of a PGN file. line: its moves, or why they can't be read. */
+export interface PgnGame {
+  number: number
+  sourceId?: string
+  white: string
+  black: string
+  date: string
+  time?: number
+  line: SavedLine | string
 }
 
-export function createGameChecker(rep: Repertoire, color: Color, collectEncounters = false, collectDeviations = false) {
-  const check = createLineChecker(rep, color, collectEncounters, collectDeviations)
-  // Opponent deviations list games newest first, so they need parsed dates too.
-  const dated = collectEncounters || collectDeviations
-  return (text: string, onProgress?: (fraction: number) => void) =>
-    checkAgainst(text, check, collectEncounters, onProgress, dated)
-}
-
-async function checkAgainst(
-  text: string,
-  check: ReturnType<typeof createLineChecker>,
-  collectEncounters: boolean,
-  onProgress?: (fraction: number) => void,
-  dated = collectEncounters,
-): Promise<GameRow[]> {
+/** Every game of a PGN, in file order. A warning invalidates that game, including any otherwise
+ * legal prefix. Throws when the file has no games or can't be read at all. */
+export async function readPgnGames(text: string, onProgress?: (fraction: number) => void): Promise<PgnGame[]> {
   const { games, warnings } = await parsePgnAsync(text, onProgress, { mainlineOnly: true })
   const errors = new Map<number, string>()
   for (const warning of warnings) {
     if (!warning.game) throw new Error(warning.message)
     if (!errors.has(warning.game)) errors.set(warning.game, warning.message)
   }
-  const rows: GameRow[] = []
-  for (const game of games) {
+  const read: PgnGame[] = games.map((game) => {
     const number = game.fileGameNo ?? game.index + 1
-    const dates = dated ? pgnDate(game) : { date: getHeader(game, 'Date')?.trim() ?? '' }
     const line = errors.get(number) ?? mainline(game)
     errors.delete(number)
-    const row = { number, sourceId: sourceId(game), ...dates }
-    if (typeof line === 'string') {
-      rows.push({
-        ...row, white: playerName(game, 'White'), black: playerName(game, 'Black'),
-        encounters: collectEncounters ? [] : undefined, result: null, error: line,
-      })
-    } else {
-      rows.push({ ...row, white: line.white, black: line.black, ...check(line), error: '' })
+    return {
+      number, sourceId: sourceId(game), white: playerName(game, 'White'), black: playerName(game, 'Black'),
+      ...pgnDate(game), line,
     }
-  }
-  // Invalid starting positions and unsupported variants can have no parsed tree.
-  for (const [number, error] of errors) rows.push({ number, white: '', black: '', date: '', result: null, error })
-  if (!rows.length) throw new Error(noMoves)
-  return rows.sort((a, b) => a.number - b.number)
-}
-
-/** Opponent deviations of downloaded games, compared again with the repertoire as it is
- * now (after a response was added). Null when a row didn't keep its moves. */
-export function recheckDeviations(rows: GameRow[], rep: Repertoire, color: Color): GameRow[] | null {
-  if (rows.some((row) => !row.line && !row.error)) return null
-  const check = createLineChecker(rep, color, false, true)
-  return rows.map((row) => {
-    if (!row.line) return row
-    const { result, deviation } = check(row.line)
-    return { ...row, result, deviation }
   })
-}
-
-export function singleGame(rows: GameRow[]): GameCheck {
-  if (rows.length > 1) throw new Error('Choose one game at a time.')
-  if (!rows[0]?.result) throw new Error(rows[0]?.error || noMoves)
-  return rows[0].result
-}
-
-export async function checkGame(text: string, rep: Repertoire, color: Color): Promise<GameCheck> {
-  return singleGame(await checkGames(text, rep, color))
+  // Invalid starting positions and unsupported variants can have no parsed tree.
+  for (const [number, error] of errors) read.push({ number, white: '', black: '', date: 'Date unknown', line: error })
+  if (!read.length) throw new Error('No games with moves in this file.')
+  return read.sort((a, b) => a.number - b.number)
 }
 
 export type CheckedGame = GameRow & { result: GameCheck }
@@ -372,31 +320,14 @@ export function ownerOf(rows: readonly Players[]): string {
   return common.length === 1 ? common[0] : ''
 }
 
-export function playerIssue(game: Players, color: Color, name: string, includeUnnamed = false) {
+export function playerIssue(game: Players, color: Color, name: string) {
   const issue = gameIssue(game)
   if (issue) return issue
   const mine = (color === 'w' ? game.white : game.black).toLowerCase()
   const opponent = (color === 'w' ? game.black : game.white).toLowerCase()
-  if (!mine && !opponent) return includeUnnamed ? '' : 'Missing player names'
+  if (!mine && !opponent) return 'Missing player names'
   if (!name) return 'Choose your player name'
   if (opponent === name) return 'You played ' + sideName(color === 'w' ? 'b' : 'w')
   return mine === name ? '' : 'Different players'
 }
 
-/** An explicit unnamed-game choice never overrides contradictory or partial headers. */
-export function filterGames(rows: GameRow[], color: Color, player: string, includeUnnamed: boolean) {
-  const checked: CheckedGame[] = []
-  const skipped: { game: GameRow; reason: string }[] = []
-  const name = player.trim().toLowerCase()
-  const seen = new Set<string>()
-  for (const game of rows) {
-    const reason = playerIssue(game, color, name, includeUnnamed)
-    if (reason || !game.result) skipped.push({ game, reason })
-    else if (game.sourceId && seen.has(game.sourceId)) skipped.push({ game, reason: 'Duplicate game' })
-    else {
-      if (game.sourceId) seen.add(game.sourceId)
-      checked.push({ ...game, result: game.result })
-    }
-  }
-  return { checked, skipped }
-}

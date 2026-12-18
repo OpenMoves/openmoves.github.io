@@ -12,12 +12,13 @@ White and Black. Each has its own settings, progress and link.
 - **Study** schedules spaced-repetition reviews for each move you play. **Learn** drills new
   moves, and **Review** covers up to 10 due moves. Reviews grow from 4 hours to 180 days. The
   trainer plays the opponent's replies, and **Explore lines** shows both sides of a chapter.
-- **Practice** quizzes you on random positions from the same selection. It is unscored and
-  never changes Study progress.
-- **Review mistakes** compares your Lichess or Chess.com games, a custom search or a PGN with
-  your current repertoire, in your latest encounters with each position (default 10). **Learn**
-  shows each position with your moves, and **Quiz** asks for your move. Loads keep running if
-  you leave the page.
+  Switch Study from **Learn** to **Practice** for a quiz on random positions from the same
+  selection. Practice is unscored and never changes Study progress.
+- **Review mistakes** compares your Lichess or Chess.com games, and any PGN files you upload,
+  with your current repertoire, in your latest encounters with each position (default 10).
+  An uploaded PGN stays in this browser as its own card: check it to include its games, or
+  delete it. **Learn** shows each position with your moves, and **Quiz** asks for your move.
+  Loads keep running if you leave the page.
   - **My deviations** ranks positions by how often you left your prep.
   - **Opponent deviations** ranks positions where you made a mistake after an opponent left your
     prep. Stockfish checks your next moves (1–10, default 2) and flags a mistake when a move

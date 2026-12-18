@@ -7,7 +7,8 @@ import type { PositionAnalysis, Target } from '../src/engine/analysis'
 import type { Score } from '../src/engine/uci'
 import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
-import { createLineChecker, readGameLine, type CheckedGame } from '../src/practice/gameCheck'
+import { createLineChecker, type CheckedGame } from '../src/practice/gameCheck'
+import { readGameLine } from './pgn'
 import type { HistoryGame } from '../src/practice/gameHistory'
 import {
   assessReply,

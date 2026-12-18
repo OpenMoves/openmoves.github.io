@@ -1,7 +1,7 @@
 // Open /tests/deviations.html on the Vite dev server. Synthetic data only: storage is
 // temporary (IndexedDB is refused, localStorage is absent), Lichess and Chess.com are a
 // stubbed fetch and Stockfish is a scripted worker. Nothing here reads or writes real
-// browser data. Covers saved games, a pasted PGN and a Chess.com custom search.
+// browser data. Covers saved games and an uploaded PGN.
 
 import { Chess } from 'chess.js'
 import { check, sleep, waitFor as poll } from './pageKit'
@@ -231,17 +231,6 @@ const PGN = [
     '\n\n1. e4 e5 2. Nf3 d5 3. exd5 Qxd5 4. Nc3 *',
 ].join('\n\n') + '\n'
 
-// A Chess.com custom search: one live and one daily game.
-const CC = 'https://api.chess.com/pub/player/fixture/games/'
-const ccGame = (url: string, time: number, black: string, moves: string) => ({
-  url, end_time: time / 1000, rules: 'chess', white: { username: 'Fixture' }, black: { username: black },
-  pgn: `[Date "2025.06.01"]\n[White "Fixture"]\n[Black "${black}"]\n\n${moves} 1-0`,
-})
-const CC_GAMES = [
-  ccGame('https://www.chess.com/game/live/2223334445', when + 3_600_000, 'Rival5', '1. e4 e5 2. Nf3 Nf6 3. Nxe5 d6 4. Nf3'),
-  ccGame('https://www.chess.com/game/daily/88', when + 1_800_000, 'Rival6', '1. e4 c5 2. Nf3 e6 3. d4'),
-]
-
 const BOOK = '[Event "Main"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n[Event "Sicilian"]\n\n1. e4 c5 2. Nf3 d6 *\n'
 
 async function run() {
@@ -270,19 +259,10 @@ async function run() {
   saveGameUsername('chesscom', 'Fixture')
   const fetchBefore = window.fetch
   let downloads = 0
-  const chessCom: string[] = []
   window.fetch = async (input, init) => {
     const { url } = new Request(input, init)
     // The app's own files, such as the board's sounds.
     if (new URL(url).origin === location.origin) return fetchBefore(input, init)
-    if (url === CC + 'archives') {
-      chessCom.push(url)
-      return Response.json({ archives: [CC + '2025/06'] })
-    }
-    if (url === CC + '2025/06') {
-      chessCom.push(url)
-      return Response.json({ games: CC_GAMES })
-    }
     downloads++
     check(url.startsWith('https://lichess.org/api/games/user/fixture?'), 'Unexpected request ' + url)
     return new Response(GAMES.map(([id, moves], i) => JSON.stringify({
@@ -550,27 +530,25 @@ async function run() {
     await sleep(100)
     check(engine.searches.length === before, 'Engine kept working after leaving the view')
 
-    // ---- a pasted PGN ----------------------------------------------------------------
+    // ---- an uploaded PGN ----------------------------------------------------------------
+    // A card of its own beside the accounts. With the Lichess account unchecked, only its games count.
     engine.lenient = true
-    location.hash = '#/games/white/' + slot.id + '/search'
-    const setup = () => document.querySelector<HTMLFormElement>('form.game-input')!
-    await waitFor(() => setup()?.querySelector('.import-choices'), 'Missing custom search setup')
-    button('PGN', setup()).click()
-    const formModes = () => Array.from(setup().querySelectorAll<HTMLButtonElement>('.comparison-mode button'))
-    await waitFor(() => setup().querySelector('textarea') && formModes().length === 2, 'Missing the opponent mode for a PGN')
-    button('Opponent deviations', setup()).click()
-    await waitFor(() => formModes()[1].ariaPressed === 'true', 'PGN mode did not switch')
-    check(setup().querySelector('.game-mode'), 'Learn and Quiz missing for a PGN in opponent mode')
-    check(setup().querySelector<HTMLSelectElement>('.reply-settings select')!.value === '2', 'Window not shared')
-    type(setup().querySelector('textarea')!, PGN)
-    button('Check PGN', setup()).click()
-    const results = () => document.querySelector<HTMLElement>('.game-results')!
-    await waitFor(() => results()?.querySelector('.game-player select'), 'Missing player choice')
-    // Fixture plays in every game, so the PGN's owner is chosen already.
-    check(results().querySelector<HTMLSelectElement>('.game-player select')!.value === 'Fixture', 'Owner not preselected')
+    provider().querySelector<HTMLInputElement>('input[type=checkbox]')!.click()
+    button('Opponent deviations', filters()).click()
+    await waitFor(() => modes()[1].ariaPressed === 'true', 'Mode did not switch back')
+    const upload = new DataTransfer()
+    upload.items.add(new File([PGN], 'fixture.pgn'))
+    const pgnInput = filters().querySelector<HTMLInputElement>('.review-sources input[type=file]')!
+    pgnInput.files = upload.files
+    pgnInput.dispatchEvent(new Event('change', { bubbles: true }))
+    const pgnCard = () => filters().querySelector<HTMLElement>('.pgn-card')
+    await waitFor(() => pgnCard() && !pgnCard()!.querySelector('[role=status]'), 'The PGN was not read')
+    // Fixture plays in every game, so nobody has to choose a name.
+    check(!pgnCard()!.querySelector('.game-player'), 'Asked for a name that every game shares')
     await waitFor(() => text().includes('Opponent left prep first in 4 of 4 games'), 'Wrong PGN count: ' + text())
-    check(results().querySelector('.game-mode') && !results().querySelector('.checked-games:not(.deviation-games)'),
+    check(document.querySelector('.game-mode') && !document.querySelector('.checked-games:not(.deviation-games)'),
       'Learn and Quiz missing, or My deviations views shown in opponent mode')
+    if (phone) button('View board').click()
     await waitFor(() => flat(status()).startsWith('All scored 9 / 9'), 'PGN positions not all scored: ' + flat(status()))
     // The window runs on through a return to your repertoire (3.Bb5), and a second deviation in
     // the same game (3…Nf6) has its own moves.
@@ -600,10 +578,8 @@ async function run() {
     check(safe(info().querySelector<HTMLAnchorElement>('a[href="https://www.chess.com/game/live/1234567"]')), 'Missing Chess.com live link')
     await snap('pgn-mate')
 
-    // Adding from a PGN: the same games are compared again with the changed repertoire,
-    // without the PGN. The player and the place in the list stay.
-    const player = () => results().querySelector<HTMLSelectElement>('select')?.value
-    const playerBefore = player()
+    // Adding from a PGN: its games are compared again with the changed repertoire, and the
+    // place in the list stays.
     const at = rows().findIndex((r) => r.ariaPressed === 'true')
     add().querySelector('summary')!.click()
     await waitFor(() => add().open, 'Add a response did not open')
@@ -614,64 +590,20 @@ async function run() {
     await waitFor(() => dialog(), 'Missing PGN confirmation')
     check(dialog()!.innerText.includes('Full line: 1.e4 e5 2.Nf3 f6 3.Bc4'), 'Wrong PGN confirmation')
     button('Add move', dialog()!).click()
-    const notice = () => document.querySelector('.game-results .review-notice')?.textContent ?? ''
-    await waitFor(() => notice().startsWith('Added 2…f6 3.Bc4 to Mine. The games here were compared again with the updated repertoire.'),
+    const notice = () => document.querySelector('.review-notice')?.textContent ?? ''
+    await waitFor(() => notice().startsWith('Added 2…f6 3.Bc4 to Mine. Games through this position now count as prepared.'),
       'Missing PGN notice: ' + notice())
     check((await readText(kv, 'practice', slot))!.includes('[ChapterName "Added in Review · 2…f6 3.Bc4"]'), 'PGN addition not saved')
     await waitFor(() => !rows().some((r) => label(r) === '1.e4 e5 2.Nf3 f6'), 'The answered deviation is still listed')
-    check(text().includes('Opponent left prep first in 3 of 4 games') && !setup(), 'Results not compared again: ' + text())
+    await waitFor(() => text().includes('Opponent left prep first in 3 of 4 games'), 'Results not compared again: ' + text())
     check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 d5 3.exd5 Qxd5', 'Wrong positions after the change')
     check(rows()[Math.min(at, rows().length - 1)].ariaPressed === 'true', 'The selection jumped away from its place')
-    check(player() === playerBefore, 'The chosen player changed')
     check(JSON.stringify(await readProgress(kv, slot)) === JSON.stringify(progress), 'Progress changed')
-    metrics.push({ phase: 'pgn-recheck', positions: rows().length, selected: rows().findIndex((r) => r.ariaPressed === 'true'), player: player() })
+    metrics.push({ phase: 'pgn-recheck', positions: rows().length, selected: rows().findIndex((r) => r.ariaPressed === 'true') })
     window.scrollTo(0, 0)
     await snap('pgn-rechecked')
 
-    // ---- a Chess.com custom search ---------------------------------------------------
-    button('Check another PGN').click()
-    await waitFor(() => setup(), 'Did not return to the search')
-    button('Chess.com', setup()).click()
-    await waitFor(() => setup().querySelector<HTMLInputElement>('#game-username')?.value === 'Fixture', 'Username not filled')
-    check(formModes()[1].ariaPressed === 'true', 'Mode not kept')
-    button('Find dates', setup()).click()
-    await waitFor(() => Array.from(setup().querySelectorAll('button')).some((b) => b.textContent === 'Load games'), 'Dates not found')
-    button('Load games', setup()).click()
-    await waitFor(() => text().includes('Opponent left prep first in 2 of 2 games'), 'Wrong Chess.com count: ' + text())
-    check(results().innerText.includes('Chess.com · Fixture') && results().innerText.includes('2 processed · 2 checked'), 'Wrong search summary')
-    await waitFor(() => rows().length === 2, 'Expected two Chess.com positions with a mistake')
-    await checkLayout('chesscom', phone)
-    check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 Nf6 | 1.e4 c5 2.Nf3 e6', 'Wrong Chess.com positions: ' + rows().map(label).join(' | '))
-    games()[0].click()
-    await waitFor(() => info().querySelector('.selected-game'), 'Chess.com game did not open')
-    check(safe(info().querySelector<HTMLAnchorElement>('a[href="https://www.chess.com/game/live/2223334445"]')) && games()[0].innerText.includes('Chess.com'),
-      'Missing Chess.com live game link')
-    await snap('chesscom')
-    await select('1.e4 c5 2.Nf3 e6')
-    games()[0].click()
-    await waitFor(() => info().querySelector('.selected-game'), 'Chess.com daily game did not open')
-    check(safe(info().querySelector<HTMLAnchorElement>('a[href="https://www.chess.com/game/daily/88"]')), 'Missing Chess.com daily game link')
-    check(chessCom.join(' ') === [CC + 'archives', CC + '2025/06', CC + 'archives', CC + '2025/06'].join(' '), 'Unexpected Chess.com requests: ' + chessCom.join(' '))
     check(Number(downloads) === 1, 'Unexpected Lichess download')
-
-    // Adding from a search compares the downloaded games again from their kept moves:
-    // nothing is downloaded again, and the search form keeps what was typed.
-    const requests = chessCom.length
-    add().querySelector('summary')!.click()
-    await waitFor(() => add().open, 'Add a response did not open')
-    radios()[0].querySelector('input')!.click()
-    button('Add to repertoire…', form()).click()
-    await waitFor(() => dialog(), 'Missing search confirmation')
-    button('Add move', dialog()!).click()
-    await waitFor(() => notice().includes('The games here were compared again with the updated repertoire.'), 'Search results not compared again: ' + notice())
-    await waitFor(() => rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 Nf6', 'The answered search deviation is still listed')
-    check(text().includes('Opponent left prep first in 1 of 2 games'), 'Wrong count after the change: ' + text())
-    check(rows()[0].ariaPressed === 'true', 'No position selected after the change')
-    check(chessCom.length === requests && Number(downloads) === 1, 'Games were downloaded again')
-    window.scrollTo(0, 0)
-    await snap('chesscom-rechecked')
-    button('Change search').click()
-    await waitFor(() => setup()?.querySelector<HTMLInputElement>('#game-username')?.value === 'Fixture', 'The search lost its username')
     checkWidth()
   } finally {
     window.fetch = fetchBefore

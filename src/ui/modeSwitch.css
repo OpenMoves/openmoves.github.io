@@ -1,0 +1,32 @@
+.game-mode {
+  display: inline-flex;
+  align-self: flex-start;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  border-radius: 0.6rem;
+  background: var(--surface-2);
+  padding: 0.2rem;
+}
+.game-mode label {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: 0.45rem;
+  cursor: pointer;
+  font-weight: 550;
+  color: var(--muted);
+}
+.game-mode input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.game-mode label:has(:checked) {
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--accent-strong);
+}
+.game-mode label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { hashText } from '../src/doc'
 import { historyEntries, historyInfo, historyKey, readHistory, type HistoryGame } from '../src/practice/gameHistory'
 import { validateQuery, type GameQuery } from '../src/practice/gameSources'
+import { addPgnFile, pgnFileKey } from '../src/practice/pgnFiles'
 import { parseRoute, routeHref } from '../src/router'
 import {
   describeBackup,
@@ -122,6 +123,7 @@ async function populate(kv: KV, ls: ReturnType<typeof fakeLocal>) {
     state: reviewState(hashText(PGN)),
   })
   await savePracticeDefaults(kv, { maxMove: 12, chapters: null, showNew: true, autoNext: false })
+  await addPgnFile(kv, 'Club games.pgn', '[White "Wren"]\n[Black "Pat"]\n\n1. e4 e5 *\n\n[White "Kim"]\n[Black "Wren"]\n\n1. d4 d5 *')
   await kv.put({
     ...gameEntries(lichess, 'w', [record('abcd1234')]),
     ...gameEntries(lichess, 'b', []),
@@ -246,6 +248,7 @@ describe('backup and restore', () => {
     expect(parsed.skipped).toEqual([])
     expect(summarizeBackup(parsed)).toEqual({
       games: ['Chess.com · robin_2', 'Lichess · wren'],
+      pgns: ['Club games.pgn'],
       usernames: ['Chess.com · Robin_2', 'Lichess · Wren'],
       settings: true,
     })
@@ -405,6 +408,8 @@ describe('older and partial backups', () => {
         'practice/black/text': 42,
         'practice/white/nothex/meta': { fileName: 'Bad id' },
         [historyKey(lichess, 'w', true)]: { query: { ...lichess, username: 'SomeoneElse' }, count: 1 },
+        [pgnFileKey('00000000000000bb')]: { name: 'Club.pgn', games: 0, player: '', included: true, savedAt: 1 },
+        [pgnFileKey('00000000000000bb') + '/text']: '  ',
         [GENERATION_KEY]: 'from-another-browser',
         'reduce/white/state': null,
       },
@@ -420,6 +425,8 @@ describe('older and partial backups', () => {
       'Study Black: damaged PGN',
       'Unrecognized item: practice/white/nothex/meta',
       'Damaged saved games: Lichess · wren',
+      'Damaged PGN file',
+      'Damaged PGN file',
       'Unrecognized preference: openmoves.review.v1.comparison',
       'Unrecognized preference: other-app.session',
     ])
@@ -632,6 +639,7 @@ describe('deleting all data', () => {
       { provider: 'chesscom', username: 'robin_2', games: 2 },
       { provider: 'lichess', username: 'wren', games: 1 },
     ])
+    expect(inventory.pgns).toEqual([{ name: 'Club games.pgn', games: 2 }])
     expect(inventory.usernames).toEqual([
       { provider: 'chesscom', username: 'Robin_2' },
       { provider: 'lichess', username: 'Wren' },
