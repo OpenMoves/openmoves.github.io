@@ -2,37 +2,18 @@ import type { LoadedDoc } from '../doc'
 import type { Color } from '../pgn/types'
 import { navigate } from '../router'
 import type { Slot } from '../storage/slots'
-import { AppHeader, Footer } from '../ui/Chrome'
 import { repertoireName, sideName } from '../ui/format'
 import { ReviewScreen, type ReviewPosition } from '../ui/ReviewScreen'
-import { RepertoireLibrary } from '../ui/SlotCard'
-import { movedToStudy, openPracticeReduction, openReduce, useSlotInfos } from './actions'
-import { OpenRepertoire, StorageNote, useTitle } from './common'
+import { movedToStudy, openPracticeReduction, openReduce } from './actions'
+import { OpenRepertoire } from './common'
+import { LibraryPage } from './LibraryPage'
 
 export function ReducePage({ color, id, editPractice }: { color: Color | null; id?: string; editPractice?: boolean }) {
-  if (!color) return <ReduceHome />
-  return <ReduceSlot key={[color, id, editPractice].join('/')} color={color} id={id} editPractice={editPractice} />
-}
-
-function ReduceHome() {
-  const library = useSlotInfos('reduce')
-  useTitle('OpenMoves · Choose lines to keep')
-  return (
-    <div className="start">
-      <AppHeader page="reduce" />
-      <main className="start-main">
-        <section className="hero">
-          <h1>Choose lines to keep</h1>
-          {library.infos?.length === 0 && (
-            <p>Choose a side and import a repertoire. Remove variations before you study or export.</p>
-          )}
-        </section>
-        <StorageNote />
-        <RepertoireLibrary tool="reduce" library={library} />
-      </main>
-      <Footer />
-    </div>
+  if (!color) return (
+    <LibraryPage tool="reduce" title="Reduce"
+      firstSteps="Choose a side and import a repertoire. Remove variations before you study or export." />
   )
+  return <ReduceSlot key={[color, id, editPractice].join('/')} color={color} id={id} editPractice={editPractice} />
 }
 
 function ReduceSlot({ color, id, editPractice }: Slot & { editPractice?: boolean }) {

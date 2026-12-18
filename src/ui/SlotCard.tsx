@@ -202,6 +202,7 @@ function SavedFile({
 }) {
   const [name, setName] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const [copying, setCopying] = useState(false)
   // On the Reduce page, repertoires that are in Study can be changed, and only Study replaces or removes them.
   const inStudy = info.tool === 'practice'
   const unsaved = tool === 'reduce' && info.unsaved
@@ -274,8 +275,16 @@ function SavedFile({
             disabled={disabled}
             onClick={() => navigate({ page: tool, ...info.slot, ...(tool === 'reduce' && inStudy && { editPractice: true }) })}
           >
-            {tool === 'practice' ? 'Study →' : info.review ? 'Continue →' : 'Reduce →'}
+            {tool === 'practice' ? 'Study →' : 'Reduce →'}
           </Button>
+          {tool === 'reduce' && (
+            <Button size="sm" disabled={disabled} loading={copying} onClick={() => {
+              setCopying(true)
+              void change(duplicateReduce(info)).finally(() => setCopying(false))
+            }}>
+              Duplicate
+            </Button>
+          )}
           {inStudy && unsaved && (
             <Button size="sm" disabled={disabled} title="Go back to the version in Study" onClick={() => void change(resetToStudy(info))}>
               Reset
@@ -296,7 +305,6 @@ function SavedFile({
             name={repertoireName(info.meta.fileName)}
             disabled={disabled}
             rename={() => setName(info.meta.fileName)}
-            duplicate={tool === 'reduce' ? () => void change(duplicateReduce(info)) : undefined}
             replace={tool === info.tool ? onReplace : undefined}
             remove={tool === info.tool ? () => void change(removeSlot(tool, info.slot)) : undefined}
           />
@@ -308,14 +316,13 @@ function SavedFile({
 
 function ReviewLine({ info }: { info: SlotInfo }) {
   const r = info.review
-  if (!r) return null
   return (
     <>
       <p className="slot-stats">
-        {r.reviewed.toLocaleString()} of {plural(r.branches, 'position')} viewed · {r.lines.toLocaleString()} of{' '}
-        {plural(r.originalLines, 'line')} kept
+        {r ? `${r.reviewed.toLocaleString()} of ${plural(r.branches, 'position')} viewed · ${r.lines.toLocaleString()} of ${plural(r.originalLines, 'line')} kept`
+          : 'Not started'}
       </p>
-      <ProgressBar label="Positions viewed" value={r.reviewed} max={r.branches} />
+      <ProgressBar label="Positions viewed" value={r?.reviewed ?? 0} max={r?.branches ?? 1} />
     </>
   )
 }

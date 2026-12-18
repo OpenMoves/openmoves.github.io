@@ -376,23 +376,19 @@ kbd {
 }
 .hero {
   padding: 1.25rem 0 0;
-}
-.hero h1 {
-  font-size: clamp(1.8rem, 4vw, 2.5rem);
-  letter-spacing: -0.02em;
-  margin-bottom: 0.6rem;
-}
-.hero p {
-  margin: 0;
-}
-.repertoire-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem 1rem;
   flex-wrap: wrap;
 }
-.repertoire-heading h1 {
+.hero h1 {
+  font-size: clamp(1.8rem, 4vw, 2.5rem);
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.hero p {
+  flex-basis: 100%;
   margin: 0;
 }
 

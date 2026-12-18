@@ -118,7 +118,7 @@ async function landing(phase: string) {
   // Opening another page first remounts the landing page, which reads the library again.
   await studyLanding(phase)
   location.hash = '#/reduce'
-  await waitFor(() => document.title === 'OpenMoves · Choose lines to keep' && column('White') && column('Black') &&
+  await waitFor(() => document.title === 'OpenMoves · Reduce' && column('White') && column('Black') &&
     !document.querySelector('.slot-loading'), phase + ': Reduce landing did not open')
   await frame()
 }
@@ -205,7 +205,7 @@ async function run() {
     const seen: string[] = []
     // Only the Reduce landing: the Study landing has columns with the same names.
     const record = () => {
-      if (document.querySelector('.hero h1')?.textContent !== 'Choose lines to keep' || !column('White')) return
+      if (document.title !== 'OpenMoves · Reduce' || !column('White')) return
       const state = blocks('White').join(',') || 'nothing'
       if (seen[seen.length - 1] !== state) seen.push(state)
     }

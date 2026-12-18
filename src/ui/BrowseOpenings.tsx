@@ -4,12 +4,14 @@ import { setEvaluation } from '../engine/evaluation'
 import { openingPreview, searchOpenings, type OpeningStudy } from '../openings'
 import { useSlotUpload } from '../pages/actions'
 import { turnOf, type Color } from '../pgn/types'
+import type { Tool } from '../storage/slots'
 import { TrainingBoard } from '../board/TrainingBoard'
 import { Dialog } from './Dialog'
 import { EvalFrame, EvalLine } from './Evaluation'
 import { plural, sideName } from './format'
 
-export function BrowseOpenings() {
+/** Imports into the page it is on. */
+export function BrowseOpenings({ tool }: { tool: Tool }) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -29,15 +31,15 @@ export function BrowseOpenings() {
         </svg>
         Browse openings
       </Button>
-      {open && <OpeningDialog onClose={() => setOpen(false)} />}
+      {open && <OpeningDialog tool={tool} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function OpeningDialog({ onClose }: { onClose(): void }) {
+function OpeningDialog({ tool, onClose }: { tool: Tool; onClose(): void }) {
   const [search, setSearch] = useState('')
   const [color, setColor] = useState<Color>()
-  const { busy, error, upload, cancel, clearError } = useSlotUpload('practice')
+  const { busy, error, upload, cancel, clearError } = useSlotUpload(tool)
 
   return (
     <Dialog title="Lichess opening studies" className="opening-dialog" onClose={() => {

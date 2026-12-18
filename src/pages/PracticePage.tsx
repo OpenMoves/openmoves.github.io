@@ -2,36 +2,15 @@ import type { Color } from '../pgn/types'
 import { PracticeScreen } from '../practice/PracticeScreen'
 import { useRoute } from '../router'
 import { storageGuard, type Slot } from '../storage/slots'
-import { BrowseOpenings } from '../ui/BrowseOpenings'
-import { AppHeader, Footer } from '../ui/Chrome'
 import { sideName } from '../ui/format'
-import { RepertoireLibrary } from '../ui/SlotCard'
-import { useSlotInfos, openPractice } from './actions'
-import { OpenRepertoire, StorageNote, useTitle } from './common'
+import { openPractice } from './actions'
+import { OpenRepertoire } from './common'
+import { LibraryPage } from './LibraryPage'
 
 export function PracticePage({ color, id }: { color: Color | null; id?: string }) {
-  return color ? <PracticeSlot key={color + (id ?? '')} color={color} id={id} /> : <PracticeHome />
-}
-
-function PracticeHome() {
-  const library = useSlotInfos('practice')
-  useTitle('OpenMoves · Repertoires')
-  return (
-    <div className="start">
-      <AppHeader page="practice" />
-      <main className="start-main">
-        <section className="hero repertoire-heading">
-          <h1>Repertoires</h1>
-          <BrowseOpenings />
-          {library.infos?.length === 0 && (
-            <p>Pick a side, then choose a Lichess opening or import your own repertoire.</p>
-          )}
-        </section>
-        <StorageNote />
-        <RepertoireLibrary tool="practice" library={library} />
-      </main>
-      <Footer />
-    </div>
+  return color ? <PracticeSlot key={color + (id ?? '')} color={color} id={id} /> : (
+    <LibraryPage tool="practice" title="Repertoires"
+      firstSteps="Pick a side, then choose a Lichess opening or import your own repertoire." />
   )
 }
 
