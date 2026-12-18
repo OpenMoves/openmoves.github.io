@@ -7,10 +7,10 @@ import { fetchStudy, parseStudyLink, studyFileName } from '../lichess'
 import { readPgnFile } from '../load'
 import { pastedFileName } from '../pgn/headers'
 import type { Color, ParseResult } from '../pgn/types'
-import { additionsDroppedBy } from '../practice/addResponse'
+import { additionsDroppedBy, signature } from '../practice/addResponse'
 import { buildLines } from '../practice/lines'
 import type { Progress } from '../practice/srs'
-import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, savedIds, syncPositions, totals, visibleBranches, type Repertoire } from '../repertoire'
+import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, savedIds, switchesDiffer, syncPositions, totals, visibleBranches, type Repertoire, type RNode } from '../repertoire'
 import { navigate } from '../router'
 import { newSlot, PRACTICE_DEFAULTS_KEY, validId } from '../storage/keys'
 import {
@@ -23,7 +23,9 @@ import {
   readReduceState,
   readSettings,
   readText,
+  renameSlot,
   saveFile,
+  saveReduceState,
   slotKey,
   store,
   type PracticeReduction,
@@ -34,7 +36,7 @@ import {
   type Tool,
 } from '../storage/slots'
 import { ask, confirm } from '../ui/dialogs'
-import { sideName } from '../ui/format'
+import { repertoireName, sideName } from '../ui/format'
 import type { ReviewPosition } from '../ui/ReviewScreen'
 
 // ---- start pages ----------------------------------------------------------------------
@@ -278,6 +280,7 @@ export function reductionState(doc: LoadedDoc, position: ReviewPosition | null):
     disabled: saved(rep.nodes.filter((n) => !n.enabled).map((n) => n.id), ids?.node),
     reviewed: saved(rep.positions.filter((p) => p.reviewed).map((p) => p.id), ids?.position),
     decided: saved(rep.positions.filter((p) => p.decided).map((p) => p.id), ids?.position),
+    ...(rep.depth && { depth: { max: rep.depth.max, cut: saved([...rep.depth.cut].map((n) => n.id).sort((a, b) => a - b), ids?.node) } }),
     savedAt: Date.now(),
     summary: {
       reviewed: all.filter((b) => b.reviewed).length,
@@ -304,6 +307,26 @@ export async function commitReduction(
   const chapters = mode === 'merged' ? null : chapterSurvival(doc.rep).flatMap((keep, i) => keep ? [i] : [])
   const reduction = { original: { text: doc.original, chapters }, state }
   await sendToPractice(doc.slot, text, name, signal, reduction, doc.practiceHash)
+}
+
+/** The newest Study copy made from a Reduce repertoire. */
+export const studyCopyOf = (source: Slot, copies: SlotInfo[]) =>
+  copies.find((i) => i.slot.color === source.color && i.meta.reducedFrom === (source.id ?? 'legacy'))
+
+/** The ending of a Study copy's file name (see `reducedFileName`), as saved or as typed. */
+const REDUCED = /(?:-reduced| \(reduced\))(?=(?: \(\d+\))?(?:\.(?:pgn|txt))?$)/i
+
+/** Renames a repertoire, and with it its linked one in Reduce or Study. A Study copy keeps its "(reduced)". */
+export async function renameRepertoire(tool: Tool, slot: Slot, name: string): Promise<void> {
+  const [files, copies] = await Promise.all([listSlots(store(), 'reduce'), listSlots(store(), 'practice')])
+  await renameSlot(store(), tool, slot, name)
+  if (tool === 'reduce') {
+    const copy = studyCopyOf(slot, copies)
+    if (copy) await renameSlot(store(), 'practice', copy.slot, REDUCED.test(copy.meta.fileName) ? reducedFileName(name.trim()) : name)
+  } else {
+    const source = files.find((f) => studyCopyOf(f.slot, copies)?.slot.id === slot.id && f.slot.color === slot.color)
+    if (source) await renameSlot(store(), 'reduce', source.slot, name.replace(REDUCED, ''))
+  }
 }
 
 /* Keep a reduced copy linked to its source so a second export can update its progress. */
@@ -343,7 +366,7 @@ export async function sendToPractice(
   const sourceId = source.id ?? 'legacy'
   const copies = await listSlots(store(), 'practice')
   if (signal?.aborted) return
-  const previous = copies.find((i) => i.slot.color === color && i.meta.reducedFrom === sourceId)
+  const previous = studyCopyOf(source, copies)
   let update: SlotInfo | undefined
   if (previous) {
     // Responses added in Review live only in the practice copy (and its saved source). This
@@ -399,6 +422,9 @@ export async function sendToPractice(
 export type Opened<T> = T | { error: string } | null
 
 /** Applies saved review state to a freshly built repertoire (null when it doesn't fit). */
+const depthOf = ({ depth }: ReduceState, nodes: RNode[]): Repertoire['depth'] =>
+  depth ? { max: depth.max, cut: new Set(depth.cut.flatMap((id) => nodes[id] ?? [])) } : null
+
 export function applyReduceState(rep: Repertoire, s: ReduceState, hash: string): ReviewPosition | null {
   if (s.hash !== hash || s.nodeCount !== rep.nodes.length) return null
   // Saved ids number moves in written order.
@@ -407,6 +433,7 @@ export function applyReduceState(rep: Repertoire, s: ReduceState, hash: string):
   const positions = ids?.positions ?? rep.positions
   for (const id of s.disabled) if (nodes[id]) nodes[id].enabled = false
   syncPositions(rep)
+  rep.depth = depthOf(s, nodes)
   // Saves before positions were shared stored tree node ids.
   const positionOf = (id: number) => (s.format === 2 ? positions[id] : nodes[id]?.pos)
   for (const id of s.reviewed) {
@@ -430,6 +457,27 @@ async function readSlotFile(tool: Tool, slot: Slot, onProgress?: (f: number) => 
   return { meta, text, parsed, problem: unusable(parsed) }
 }
 
+/** The moves of a Reduce repertoire that its Study copy doesn't keep. Null when they can't be compared. */
+async function offInStudy(copy: Slot, rep: Repertoire, hash: string): Promise<LoadedDoc['study'] | null> {
+  const state = await readReduceState(store(), copy, 'practice')
+  if (!state || !intactReview(state, state.hash)) return null
+  if (state.hash === hash && state.nodeCount === rep.nodes.length) {
+    const nodes = savedIds(rep)?.nodes ?? rep.nodes
+    return { off: new Set(state.disabled.map((id) => nodes[id])), depth: depthOf(state, nodes) }
+  }
+  // Responses added in Review change the copy's file, so compare move by move.
+  const source = await readPracticeSource(store(), copy)
+  if (!source || hashText(source.text) !== state.hash) return null
+  const theirs = buildRepertoire((await parseCached(source.text, state.hash)).games)
+  if (!applyReduceState(theirs, state, state.hash)) return null
+  const kept = new Set(theirs.nodes.filter((n) => n.enabled).map(signature))
+  const cut = new Set([...(theirs.depth?.cut ?? [])].map(signature))
+  return {
+    off: new Set(rep.nodes.filter((n) => !kept.has(signature(n)))),
+    depth: theirs.depth && { ...theirs.depth, cut: new Set(rep.nodes.filter((n) => cut.has(signature(n)))) },
+  }
+}
+
 /** The trimming review of a slot, with its saved progress applied. Null when the slot is empty. */
 export async function openReduce(
   slot: Slot,
@@ -441,10 +489,77 @@ export async function openReduce(
   const rep = buildRepertoire(file.parsed.games)
   const saved = await readReduceState(store(), slot)
   const initial = saved ? applyReduceState(rep, saved, file.meta.hash) : null
+  const copy = studyCopyOf(slot, await listSlots(store(), 'practice'))
+  const study = copy && ((await offInStudy(copy.slot, rep, file.meta.hash)) ?? { off: null, depth: null })
   return {
-    doc: { slot, original: file.text, fileName: file.meta.fileName, hash: file.meta.hash, rep, warnings: file.parsed.warnings },
+    doc: { slot, original: file.text, study, fileName: file.meta.fileName, hash: file.meta.hash, rep, warnings: file.parsed.warnings },
     initial,
   }
+}
+
+/** A Reduce repertoire's Study copy, and whether it has changes that aren't in Study. False until known. */
+export function useStudyCopy(info: SlotInfo, studyFiles?: SlotInfo[]): { copy?: SlotInfo; unsaved: boolean } {
+  const [changed, setChanged] = useState(false)
+  const copy = studyFiles && studyCopyOf(info.slot, studyFiles)
+  useEffect(() => {
+    if (!copy) return
+    let stale = false
+    differsFromStudy(info, copy).then((differs) => !stale && setChanged(differs), () => {})
+    return () => {
+      stale = true
+    }
+  }, [info, copy])
+  return { copy, unsaved: !!studyFiles && (!copy || changed) }
+}
+
+export async function differsFromStudy({ slot, meta }: SlotInfo, copy: SlotInfo): Promise<boolean> {
+  const [here, there] = await Promise.all([readReduceState(store(), slot), readReduceState(store(), copy.slot, 'practice')])
+  if (here && there && here.hash === meta.hash && there.hash === meta.hash && here.nodeCount === there.nodeCount) {
+    const off = new Set(there.disabled)
+    return here.disabled.length !== off.size || here.disabled.some((id) => !off.has(id))
+  }
+  // The copy's file isn't the same any more, so its moves have to be read.
+  const opened = await openReduce(slot)
+  return !!opened && !('error' in opened) && !!opened.doc.study?.off && switchesDiffer(opened.doc.rep, opened.doc.study.off)
+}
+
+/** Takes a Reduce repertoire back to the moves kept in Study, after asking. What you viewed stays viewed. */
+export async function resetToStudy({ slot, meta }: SlotInfo): Promise<boolean> {
+  const ok = await confirm({
+    title: 'Reset to the Study version?',
+    body: (
+      <p>
+        Your unsaved changes to <strong>{repertoireName(meta.fileName)}</strong> will be lost. Study stays as it is.
+      </p>
+    ),
+    ok: 'Reset',
+    danger: true,
+  })
+  if (!ok) return false
+  const opened = await openReduce(slot)
+  if (!opened || 'error' in opened || !opened.doc.study?.off) throw new Error('Couldn’t read the Study version. Nothing was reset.')
+  const { rep, study: { off, depth } } = opened.doc
+  for (const n of rep.nodes) {
+    if (n.enabled !== off.has(n)) continue
+    n.enabled = !n.enabled
+    if (n.parent) n.parent.pos.decided = false
+  }
+  syncPositions(rep)
+  rep.depth = depth
+  await saveReduceState(store(), slot, reductionState(opened.doc, opened.initial))
+  return true
+}
+
+/** Adds a copy of a Reduce repertoire, with the same moves kept, to work on separately. It isn't in Study. */
+export async function duplicateReduce({ slot, meta }: SlotInfo): Promise<boolean> {
+  const [text, state, files] = await Promise.all([
+    readText(store(), 'reduce', slot), readReduceState(store(), slot), listSlots(store(), 'reduce'),
+  ])
+  if (text == null) throw new Error('This repertoire was removed. Nothing was duplicated.')
+  const copy = newSlot(slot.color)
+  const { hash } = await saveFile(store(), 'reduce', copy, uniqueName(files, slot.color, meta.fileName), text)
+  if (state?.hash === hash) await saveReduceState(store(), copy, state)
+  return true
 }
 
 /** Old Practice copies stored only an export and a link. A replaced or independently

@@ -13,13 +13,14 @@ interface Props {
   title: string
   /** Sends this exact text to Practice. */
   onPractice(text: string, mode: ExportOptions['mode']): void
+  practiceLabel: string
   practiceIssue: string | null
   onClose(): void
 }
 
 const PREVIEW_CHARS = 12000
 
-export function DownloadDialog({ rep, fileName, title, onPractice, practiceIssue, onClose }: Props) {
+export function DownloadDialog({ rep, fileName, title, onPractice, practiceLabel, practiceIssue, onClose }: Props) {
   const [mode, setMode] = useState<ExportOptions['mode']>('chapters')
   const [comments, setComments] = useState(true)
   const [nags, setNags] = useState(true)
@@ -58,7 +59,7 @@ export function DownloadDialog({ rep, fileName, title, onPractice, practiceIssue
         </Button>
         <Button variant="filled" disabled={!!practiceIssue} onClick={() => onPractice(result.text, mode)}
           title={practiceIssue ?? 'Open this PGN in Study'}>
-          Add to my repertoire
+          {practiceLabel}
         </Button>
       </>
     )}>

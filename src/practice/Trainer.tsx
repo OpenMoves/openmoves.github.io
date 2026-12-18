@@ -209,7 +209,7 @@ export function Trainer({
             onNext={() => advance(item)}
           />
         ) : null}
-        <StudySide doc={doc} practice={false} onMode={(practice) => practice && onPractice()} onNavigate={follow}>
+        <StudySide doc={doc} practice={false} onMode={(practice) => practice && onPractice()}>
           {children}
         </StudySide>
       </main>

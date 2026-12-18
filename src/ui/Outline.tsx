@@ -73,9 +73,14 @@ export function Outline({ rep, branches, current, order, onJump }: Props) {
   const rows = useMemo(() => buildRows(rep, branches, order), [rep, branches, order])
   const box = useRef<HTMLDivElement>(null)
 
+  const shown = open && branches.length > 0
   useLayoutEffect(() => {
-    if (box.current) setViewHeight(box.current.clientHeight)
-  }, [open, rows.length])
+    const el = box.current
+    if (!el || !shown) return
+    const observer = new ResizeObserver(() => setViewHeight(el.clientHeight))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [shown])
 
   // Keep the current branch point visible inside the list (without scrolling the page).
   useEffect(() => {

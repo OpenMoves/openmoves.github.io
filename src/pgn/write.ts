@@ -6,8 +6,6 @@ import { MOVE_GLYPHS } from './nags'
 /** The shape the writer needs; both game trees and the merged review tree provide it. */
 export interface WritableNode {
   san: string
-  /** Position after the move; used to number the children. */
-  fen: string
   nags: readonly number[]
   commentsBefore: readonly string[]
   commentsAfter: readonly string[]
@@ -78,13 +76,12 @@ function emitComment(w: LineWriter, text: string): void {
 }
 
 /** Writes one move. Returns true when a comment followed it (so Black's next move needs "N..."). */
-function emitMove(w: LineWriter, node: WritableNode, before: string, force: boolean, opts: WriteOptions): boolean {
+function emitMove(w: LineWriter, node: WritableNode, ply: number, force: boolean, opts: WriteOptions): boolean {
   if (opts.comments && node.commentsBefore.length) {
     for (const c of node.commentsBefore) emitComment(w, c)
     force = true
   }
-  const fields = before.split(' ')
-  const num = Number(fields[5]) || 1
+  const num = Math.floor(ply / 2)
   let glyph = ''
   const extra: string[] = []
   if (opts.nags) {
@@ -94,7 +91,7 @@ function emitMove(w: LineWriter, node: WritableNode, before: string, force: bool
     }
   }
   const san = node.san + glyph
-  w.word(fields[1] === 'w' ? `${num}. ${san}` : force ? `${num}... ${san}` : san)
+  w.word(ply % 2 === 0 ? `${num}. ${san}` : force ? `${num}... ${san}` : san)
   for (const e of extra) w.word(e)
   let hadComment = false
   if (opts.comments) {
@@ -106,23 +103,28 @@ function emitMove(w: LineWriter, node: WritableNode, before: string, force: bool
   return hadComment
 }
 
-function writeLine(w: LineWriter, start: WritableNode, force: boolean, opts: WriteOptions): void {
+/**
+ * Writes what follows a node. `ply` counts from the game's own start (2 = White's first move),
+ * because a continuation taken from another move order can carry other move numbers.
+ */
+function writeLine(w: LineWriter, start: WritableNode, ply: number, force: boolean, opts: WriteOptions): void {
   let node = start
   let f = force
   for (;;) {
     const kids = kidsOf(node, opts)
     if (!kids.length) return
     const main = kids[0]
-    const hadComment = emitMove(w, main, node.fen, f, opts)
+    const hadComment = emitMove(w, main, ply, f, opts)
     for (let i = 1; i < kids.length; i++) {
       const alt = kids[i]
       w.openParen()
-      const altComment = emitMove(w, alt, node.fen, true, opts)
-      writeLine(w, alt, altComment, opts)
+      const altComment = emitMove(w, alt, ply, true, opts)
+      writeLine(w, alt, ply + 1, altComment, opts)
       w.closeParen()
     }
     f = hadComment || kids.length > 1
     node = main
+    ply++
   }
 }
 
@@ -132,14 +134,15 @@ export function escapeTagValue(v: string): string {
 
 export function writeGame(
   headers: readonly (readonly [string, string])[],
-  root: WritableNode,
+  root: WritableNode & { fen: string },
   result: string,
   opts: WriteOptions,
 ): string {
   const head = headers.map(([k, v]) => `[${k} "${escapeTagValue(v)}"]`).join('\n')
   const w = new LineWriter(opts.width ?? 80)
   if (opts.comments) for (const c of root.commentsAfter) emitComment(w, c)
-  writeLine(w, root, true, opts)
+  const [, turn, , , , number] = root.fen.split(' ')
+  writeLine(w, root, 2 * (Number(number) || 1) + (turn === 'b' ? 1 : 0), true, opts)
   w.word(result || '*')
   const body = w.toString()
   return head ? `${head}\n\n${body}\n` : `${body}\n`

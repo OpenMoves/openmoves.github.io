@@ -174,10 +174,10 @@ function writeChapter(rep: Repertoire, start: PNode, tail: string[]): Chapter | 
   const steps = replay(root, [...route.map((m) => m.san), ...tail])
   if (!steps || positionKey(steps[route.length - 1]?.fen ?? root) !== start.key) return null
   const nodes = steps.map((s): WritableNode & { children: WritableNode[] } => ({
-    san: s.san, fen: s.fen, nags: [], commentsBefore: [], commentsAfter: [], children: [],
+    san: s.san, nags: [], commentsBefore: [], commentsAfter: [], children: [],
   }))
   for (let i = 0; i + 1 < nodes.length; i++) nodes[i].children.push(nodes[i + 1])
-  const first: WritableNode = { san: '', fen: root, nags: [], commentsBefore: [], commentsAfter: [], children: nodes.slice(0, 1) }
+  const first = { san: '', fen: root, nags: [], commentsBefore: [], commentsAfter: [], children: nodes.slice(0, 1) }
   const added = lineText(steps.slice(route.length))
   const title = 'Added in Review · ' + lineText(steps.slice(-2))
   const headers: [string, string][] = [['Event', 'OpenMoves addition'], ['ChapterName', title]]
@@ -216,7 +216,7 @@ function hasMoves(start: PNode, tail: string[]): boolean {
 // ---- Reduce switches -------------------------------------------------------------------
 
 /** Root position and move path, which survive appending a chapter. Ids do not. */
-function signature(node: RNode): string {
+export function signature(node: RNode): string {
   const sans: string[] = []
   let x = node
   for (; x.parent; x = x.parent) sans.push(x.san)
@@ -249,11 +249,14 @@ export function remapReduceState(state: ReduceState, from: Repertoire, to: Reper
   const currentId = state.currentId == null ? null : (place(state.currentId) ?? null)
   for (const id of disabled) to.nodes[id].enabled = false
   syncPositions(to)
+  const depth = state.depth && { ...state.depth, cut: state.depth.cut.map(node) }
+  if (depth) to.depth = { ...depth, cut: new Set(depth.cut.map((id) => to.nodes[id])) }
   for (const id of reviewed) (state.format === 2 ? to.positions[id] : to.nodes[id].pos).reviewed = true
   const all = visibleBranches(to, 'all', color)
   return {
     ...state, hash, nodeCount: to.nodes.length, disabled, reviewed, currentId, savedAt: Date.now(),
     ...(state.decided && { decided: places(state.decided) }),
+    ...(depth && { depth }),
     summary: {
       reviewed: all.filter((b) => b.reviewed).length,
       branches: all.length,

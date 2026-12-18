@@ -17,8 +17,10 @@ import {
   orderRank,
   positionComments,
   routeTo,
+  setDepth,
   setMove,
   similarDecisions,
+  switchesDiffer,
   totals,
   visibleBranches,
   type Order,
@@ -27,17 +29,20 @@ import {
   type RNode,
   type SideFilter,
 } from '../repertoire'
+import { sameStoredValue } from '../storage/kv'
 import { whenLeaving } from './whenLeaving'
 import { RepertoireChangedError, saveReduceState, store, type ReduceState } from '../storage/slots'
 import { BoardPanel, EvalFrame } from './Evaluation'
-import { BranchPanel, PositionNote, SimilarBox } from './BranchPanel'
+import { BranchPanel, SimilarBox } from './BranchPanel'
 import { useStickyHeight, useWideLayout } from './boardColumns'
 import { AppHeader, Footer } from './Chrome'
-import { ask, confirm } from './dialogs'
+import { ask } from './dialogs'
 import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
 import { moveText, repertoireName, sideName } from './format'
+import { MaxDepth } from './MaxDepth'
 import { moveArrows } from './moveArrows'
+import { releaseFocus } from './NextButton'
 import { Outline } from './Outline'
 import { PositionNav } from './PositionNav'
 import { ProgressBar } from './ProgressBar'
@@ -66,12 +71,15 @@ interface UndoEntry {
   changes: { id: number; enabled: boolean }[]
   /** Ids of the positions where moves were already chosen. */
   decided: number[]
+  depth: Repertoire['depth']
+  /** Made with the depth slider: the next change there replaces it, so one drag is one undo. */
+  slider?: boolean
 }
 
 const FILTERS: { value: SideFilter; label: string }[] = [
-  { value: 'all', label: 'All' },
   { value: 'mine', label: 'My moves' },
   { value: 'theirs', label: 'Opponent’s moves' },
+  { value: 'all', label: 'All' },
 ]
 
 const ORDERS: { value: Order; label: string }[] = [
@@ -103,11 +111,18 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const [preview, setPreview] = useState<RNode | null>(null)
   const [downloadOpen, setDownloadOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [originalOff] = useState(() => doc.practiceHash === undefined ? null : new Set(rep.nodes.filter((n) => !n.enabled)))
+  /** Opened from Study, to change that copy. Otherwise this is a Reduce file, which may have a copy in Study. */
+  const fromStudy = doc.practiceHash !== undefined
+  /** The moves Study doesn't keep (if unknown, those off when this opened). Null when this isn't in Study yet. */
+  const [studyOff] = useState(() => !fromStudy && !doc.study ? null
+    : (!fromStudy && doc.study?.off) || new Set(rep.nodes.filter((n) => !n.enabled)))
   const [autosave, setAutosave] = useState(true)
   /** Another tab replaced or removed this file. Saving here can't succeed. */
   const [conflict, setConflict] = useState('')
   const undoStack = useRef<UndoEntry[]>([])
+  /** The question before leaving is open, or was answered with Leave (or the page is being saved). */
+  const asking = useRef(false)
+  const going = useRef(false)
   // The review as this page last read or saved it. An autosave changes only the switches
   // and reviewed positions edited here since then, so edits saved by another tab stay.
   const [opened] = useState(() => reductionState(doc, initial))
@@ -118,6 +133,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   /** Place of a position in the current review order (-1 when it can't be reached). */
   const keyOf = (p: PNode | null) => (p ? orderRank(rep, p, order) : -1)
   const stats = useMemo(() => totals(rep), [rep, version])
+  const saveLabel = studyOff ? 'Save to my repertoire' : 'Add to my repertoire'
   const practiceIssue = !stats.moves
     ? 'No moves kept. Switch a move back on to study.'
     : !hasPracticeMove(rep, color)
@@ -174,6 +190,10 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       node.enabled = !storedOff.has(id)
       changed = true
     }
+    if (!sameStoredValue(sent.depth, stored.depth)) {
+      rep.depth = stored.depth ? { max: stored.depth.max, cut: new Set(stored.depth.cut.map((id) => rep.nodes[id])) } : null
+      changed = true
+    }
     if (changed) markChanged(rep)
     for (const mark of ['reviewed', 'decided'] as const) {
       const before = new Set(sent[mark])
@@ -206,7 +226,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   useEffect(() => {
     // Practice edits take effect only with a successful, explicit save. A draft
     // (even an empty one) must never change the switches of a working copy.
-    if (doc.practiceHash !== undefined) return
+    if (fromStudy) return
     pending.current = reductionState(doc, { filter, order, currentId, atEnd })
     const t = setTimeout(() => flush(), 300)
     return () => clearTimeout(t)
@@ -216,6 +236,8 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   /** Sends the reduced repertoire to Practice (for the same side). */
   const practice = async (text?: string, mode?: 'chapters' | 'merged') => {
     if (saving || practiceIssue) return
+    const here = location.hash
+    going.current = true
     setSaving(true)
     setDownloadOpen(false)
     try {
@@ -228,6 +250,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
         choices: [{ id: 'ok', label: 'OK', kind: 'primary' }],
       })
     } finally {
+      going.current = location.hash !== here
       setSaving(false)
     }
   }
@@ -298,8 +321,8 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 
   // ---- editing ----------------------------------------------------------------------
 
-  const record = (at: PNode, changes: UndoEntry['changes']) => {
-    undoStack.current.push({ at: at.id, changes, decided: rep.positions.filter((p) => p.decided).map((p) => p.id) })
+  const record = (at: PNode, changes: UndoEntry['changes'], depth = rep.depth, slider = false) => {
+    undoStack.current.push({ at: at.id, changes, decided: rep.positions.filter((p) => p.decided).map((p) => p.id), depth, slider })
     if (undoStack.current.length > 500) undoStack.current.shift()
   }
 
@@ -324,13 +347,18 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     else if (!c.enabled) toggle(c)
   }
 
-  const undo = () => {
-    const entry = undoStack.current.pop()
-    if (!entry) return
+  const revert = (entry: UndoEntry) => {
     for (const c of entry.changes) rep.nodes[c.id].enabled = c.enabled
     const decided = new Set(entry.decided)
     for (const p of rep.positions) p.decided = decided.has(p.id)
+    rep.depth = entry.depth
     markChanged(rep)
+  }
+
+  const undo = () => {
+    const entry = undoStack.current.pop()
+    if (!entry) return
+    revert(entry)
     bump()
     const at = rep.positions[entry.at]
     if (at.moves.length > 1 && isLive(rep, at)) go(at)
@@ -342,8 +370,26 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     record(current ?? rep.roots[0].pos, off.map((n) => ({ id: n.id, enabled: false })))
     for (const n of off) n.enabled = true
     for (const p of rep.positions) p.decided = false
+    rep.depth = null
     markChanged(rep)
     bump()
+  }
+
+  /** Ends every line after this move number. */
+  const changeDepth = (max: number | null) => {
+    if (undoStack.current.at(-1)?.slider) revert(undoStack.current.pop()!)
+    const { depth } = rep
+    const was = rep.nodes.map((n) => n.enabled)
+    setDepth(rep, max)
+    const changes = rep.nodes.flatMap((n) => (n.enabled === was[n.id] ? [] : { id: n.id, enabled: was[n.id] }))
+    if (changes.length) record(here, changes, depth, true)
+    bump()
+    const list = visibleBranches(rep, filter, color, order)
+    if (atEnd || (current && list.includes(current))) return
+    // Past the new depth: back to the last choice on the way here.
+    const before = route.map((m) => m.parent!.pos).reverse().find((p) => list.includes(p))
+    if (before) go(before)
+    else refocus(list)
   }
 
   // ---- keyboard ---------------------------------------------------------------------
@@ -351,7 +397,8 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (downloadOpen || saving) return
     const t = e.target as HTMLElement | null
-    if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return
+    // A switch keeps the focus after a click, and takes none of these keys itself.
+    if (t && (t.matches('input:not([type=checkbox]), textarea, select') || t.isContentEditable)) return
     if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
       e.preventDefault()
       undo()
@@ -395,15 +442,16 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 
   // ---- columns ----------------------------------------------------------------------
 
-  // Your settled choices in positions that look like this one (only at your own moves), and the
-  // file's comments on it. Wide layouts show them left of the board, others after the moves.
+  // Your settled choices in positions that look like this one (only at your own moves, and only
+  // moves you can also choose here), and the file's comments on it.
   const mine = !!current && current.turn === color
   const similar = useMemo(
-    () => (current && mine ? similarDecisions(current, decisions(rep, color)) : []),
+    () => (current && mine ? similarDecisions(current, decisions(rep, color)) : [])
+      .filter((d) => current?.moves.some((m) => m.from && uciOf(m) === uciOf(d.move))),
     // `version` changes whenever a move is switched on or off.
     [rep, current, color, mine, version],
   )
-  const comments = useMemo(() => (current ? positionComments(current) : []), [current])
+  const notes = useMemo(() => (current ? positionComments(current) : []), [current])
   const wide = useWideLayout()
   const leftCol = useRef<HTMLDivElement>(null)
   const boardCol = useRef<HTMLElement>(null)
@@ -422,20 +470,55 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const arrows = showing && !preview ? moveArrows(current, evaluation ? analysis.get(target) : undefined, hoverChild) : []
   const canPrev = atEnd ? branches.length > 0 : branches.some((b) => keyOf(b) < keyOf(current))
   const hasDisabled = rep.nodes.some((n) => !n.enabled)
-  const unsaved = originalOff && rep.nodes.some((n) => originalOff.has(n) === n.enabled)
+  const unsaved = !!studyOff && switchesDiffer(rep, studyOff)
 
-  // Edits to a Study copy apply only when added, and a failed autosave keeps edits only on
-  // this page. Either way, ask before leaving. Other edits are saved as the page closes.
-  const keep = unsaved || !autosave
+  // Changes to a Study copy are kept only when saved. Changes to a Reduce file are saved here as
+  // you make them, but reach its Study copy only when saved there. Ask before leaving either.
+  const lost = fromStudy ? unsaved : !autosave
+  const keep = lost || unsaved
   async function leaving() {
-    return !keep || await confirm({
-      title: unsaved ? 'Leave without adding your changes?' : 'Leave without saving?',
-      body: unsaved ? 'Changes to this Study copy apply only when you choose Add to my repertoire.'
-        : (conflict || 'Couldn’t save your edits.') + ' Download the PGN first to keep them.',
-      ok: 'Leave',
-      danger: true,
+    if (!keep) return true
+    if (asking.current) return false
+    asking.current = true
+    const choice = await ask({
+      title: unsaved ? 'Leave without saving to Study?' : 'Leave without saving?',
+      body: (
+        <p>
+          {!autosave ? `${conflict || 'Couldn’t save your edits.'} Download the PGN first to keep them.`
+            : fromStudy ? 'Your changes aren’t saved yet. If you leave now, they’re lost.'
+              : 'Your changes are saved only here in Reduce, not in Study.'}
+        </p>
+      ),
+      choices: [
+        { id: 'stay', label: 'Stay', kind: 'ghost' },
+        { id: 'leave', label: 'Leave', ...(lost && { kind: 'danger' as const }) },
+        ...(unsaved && autosave && !practiceIssue ? [{ id: 'save', label: saveLabel, kind: 'primary' as const }] : []),
+      ],
     })
+    asking.current = false
+    going.current = choice === 'leave'
+    if (choice === 'save') void practice()
+    return choice === 'leave'
   }
+  // The browser's Back: return to this page's address, before the router sees the change, and ask.
+  const onBrowserBack = useEffectEvent((here: string) => {
+    if (!keep || going.current || location.href === here) return
+    history.pushState(null, '', here)
+    void leaving().then((ok) => ok && history.back())
+  })
+  useEffect(() => {
+    const here = location.href
+    const handler = () => onBrowserBack(here)
+    window.addEventListener('popstate', handler)
+    return () => window.removeEventListener('popstate', handler)
+  }, [])
+  // Closing the tab: only the browser's own question is possible, so only when something would be lost.
+  useEffect(() => {
+    if (!lost) return
+    const handler = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', handler)
+    return () => window.removeEventListener('beforeunload', handler)
+  }, [lost])
   function follow(event: React.MouseEvent<HTMLAnchorElement>) {
     if (!keep || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
@@ -443,26 +526,37 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     void leaving().then((ok) => ok && location.assign(href))
   }
 
-  const about = showing && (
+  // Under the buttons that order and filter it in wide layouts, last in others.
+  const outline = (
     <>
-      {similar.length > 0 && (
-        <SimilarBox key={current.id} rep={rep} node={current} similar={similar} onPreview={setPreview} onUse={keepOnly} />
+      {rep.original.lastMoveNo > 1 && (
+        <section className="card">
+          <MaxDepth value={rep.depth?.max ?? null} deepest={rep.original.lastMoveNo} onChange={changeDepth} />
+        </section>
       )}
-      {comments.length > 0 && <PositionNote key={`note${current.id}`} comments={comments} />}
+      <Outline rep={rep} branches={branches} current={atEnd ? null : current} order={order} onJump={go} />
     </>
   )
   const side = (
-    <header className="setup-head reduce-side">
+    <header className="setup-head reduce-side" onClick={(e) => releaseFocus(e.target as HTMLElement)}>
       <div className="setup-title">
-        <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
+        <h1 title={doc.fileName}>
+          {repertoireName(doc.fileName)}
+          {(unsaved || !studyOff) && <span className="unsaved" role="status"> (Unsaved)</span>}
+        </h1>
       </div>
-      {originalOff && (
+      {fromStudy && (
         <div className="setup-actions">
           <button className="link small" onClick={() => void leaving().then((ok) => ok && onBack())}>
             ← Back to Study
           </button>
-          {unsaved && <span className="muted small" role="status">Unsaved changes</span>}
         </div>
+      )}
+      {stats.branches > 1 && (
+        <SegmentedControl aria-label="Review order" data={ORDERS} value={order} onChange={changeOrder} />
+      )}
+      {stats.branches > 0 && (
+        <SegmentedControl fullWidth w="100%" aria-label="Filter by side" data={FILTERS} value={filter} onChange={changeFilter} />
       )}
     </header>
   )
@@ -481,14 +575,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
         </button>
       )}
       {practiceIssue && <div className="warn" role="alert">{practiceIssue}</div>}
-      {stats.branches > 0 && (
-        <div className="nav-options">
-          <SegmentedControl aria-label="Filter by side" data={FILTERS} value={filter} onChange={changeFilter} />
-          {branches.length > 1 && (
-            <SegmentedControl aria-label="Review order" data={ORDERS} value={order} onChange={changeOrder} />
-          )}
-        </div>
-      )}
     </div>
   )
 
@@ -499,8 +585,8 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           <Button size="sm" onClick={() => setDownloadOpen(true)}>
             Download PGN
           </Button>
-          <Button size="sm" variant="filled" disabled={!!practiceIssue || saving} onClick={() => practice()}>
-            {saving ? 'Saving…' : 'Add to my repertoire'}
+          <Button size="sm" variant={studyOff && !unsaved ? 'default' : 'filled'} disabled={!!practiceIssue || saving} onClick={() => practice()}>
+            {saving ? 'Saving…' : saveLabel}
           </Button>
         </div>
       </AppHeader>
@@ -508,7 +594,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
         {wide ? (
           <div className="reduce-left" ref={leftCol}>
             {side}
-            {about}
+            {outline}
           </div>
         ) : side}
 
@@ -550,9 +636,9 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
             <BranchPanel
               rep={rep}
               node={current}
-              color={color}
               version={version}
               hoverChild={hoverChild}
+              notes={notes}
               similar={similar}
               onHoverChild={setHoverChild}
               onPreview={setPreview}
@@ -563,9 +649,10 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
               canUndo={undoStack.current.length > 0}
             />
           ) : null}
-          {!wide && about}
-
-          <Outline rep={rep} branches={branches} current={atEnd ? null : current} order={order} onJump={go} />
+          {showing && similar.length > 0 && (
+            <SimilarBox key={current.id} rep={rep} node={current} similar={similar} onPreview={setPreview} onUse={keepOnly} />
+          )}
+          {!wide && outline}
 
           {hasDisabled && (
             <div className="shortcuts muted">
@@ -583,6 +670,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           fileName={doc.fileName}
           title={exportTitle(doc.fileName)}
           onPractice={practice}
+          practiceLabel={saveLabel}
           practiceIssue={practiceIssue}
           onClose={() => setDownloadOpen(false)}
         />

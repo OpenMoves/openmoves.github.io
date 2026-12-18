@@ -64,6 +64,8 @@ export interface ReduceState {
   reviewed: number[]
   /** Ids of the positions where you chose which moves to keep (missing in older saves). */
   decided?: number[]
+  /** The last move number kept, and which of the `disabled` moves are off only because of it. */
+  depth?: { max: number; cut: number[] }
   savedAt: number
   summary: { reviewed: number; branches: number; lines: number; originalLines: number }
 }
@@ -389,6 +391,7 @@ export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState,
         next.reviewed = mergeIds(base.reviewed, state.reviewed, stored.reviewed)
         if (state.decided) next.decided = mergeIds(base.decided ?? [], state.decided, stored.decided ?? [])
       }
+      if (sameStoredValue(state.depth, base.depth)) next.depth = stored.depth
     }
     const merged = (['disabled', 'reviewed', 'decided'] as const).some((list) => !sameStoredValue(next[list], state[list]))
     return { entries: { [slotKey('reduce', slot, 'state')]: next }, result: { state: next, merged } }
@@ -698,6 +701,7 @@ export function intactReview(s: ReduceState, hash: string): boolean {
     Array.isArray(s.reviewed) &&
     s.reviewed.every(Number.isInteger) &&
     (s.decided === undefined || (Array.isArray(s.decided) && s.decided.every(Number.isInteger))) &&
+    (s.depth === undefined || (Number.isInteger(s.depth?.max) && Array.isArray(s.depth.cut) && s.depth.cut.every(Number.isInteger))) &&
     validReviewCounts(s.summary)
   )
 }

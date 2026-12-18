@@ -35,8 +35,8 @@ export function StudyHeader({ doc, settings, onSettings, onNavigate }: {
   )
 }
 
-export function StudySide({ doc, practice, onMode, onNavigate, children }: {
-  doc: PracticeDoc; practice: boolean; onMode(practice: boolean): void; onNavigate?: Follow; children?: ReactNode
+export function StudySide({ doc, practice, onMode, children }: {
+  doc: PracticeDoc; practice: boolean; onMode(practice: boolean): void; children?: ReactNode
 }) {
   return (
     <div className="study-side">
@@ -44,12 +44,7 @@ export function StudySide({ doc, practice, onMode, onNavigate, children }: {
         <div className="setup-title">
           <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
         </div>
-        <div className="setup-actions">
-          <a className="link small" href={routeHref({ page: 'practice', color: null })} onClick={onNavigate}>
-            ← All repertoires
-          </a>
-          <ModeSwitch second="Practice" on={practice} onChange={onMode} />
-        </div>
+        <ModeSwitch second="Practice" on={practice} onChange={onMode} />
       </header>
       <Warnings warnings={doc.warnings} onReplace={() => openReplace(doc.slot)} />
       {children}

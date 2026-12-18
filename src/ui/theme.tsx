@@ -16,6 +16,7 @@ import '@mantine/core/styles/Checkbox.layer.css'
 import '@mantine/core/styles/Radio.layer.css'
 import '@mantine/core/styles/Switch.layer.css'
 import '@mantine/core/styles/CloseButton.layer.css'
+import '@mantine/core/styles/Spoiler.layer.css'
 import './controls.css'
 
 /** filled: the main action (red when it deletes). light: switched on. subtle: no border. */

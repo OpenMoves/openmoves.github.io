@@ -4,7 +4,7 @@
 import { detectOrientation } from './pgn/headers'
 import { parsePgnAsync } from './pgn/parse'
 import { turnOf, type Color, type MoveNode, type ParseResult, type ParseWarning } from './pgn/types'
-import type { Repertoire } from './repertoire'
+import type { Repertoire, RNode } from './repertoire'
 import type { Slot } from './storage/keys'
 
 /** A file opened for trimming. */
@@ -14,6 +14,9 @@ export interface LoadedDoc {
   original?: string
   /** Set when editing the switches of a specific Practice record. */
   practiceHash?: string
+  /** The Study copy made from this Reduce file: this file's moves that aren't kept in it (null when
+   * they can't be compared), and its depth. */
+  study?: { off: Set<RNode> | null; depth: Repertoire['depth'] }
   fileName: string
   hash: string
   rep: Repertoire

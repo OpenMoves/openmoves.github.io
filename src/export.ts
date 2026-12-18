@@ -84,7 +84,6 @@ function writeChapters(rep: Repertoire, kept: boolean[], base: Base): string[] {
   }
   const graft = (m: RNode): WritableNode => ({
     san: m.san,
-    fen: m.fen,
     ...annotations(m),
     children: graftsAt(m.pos, new Set()),
   })
@@ -126,12 +125,12 @@ function writeMerged(rep: Repertoire, kept: boolean[], base: Base, title: string
       expanded.add(m.pos)
       for (const x of m.pos.moves) if (x.enabled) children.push(build(x))
     }
-    return { san: m.san, fen: m.fen, ...annotations(m, intros.before.get(moveKey(m.parent!.pos, m.san))), children }
+    return { san: m.san, ...annotations(m, intros.before.get(moveKey(m.parent!.pos, m.san))), children }
   }
 
   return rep.roots.map((root) => {
     expanded.add(root.pos)
-    const tree: WritableNode = {
+    const tree = {
       san: '',
       fen: root.fen,
       nags: [],

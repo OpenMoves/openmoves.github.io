@@ -153,34 +153,27 @@
     font-size: 1.4rem;
   }
 
-  /* Reduce: the repertoire and similar positions stay in view while the moves scroll. */
+  /* Reduce: the list of positions stays in view while the moves scroll. It leaves room for the
+     footer, so a long list alone never makes the page scroll. */
   .reduce-left {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     min-width: 0;
     position: sticky;
-    max-height: max(36rem, calc(100svh - var(--page-head) - 2 * var(--board-top)));
+    max-height: max(30rem, calc(100svh - var(--page-head) - 2 * var(--board-top) - 4.6rem));
   }
   .reduce-left,
   .board-col {
     top: min(calc(var(--page-head) + var(--board-top)), calc(100svh - var(--sticky-height, 0px) - var(--board-top)));
   }
-  /* As tall as its list, down to the note below it or the bottom of the window. */
-  .reduce-left > .similar {
+  .reduce-left > .outline {
     display: flex;
     flex-direction: column;
     min-height: 0;
   }
-  .reduce-left > .similar ul {
+  .reduce-left .ol-scroll {
     max-height: none;
-  }
-  .reduce-left > .position-note {
-    overflow-y: auto;
-  }
-  .reduce-left > .similar + .position-note {
-    flex: none;
-    max-height: 17rem;
   }
 }
 

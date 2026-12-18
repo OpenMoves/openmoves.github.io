@@ -13,7 +13,7 @@
 
 import { chapterTitles } from './pgn/headers'
 import { writtenOrder } from './pgn/parse'
-import type { Color, Game, MoveNode } from './pgn/types'
+import { START_FEN, type Color, type Game, type MoveNode } from './pgn/types'
 
 export interface RNode {
   /** Preorder index in the tree; stable for a given PGN text. Saved reviews use `savedIds`. */
@@ -21,7 +21,7 @@ export interface RNode {
   san: string
   from: string
   to: string
-  /** Position after the move (root: starting position). */
+  /** Position after the move (root: starting position), numbered like `moveNo`. */
   fen: string
   /** Side to move in this position. */
   turn: Color
@@ -79,6 +79,8 @@ export interface Repertoire {
   positions: PNode[]
   nodeOf: Map<MoveNode, RNode>
   original: Stats & { chapters: number }
+  /** Set by `setDepth`: the last move number kept, and the moves it switched off. */
+  depth: { max: number; cut: Set<RNode> } | null
   /** Bumped by `markChanged` whenever switches change; cached results depend on it. */
   version: number
 }
@@ -93,6 +95,9 @@ function fenField(fen: string, i: number): string {
   return fen.split(' ')[i] ?? ''
 }
 
+/** Number of the next move in a position. */
+const nextMoveNo = (fen: string) => Number(fenField(fen, 5)) || 1
+
 function makeNode(parent: RNode | null, src: MoveNode): RNode {
   const turn = (fenField(src.fen, 1) || 'w') as Color
   return {
@@ -103,7 +108,7 @@ function makeNode(parent: RNode | null, src: MoveNode): RNode {
     fen: src.fen,
     turn,
     color: parent ? parent.turn : turn === 'w' ? 'b' : 'w',
-    moveNo: parent ? Number(fenField(parent.fen, 5)) || 1 : 0,
+    moveNo: parent ? nextMoveNo(parent.fen) : 0,
     ply: parent ? parent.ply + 1 : 0,
     parent,
     children: [],
@@ -117,6 +122,30 @@ function makeNode(parent: RNode | null, src: MoveNode): RNode {
 /** Positions are compared without the move counters. */
 export function positionKey(fen: string): string {
   return fen.split(' ').slice(0, 4).join(' ')
+}
+
+/**
+ * A chapter set up from a later position numbers its moves its own way, often from 1. Where
+ * another chapter plays into that position, it takes that chapter's move numbers and depth.
+ */
+function alignNumbers(roots: RNode[], nodes: RNode[]): void {
+  const start = positionKey(START_FEN)
+  const trust = (r: RNode) => (r.pos.key === start ? 2 : nextMoveNo(r.fen) > 1 ? 1 : 0)
+  const left = [...roots].sort((a, b) => trust(b) - trust(a))
+  const reached = new Map<PNode, RNode>()
+  while (left.length) {
+    const [root] = left.splice(Math.max(0, left.findIndex((r) => reached.has(r.pos))), 1)
+    const at = reached.get(root.pos)
+    const shift = at ? nextMoveNo(at.fen) - nextMoveNo(root.fen) : 0
+    for (const n of nodes.slice(root.id, roots[roots.indexOf(root) + 1]?.id)) {
+      if (at) n.ply += at.ply
+      if (shift) {
+        if (n.parent) n.moveNo += shift
+        n.fen = n.fen.replace(/\d+$/, (no) => String(Number(no) + shift))
+      }
+      if (!reached.has(n.pos)) reached.set(n.pos, n)
+    }
+  }
 }
 
 export function buildRepertoire(games: Game[]): Repertoire {
@@ -171,7 +200,10 @@ export function buildRepertoire(games: Game[]): Repertoire {
     p.occurrences.push(n)
     n.pos = p
   }
+  alignNumbers(roots, nodes)
   for (const p of positions) {
+    p.fen = p.occurrences[0].fen
+    p.ply = p.occurrences[0].ply
     const seen = new Set<string>()
     for (const o of p.occurrences) {
       for (const c of o.children) {
@@ -190,6 +222,7 @@ export function buildRepertoire(games: Game[]): Repertoire {
     positions,
     nodeOf,
     original: { lines: 0, moves: 0, branches: 0, lastMoveNo: 0, chapters: games.length },
+    depth: null,
     version: 0,
   }
   rep.original = { ...totals(rep), chapters: games.length }
@@ -245,6 +278,9 @@ export function savedIds(rep: Repertoire): SavedIds | null {
 
 // ---- switches ---------------------------------------------------------------------------
 
+/** Whether other moves are switched off than the ones in `off`. */
+export const switchesDiffer = (rep: Repertoire, off: Set<RNode>) => rep.nodes.some((n) => off.has(n) === n.enabled)
+
 export function markChanged(rep: Repertoire): void {
   rep.version++
 }
@@ -268,6 +304,27 @@ export function setMove(rep: Repertoire, move: RNode, on: boolean): { node: RNod
   for (const c of changed) c.node.enabled = on
   if (changed.length) markChanged(rep)
   return changed
+}
+
+const isBeyond = (p: PNode, max: number) => p.occurrences.every((n) => nextMoveNo(n.fen) > max)
+
+/**
+ * Ends every line after move `max` (null: none), by switching off the moves that go past it.
+ * Moves an earlier depth switched off come back first. Those you switched off yourself stay off.
+ */
+export function setDepth(rep: Repertoire, max: number | null): void {
+  for (const n of rep.depth?.cut ?? []) n.enabled = true
+  rep.depth = max === null ? null : { max, cut: new Set() }
+  if (rep.depth) {
+    const { max, cut } = rep.depth
+    for (const p of rep.positions) {
+      // Only the first moves past it: nothing after them can be reached.
+      if (!isBeyond(p, max) || p.occurrences.every((n) => n.parent && isBeyond(n.parent.pos, max))) continue
+      for (const n of p.moves.flatMap(sameMoves)) if (n.enabled) cut.add(n)
+    }
+    for (const n of cut) n.enabled = false
+  }
+  markChanged(rep)
 }
 
 /** Whether you chose the moves to keep here. Until then they are all on. */
@@ -357,10 +414,11 @@ export function passesFilter(turn: Color, filter: SideFilter, color: Color): boo
   return filter === 'mine' ? turn === color : turn !== color
 }
 
-/** Reachable branch points, in review order. */
+/** Reachable branch points, in review order. One where the chosen depth ends the lines has nothing to choose. */
 export function visibleBranches(rep: Repertoire, filter: SideFilter, color: Color, order: Order = 'line'): PNode[] {
   const live = getLive(rep)
-  const out = live.order.filter((p) => p.moves.length > 1 && passesFilter(p.turn, filter, color))
+  const ended = (p: PNode) => !!rep.depth && isBeyond(p, rep.depth.max) && !p.moves.some((m) => m.enabled)
+  const out = live.order.filter((p) => p.moves.length > 1 && passesFilter(p.turn, filter, color) && !ended(p))
   if (order === 'depth') out.sort((a, b) => a.ply - b.ply || live.index.get(a)! - live.index.get(b)!)
   return out
 }
@@ -495,10 +553,12 @@ export function chapterSurvival(rep: Repertoire): boolean[] {
 
 // ---- comments and annotations ------------------------------------------------------------
 
+/** Without commands like [%cal], and without the stray spaces of "g1 -Knight", "Ng1 - f3" and "f6 .". */
 function displayComments(comments: string[]): string[] {
   const out: string[] = []
   for (const c of comments) {
     const text = c.replace(/\[%[^\]]*\]/g, '').replace(/\s+/g, ' ').trim()
+      .replace(/ (?=[,;:!?]|\.(?!\.)|-[A-Za-z])/g, '').replace(/([a-h][1-8]) - (?=[a-h][1-8]\b)/g, '$1-')
     if (text && !out.includes(text)) out.push(text)
   }
   return out

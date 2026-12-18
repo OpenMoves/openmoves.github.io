@@ -28,9 +28,9 @@ White and Black. Each has its own settings, progress and link.
   to keep on the board, or use the switches beside them: the first move you play turns the others
   off, and each one after it is kept too. Kept moves get a green arrow. The others are blue, and
   the better Stockfish scores a move, the darker its arrow. **Similar positions** reminds you
-  what you play in near-identical positions. Transpositions are handled by position, not move
+  what you play in near-identical positions. **Max depth** ends every line after a move number. Transpositions are handled by position, not move
   order.
-  **Add to my repertoire** saves the result to Study, and **Download PGN** exports it.
+  **Add to my repertoire** saves the result to Study (**Save to my repertoire** once it's there), and **Download PGN** exports it.
 
 Every board has an **Evaluation** switch. It shows Stockfish's score, its best lines and an
 evaluation bar, and in Reduce a score for each move. It starts on in Reduce and off everywhere

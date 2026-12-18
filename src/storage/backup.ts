@@ -114,6 +114,7 @@ function validPart(part: Part, value: unknown): boolean {
         && (value.hiddenSelections == null || indexes(value.hiddenSelections))
     case 'state':
       return indexes(value.disabled) && indexes(value.reviewed) && (value.decided === undefined || indexes(value.decided))
+        && (value.depth === undefined || (isRecord(value.depth) && Number.isSafeInteger(value.depth.max) && indexes(value.depth.cut)))
     case 'progress':
       return Object.values(value).every(card => isRecord(card) && Number.isFinite(card.due) && Number.isInteger(card.stage))
     case 'summary':

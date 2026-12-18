@@ -1,6 +1,6 @@
-import { Button, Switch } from '@mantine/core'
-import { useMemo, useState } from 'react'
-import type { Color } from '../pgn/types'
+import { Button, Spoiler, Switch } from '@mantine/core'
+import { useMemo, useState, type ReactNode } from 'react'
+import { loadPrefs, savePrefs } from '../prefs'
 import {
   arrival,
   mainContinuation,
@@ -16,17 +16,19 @@ import {
 import { engineChoice, targetOf, uciOf, useAnalysis, type MoveEval } from '../engine/analysis'
 import { useEvaluationSwitch } from '../engine/evaluation'
 import { formatScore, grade, moverValue, QUALITY_LABEL, type Quality } from '../engine/score'
-import { moveText, plural, shortLineText, sideName, splitNags } from './format'
+import { releaseFocus } from './NextButton'
+import { moveText, plural, shortLineText, splitNags } from './format'
 
 interface Props {
   rep: Repertoire
   /** The branch point: a position, wherever and however often it occurs in the file. */
   node: PNode
-  color: Color
   /** Changes whenever the tree is edited. */
   version: number
   hoverChild: number | null
-  /** Your settled choices in positions like this one (see ReviewScreen). */
+  /** The file's comments on this position. */
+  notes: string[]
+  /** Your settled choices in positions like this one that are also moves here (see ReviewScreen). */
   similar: SimilarDecision[]
   onHoverChild(id: number | null): void
   onPreview(n: RNode | null): void
@@ -37,10 +39,13 @@ interface Props {
   canUndo: boolean
 }
 
+/** Your choices in similar positions that are this move. */
+const samePlayed = (similar: SimilarDecision[], c: RNode) => similar.filter((d) => uciOf(d.move) === uciOf(c))
+
 export function BranchPanel({
-  rep, node, color, version, hoverChild, similar, onHoverChild, onPreview, onToggle, onOnly, onAll, onUndo, canUndo,
+  rep, node, version, hoverChild, notes, similar, onHoverChild, onPreview, onToggle, onOnly, onAll, onUndo, canUndo,
 }: Props) {
-  const mine = node.turn === color
+  const [fullComments, setFullComments] = useState(() => loadPrefs().fullComments)
 
   const rows = useMemo(
     () =>
@@ -56,11 +61,6 @@ export function BranchPanel({
   )
   const kept = node.moves.filter((c) => c.enabled).length
   const came = arrival(rep, node)
-
-  const similarFor = (c: RNode) => {
-    const uci = uciOf(c)
-    return uci ? similar.filter((d) => uciOf(d.move) === uci) : []
-  }
 
   // Stockfish, while the Evaluation is on: a score per candidate (White's point of view), graded
   // against the best one.
@@ -90,12 +90,28 @@ export function BranchPanel({
 
   return (
     <div className="card branch">
-      <div className="drill-context">
-        <span className={`badge ${mine ? 'reason-new' : 'reason-due'}`} title={`${sideName(node.turn)} to move`}>
-          {mine ? 'Your move' : 'Opponent’s move'}
-        </span>
+      <div className="branch-head">
+        <h2>{came ? `After ${moveText(came)}` : 'Starting position'}</h2>
+        {(notes.length > 0 || rows.some((r) => r.comments.length > 0)) && (
+          <Switch
+            size="xs"
+            label="Full comments"
+            checked={fullComments}
+            onChange={(e) => {
+              setFullComments(e.target.checked)
+              savePrefs({ fullComments: e.target.checked })
+              releaseFocus(e.target)
+            }}
+          />
+        )}
       </div>
-      <h2>{came ? `After ${moveText(came)}` : 'Starting position'}</h2>
+      {notes.length > 0 && (
+        <div className="context" role="group" aria-label="PGN comments">
+          <Folded key={node.id} height={61} open={fullComments}>
+            {notes.map((text) => <p key={text}>{text}</p>)}
+          </Folded>
+        </div>
+      )}
       <ol className="cands">
         {rows.map(({ c, lines, cont, comments, nags }, i) => (
           <li
@@ -107,9 +123,12 @@ export function BranchPanel({
             <Switch
               className="cand-toggle"
               checked={c.enabled}
-              onChange={() => onToggle(c)}
+              onChange={(e) => {
+                onToggle(c)
+                releaseFocus(e.target)
+              }}
               onFocus={() => onHoverChild(c.id)}
-              onBlur={() => onHoverChild(null)}
+              onBlur={(e) => !e.target.closest('.cand:hover') && onHoverChild(null)}
               title={`${c.enabled ? 'Switch off' : 'Switch on'} ${moveText(c)}${i < 9 ? ` (${i + 1})` : ''}`}
               label={(
                 <>
@@ -118,10 +137,10 @@ export function BranchPanel({
                     {nags.quality && <span className="nag">{nags.quality}</span>}
                   </span>
                   {nags.other && <span className="nag-other">{nags.other}</span>}
-                  {similarFor(c).length > 0 && (
+                  {samePlayed(similar, c).length > 0 && (
                     <span
                       className="sim-pill"
-                      title={`You play this in ${plural(similarFor(c).length, 'similar position')}`}
+                      title={`You play this in ${plural(samePlayed(similar, c).length, 'similar position')}`}
                     >
                       ≈ Same move
                     </span>
@@ -133,7 +152,6 @@ export function BranchPanel({
               {evaluation && engine.status !== 'failed' && uciOf(c) && (
                 <EvalChip ev={evals[i]} quality={grades[i]} live={!result?.movesDone} />
               )}
-              {i === 0 && node.moves.length > 1 && <span className="badge">Main line</span>}
               <Button
                 size="xs"
                 variant={preferred[i] ? 'light' : 'default'}
@@ -144,29 +162,30 @@ export function BranchPanel({
               >
                 Only this
               </Button>
-              {i < 9 && <kbd aria-hidden="true">{i + 1}</kbd>}
             </div>
             <div className="cand-body">
               {cont.moves.length > 0 && (
-                <div className="cand-cont" aria-label="Main continuation">
-                  {cont.moves.map((m, j) => (
-                    <span
-                      key={m.id}
-                      className="mv"
-                      onMouseEnter={() => onPreview(m)}
-                      onMouseLeave={() => onPreview(null)}
-                    >
-                      {moveText(m, j === 0)}
-                    </span>
-                  ))}
-                  {cont.more && <span className="muted">…</span>}
-                  {lines > 1 && <span className="muted">· {plural(lines, 'line')}</span>}
+                <div className="cand-next">
+                  <div className="cand-cont" aria-label="Main continuation">
+                    {cont.moves.map((m, j) => (
+                      <span
+                        key={m.id}
+                        className="mv"
+                        onMouseEnter={() => onPreview(m)}
+                        onMouseLeave={() => onPreview(null)}
+                      >
+                        {moveText(m, j === 0)}
+                      </span>
+                    ))}
+                    {cont.more && <span className="muted">…</span>}
+                  </div>
+                  {lines > 1 && <span>{plural(lines, 'line')}</span>}
                 </div>
               )}
               {comments.length > 0 && (
-                <p className="cand-comment" title={comments.join(' ')}>
-                  {comments.join(' ')}
-                </p>
+                <Folded height={37} open={fullComments}>
+                  <p className="cand-comment">{comments.join(' ')}</p>
+                </Folded>
               )}
             </div>
           </li>
@@ -200,29 +219,13 @@ export function BranchPanel({
   )
 }
 
-/** The file's comments on this position. */
-export function PositionNote({ comments }: { comments: string[] }) {
+/** Text cut to a height, with a button for the rest of it. Changing `open` opens or closes it again. */
+function Folded({ height, open, children }: { height: number; open: boolean; children: ReactNode }) {
   return (
-    <section className="card position-note">
-      <h2>PGN note</h2>
-      {comments.map((text, i) => <Comment key={i} text={text} />)}
-    </section>
-  )
-}
-
-/** One comment; long ones are folded. */
-function Comment({ text }: { text: string }) {
-  const [open, setOpen] = useState(false)
-  const long = text.length > 280
-  return (
-    <p>
-      {long && !open ? `${text.slice(0, 260).trimEnd()}… ` : `${text} `}
-      {long && (
-        <button className="link" onClick={() => setOpen((v) => !v)}>
-          {open ? 'Show less' : 'Show more'}
-        </button>
-      )}
-    </p>
+    <Spoiler key={String(open)} defaultExpanded={open} className="folded" classNames={{ control: 'link' }}
+      maxHeight={height} showLabel="Show more" hideLabel="Show less">
+      {children}
+    </Spoiler>
   )
 }
 
@@ -245,7 +248,18 @@ function EvalChip({ ev, quality, live }: { ev: MoveEval | undefined; quality: Qu
   )
 }
 
-/** Reminder of what you play in positions that look like this one. */
+/** The line to a similar position, with the move that sets it apart standing out. */
+function SimilarLine({ route }: { route: RNode[] }) {
+  const last = route.at(-1)
+  if (!last) return 'Starting position'
+  return (
+    <>
+      <span>{shortLineText(route.slice(0, -1), 6)}</span> <b>{moveText(last, last.color === 'w' || route.length === 1)}</b>
+    </>
+  )
+}
+
+/** The moves here that you also play in positions that look like this one, and where. */
 export function SimilarBox({
   rep,
   node,
@@ -264,30 +278,30 @@ export function SimilarBox({
     <section className="card similar">
       <h2>Similar positions</h2>
       <ul>
-        {similar.map((d) => {
-          const uci = uciOf(d.move)
-          const here = node.moves.find((c) => uciOf(c) === uci)
-          const same = !!here && kept.length === 1 && kept[0] === here
-          const off = !!here && !here.enabled
+        {node.moves.map((c) => {
+          const played = samePlayed(similar, c)
+          if (!played.length) return null
           return (
-            <li
-              key={d.pos.id}
-              className={off ? 'off' : same ? 'same' : ''}
-              onMouseEnter={() => onPreview(arrival(rep, d.pos))}
-              onMouseLeave={() => onPreview(null)}
-            >
-              <strong>{moveText(d.move)}</strong>
-              <span>{d.distance === 0 ? 'Same position' : `${plural(d.distance, 'square')} different`}</span>
-              <span className="muted">{shortLineText(routeTo(rep, d.pos), 7)}</span>
-              {!here ? (
-                <span className="similar-tag">Outside this line</span>
-              ) : same ? (
-                <span className="similar-tag ok">✓ Kept</span>
+            <li key={c.id} className={c.enabled ? '' : 'off'}>
+              <strong>{moveText(c)}</strong>
+              {kept.length === 1 && kept[0] === c ? (
+                <span className="similar-tag">✓ Kept</span>
               ) : (
-                <Button size="xs" onClick={() => onUse(here)}>
+                <Button size="xs" onClick={() => onUse(c)}>
                   Only this
                 </Button>
               )}
+              {played.map((d) => (
+                <span
+                  key={d.pos.id}
+                  className="similar-line"
+                  title={d.distance === 0 ? 'Same position' : `${plural(d.distance, 'square')} different`}
+                  onMouseEnter={() => onPreview(arrival(rep, d.pos))}
+                  onMouseLeave={() => onPreview(null)}
+                >
+                  <SimilarLine route={routeTo(rep, d.pos)} />
+                </span>
+              ))}
             </li>
           )
         })}

@@ -225,9 +225,6 @@
   }
 }
 @media (max-width: 560px) {
-  .games-hub .setup-title {
-    flex-basis: 100%;
-  }
   .games-hub .setup-title h1 {
     font-size: 1.3rem;
   }

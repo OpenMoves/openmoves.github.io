@@ -1,4 +1,4 @@
-import { Checkbox, SegmentedControl } from '@mantine/core'
+import { Checkbox } from '@mantine/core'
 import { createContext, useContext, useEffect, useState } from 'react'
 import {
   DEFAULT_PRACTICE,
@@ -12,6 +12,7 @@ import {
 import { PRACTICE_DEFAULTS_KEY } from '../storage/keys'
 import { Choice, type Option } from '../ui/Choice'
 import { confirm } from '../ui/dialogs'
+import { MaxDepth } from '../ui/MaxDepth'
 import { Tip } from '../ui/Tip'
 import { ADVANCE_DELAYS, PAUSES, PLAYBACK_SPEEDS, playbackSpeed } from './playback'
 import { previewSounds, stopSounds, unlockAudio, unlockFor } from './sound'
@@ -42,10 +43,7 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
   const volume = s.volume ?? 100
   const sound = s.sound !== false
   useEffect(() => stopSounds, [])
-  const depth = Math.min(s.maxMove ?? deepest, deepest)
-  const presets = [...[3, 6, 10, 15].filter((n) => n < deepest), deepest]
   const update = (patch: Partial<PracticeSettings>) => onSettings({ ...s, ...patch })
-  const set = (v: number) => update({ maxMove: v >= deepest ? null : v })
   const toggleChapter = (i: number) => {
     const current = s.chapters ?? titles.map((_, j) => j)
     const chapters = current.includes(i) ? current.filter((c) => c !== i) : [...current, i].sort((a, b) => a - b)
@@ -53,26 +51,7 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
   }
   return (
     <>
-      <div className="depth">
-        <label>
-          <span className="depth-label">
-            Max depth
-            <strong>Move {depth}</strong>
-          </span>
-          <input
-            aria-label="Maximum move number"
-            aria-valuetext={depth === deepest ? 'All moves' : 'Up to move ' + depth}
-            type="range"
-            min={1}
-            max={deepest}
-            value={depth}
-            disabled={deepest === 1}
-            onChange={(e) => set(Number(e.target.value))}
-          />
-        </label>
-        <SegmentedControl aria-label="Depth presets" value={String(depth)} onChange={(n) => set(Number(n))}
-          data={presets.map((n) => ({ value: String(n), label: n === deepest ? 'All moves' : String(n) }))} />
-      </div>
+      <MaxDepth value={s.maxMove} deepest={deepest} onChange={(maxMove) => update({ maxMove })} />
       {(titles.length > 1 || s.chapters?.length === 0) && (
         <details className="chapters">
           <summary>

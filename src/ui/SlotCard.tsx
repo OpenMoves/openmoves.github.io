@@ -1,12 +1,12 @@
 import { Button, TextInput } from '@mantine/core'
 import { useEffect, useId, useState, type DragEvent } from 'react'
 import { PieceIcon } from '../board/TrainingBoard'
-import { removeSlot, useSlotInfos, useSlotUpload } from '../pages/actions'
+import { duplicateReduce, removeSlot, renameRepertoire, resetToStudy, studyCopyOf, useSlotInfos, useSlotUpload, useStudyCopy } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { countMoves } from '../practice/srs'
 import { navigate } from '../router'
 import type { Slot } from '../storage/keys'
-import { renameSlot, SIDES, store, type SlotInfo, type Tool } from '../storage/slots'
+import { SIDES, type SlotInfo, type Tool } from '../storage/slots'
 import { ImportPanel } from './ImportPanel'
 import { ProgressBar } from './ProgressBar'
 import { RepertoireMenu } from './RepertoireMenu'
@@ -43,7 +43,7 @@ export function RepertoireLibrary({ tool, library }: { tool: Tool; library: Retu
             files={waiting ? undefined : infos?.filter((i) => i.slot.color === color)}
             reduced={reduced.infos?.filter((i) => i.slot.color === color) ?? []}
             study={study.infos?.filter((i) => i.slot.color === color)}
-            refresh={refresh}
+            refresh={async () => void (await Promise.all([refresh(), reduced.refresh(), study.refresh()]))}
           />
         ))}
       </div>
@@ -132,7 +132,9 @@ function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
   const showPanel = files?.length === 0 || adding
   // On the Reduce page a side's Study repertoires come before its import options (Lichess openings and
   // the rest), after its own saved files. A side without any keeps the options first, as on Study.
-  const studyList = !!study?.length && <StudyList files={study} disabled={!!busy || !!replace} />
+  // One that came from a file here is that file's own entry, not a second one.
+  const others = files && study?.filter((copy) => !files.some((f) => studyCopyOf(f.slot, study) === copy))
+  const studyList = !!others?.length && <StudyList files={others} disabled={!!busy || !!replace} />
   return (
     <section
       className={`card slot${dragging ? ' dragging' : ''}`}
@@ -173,6 +175,7 @@ function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
             <SavedFile
               info={info}
               tool={tool}
+              study={study}
               disabled={!!busy || !!replace}
               onReplace={() => {
                 close()
@@ -217,11 +220,14 @@ function StudyList({ files, disabled }: { files: SlotInfo[]; disabled: boolean }
   )
 }
 
-function FileLine({ name, title }: { name: string; title: string }) {
+function FileLine({ name, title, unsaved }: { name: string; title: string; unsaved?: boolean }) {
   return (
     <div className="file-line">
       <span className="file-icon" aria-hidden="true">♞</span>
-      <strong title={title}>{name}</strong>
+      <strong title={title}>
+        {name}
+        {unsaved && <span className="unsaved"> (Unsaved)</span>}
+      </strong>
     </div>
   )
 }
@@ -229,26 +235,37 @@ function FileLine({ name, title }: { name: string; title: string }) {
 function SavedFile({
   info,
   tool,
+  study,
   onReplace,
   disabled,
   refresh,
 }: {
   info: SlotInfo
   tool: Tool
+  study?: SlotInfo[]
   onReplace(): void
   disabled: boolean
   refresh(): Promise<void>
 }) {
   const [name, setName] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const { copy, unsaved } = useStudyCopy(info, study)
   const { fileName, size, savedAt } = info.meta
   const fileDetails = [fileName]
   if (Number.isFinite(size) && size >= 0) fileDetails.push(formatSize(size))
   if (Number.isFinite(savedAt)) fileDetails.push(`Added ${timeAgo(savedAt)}`)
+  /** Shows the list again once the repertoire was changed. False: the question was cancelled. */
+  const change = async (action: Promise<boolean>) => {
+    try {
+      if (await action) await refresh()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
   const save = async () => {
     if (!name?.trim()) return
     try {
-      await renameSlot(store(), tool, info.slot, name)
+      await renameRepertoire(tool, info.slot, name)
       await refresh()
       setName(null)
       setError('')
@@ -259,7 +276,7 @@ function SavedFile({
   return (
     <>
       {name === null ? (
-        <FileLine name={repertoireName(fileName)} title={fileDetails.join(' · ')} />
+        <FileLine name={repertoireName(fileName)} title={fileDetails.join(' · ')} unsaved={unsaved} />
       ) : (
         <form
           className="rename-form"
@@ -304,6 +321,11 @@ function SavedFile({
           >
             {tool === 'practice' ? 'Study →' : info.review ? 'Continue →' : 'Review →'}
           </Button>
+          {copy && unsaved && (
+            <Button size="sm" disabled={disabled} title="Go back to the version in Study" onClick={() => void change(resetToStudy(info))}>
+              Reset
+            </Button>
+          )}
           {tool === 'practice' && (
             <>
               <Button size="sm" disabled={disabled} onClick={() => navigate({ page: 'games', ...info.slot })}>
@@ -319,14 +341,9 @@ function SavedFile({
             name={repertoireName(info.meta.fileName)}
             disabled={disabled}
             rename={() => setName(info.meta.fileName)}
+            duplicate={tool === 'reduce' ? () => void change(duplicateReduce(info)) : undefined}
             replace={onReplace}
-            remove={async () => {
-              try {
-                if (await removeSlot(tool, info.slot)) await refresh()
-              } catch (e) {
-                setError((e as Error).message)
-              }
-            }}
+            remove={() => void change(removeSlot(tool, info.slot))}
           />
         </div>
       )}

@@ -7,17 +7,19 @@ import { ORDER_KEY as PREFS_KEY } from './storage/registry'
 
 export interface Prefs {
   order: Order
+  /** Reduce shows the comments on its moves in full. */
+  fullComments: boolean
 }
 
 export function loadPrefs(): Prefs {
   try {
     const p = JSON.parse(readLocal(PREFS_KEY) ?? '{}') as Partial<Prefs>
-    return { order: p.order === 'line' ? 'line' : 'depth' }
+    return { order: p.order === 'line' ? 'line' : 'depth', fullComments: p.fullComments === true }
   } catch {
-    return { order: 'depth' }
+    return { order: 'depth', fullComments: false }
   }
 }
 
-export function savePrefs(prefs: Prefs): void {
-  void writeLocal(PREFS_KEY, JSON.stringify(prefs))
+export function savePrefs(prefs: Partial<Prefs>): void {
+  void writeLocal(PREFS_KEY, JSON.stringify({ ...loadPrefs(), ...prefs }))
 }
