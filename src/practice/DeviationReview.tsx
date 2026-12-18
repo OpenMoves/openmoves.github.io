@@ -149,7 +149,6 @@ function noteText(note: Note): string {
     case 'chapters': return `Study uses only some chapters here; “${note.title}” is added to them.`
     case 'depth': return `Study stops at move ${note.maxMove} here. Raise that limit to be asked this move.`
     case 'reduced': return 'This is a reduced copy: the move is added to it and its full source. Your Reduce switches are kept.'
-    case 'linked': return 'Updating this copy from Reduce later replaces it without this move.'
   }
 }
 

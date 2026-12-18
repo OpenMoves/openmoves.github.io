@@ -56,13 +56,14 @@ export type Note =
   | { kind: 'chapters'; title: string }
   | { kind: 'depth'; maxMove: number }
   | { kind: 'reduced' }
-  | { kind: 'linked' }
 
 interface Snapshot {
   meta: SlotMeta
   text: string
   source: PracticeSource | null
   state: ReduceState | null
+  /** Reduce's unsaved switches. They belong to the same file as `state`. */
+  draft: ReduceState | null
   settings: Partial<PracticeSettings> | undefined
   /** The stored values these were read from, by storage key. The write requires them unchanged. */
   raw: Record<string, unknown>
@@ -93,19 +94,20 @@ const unchanged = 'Nothing was changed.'
 // ---- reading the slot --------------------------------------------------------------------
 
 /** Everything the addition reads or replaces. Progress is keyed by position and not touched. */
-const SNAPSHOT_PARTS = ['meta', 'text', 'original', 'state', 'settings'] as const
+const SNAPSHOT_PARTS = ['meta', 'text', 'original', 'state', 'draft', 'settings'] as const
 
 async function readSnapshot(kv: KV, slot: Slot): Promise<Snapshot | null> {
   const keys = SNAPSHOT_PARTS.map((part) => slotKey('practice', slot, part))
   const values = await Promise.all(keys.map((key) => kv.get<unknown>(key)))
   const raw = Object.fromEntries(keys.map((key, i) => [key, values[i]]))
-  const [stored, text, source, state, settings] = values as [
-    SlotMeta | undefined, string | undefined, PracticeSource | undefined, ReduceState | undefined, Partial<PracticeSettings> | undefined,
+  const [stored, text, source, state, draft, settings] = values as [
+    SlotMeta | undefined, string | undefined, PracticeSource | undefined, ReduceState | undefined, ReduceState | undefined,
+    Partial<PracticeSettings> | undefined,
   ]
   if (!stored || typeof text !== 'string') return null
   // Like readMeta: a missing display name in an older or damaged save shouldn't block.
   const meta = typeof stored.fileName === 'string' ? stored : { ...stored, fileName: 'Untitled repertoire' }
-  return { meta, text, source: source ?? null, state: state ?? null, settings, raw }
+  return { meta, text, source: source ?? null, state: state ?? null, draft: draft ?? null, settings, raw }
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
@@ -294,7 +296,7 @@ function locate(rep: Repertoire, request: ResponseRequest, color: Color): Target
 export async function planAddition(kv: KV, slot: Slot, request: ResponseRequest): Promise<PlanResult> {
   const snapshot = await readSnapshot(kv, slot)
   if (!snapshot) return { kind: 'error', message: 'This repertoire was removed. ' + unchanged }
-  const { meta, text, source, state, settings } = snapshot
+  const { meta, text, source, state, draft, settings } = snapshot
   const color = slot.color
   const parsed = await parseCached(text, meta.hash)
   const rep = buildRepertoire(parsed.games)
@@ -342,10 +344,9 @@ export async function planAddition(kv: KV, slot: Slot, request: ResponseRequest)
     if (typeof reduced === 'string') return { kind: 'error', message: reduced + ' ' + unchanged }
     entries[slotKey('practice', slot, 'original')] = reduced.source
     entries[slotKey('practice', slot, 'state')] = reduced.state
+    entries[slotKey('practice', slot, 'draft')] = remapDraft(draft, reduced.from, reduced.source.text, reduced.games, color)
     notes.push({ kind: 'reduced' })
-  } else if (meta.reducedFrom) {
-    notes.push({ kind: 'linked' })
-  }
+  } else entries[slotKey('practice', slot, 'draft')] = remapDraft(draft, buildRepertoire(parsed.games), nextText, reread.games, color)
   return { kind: 'plan', plan: { slot, added: chapter.added, line: chapter.line, title: chapter.title, notes, snapshot, entries } }
 }
 
@@ -389,7 +390,13 @@ async function planReduced(source: PracticeSource, state: ReduceState | null, fo
   }
   const chapters = source.chapters ? [...source.chapters, reread.games.length - 1] : null
   const nextSource: PracticeSource = { ...source, text: nextText, chapters }
-  return { source: nextSource, state: nextState }
+  return { source: nextSource, state: nextState, from: rep, games: reread.games }
+}
+
+/** Reduce's unsaved switches, for the file with the new chapter. One that fits another file is dropped. */
+function remapDraft(draft: ReduceState | null, from: Repertoire, text: string, games: ParseResult['games'], color: Color) {
+  if (!draft || !intactReview(draft, draft.hash) || draft.nodeCount !== from.nodes.length) return undefined
+  return remapReduceState(draft, from, buildRepertoire(games), hashText(text), color)
 }
 
 /** Chapters this feature added, by their full written text, with their names. */

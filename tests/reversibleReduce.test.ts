@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoadedDoc } from '../src/doc'
-import { exportPgn } from '../src/export'
-import { commitReduction, openPractice, openPracticeReduction, openReduce, reductionState, replaceLosses, type Opened } from '../src/pages/actions'
+import { commitReduction, duplicateReduce, openPractice, openPracticeReduction, openReduce, reductionState, replaceLosses, type Opened } from '../src/pages/actions'
 import { buildDeck } from '../src/practice/deck'
 import { buildLines } from '../src/practice/lines'
 import { quizPositions } from '../src/practice/quiz'
@@ -61,7 +60,7 @@ describe('reversible reductions', () => {
     await slots.saveSettings(kv, slot, settings)
 
     const { doc } = opened(await openPracticeReduction(slot))
-    expect(doc.practiceHash).toBe(meta.hash)
+    expect(doc.study!.hash).toBe(meta.hash)
     const state = toggle(doc, off, false)
     await commitReduction(doc, state)
     expect(await moves(slot)).toContain(kept)
@@ -99,45 +98,24 @@ describe('reversible reductions', () => {
     expect((await slots.readSettings(kv, slot)).chapters).toEqual([1])
   })
 
-  it('updates a standalone export in place, then edits a specific copy independently of its sibling', async () => {
+  it('edits a Study repertoire independently of a duplicate', async () => {
     const kv = slots.store()
     const source = newSlot('w')
     await slots.saveFile(kv, 'reduce', source, 'Opening.pgn', white)
     const { doc } = opened(await openReduce(source))
     await commitReduction(doc, toggle(doc, 'd4', false))
-    const [{ slot: first }] = await slots.listSlots(kv, 'practice')
-    expect(await moves(first)).not.toContain('d4')
-    await commitReduction(doc, toggle(doc, 'd4', true))
-    expect(await slots.listSlots(kv, 'practice')).toMatchObject([{ slot: first }])
-    expect(await moves(first)).toContain('d4')
-    vi.mocked(dialogs.ask).mockResolvedValueOnce('new')
-    await commitReduction(doc, toggle(doc, 'd4', false))
-    const second = (await slots.listSlots(kv, 'practice')).find((i) => i.slot.id !== first.id)!.slot
-    await slots.clearSlot(kv, 'reduce', source)
-    const edit = opened(await openPracticeReduction(first)).doc
+    const [first] = await slots.listSlots(kv, 'practice')
+    await duplicateReduce(first)
+    const [copy] = await slots.listSlots(kv, 'reduce')
+    const other = opened(await openReduce(copy.slot)).doc
+    await commitReduction(other, reductionState(other, null))
+    const second = (await slots.listSlots(kv, 'practice')).find((i) => i.slot.id !== first.slot.id)!.slot
+    const edit = opened(await openPracticeReduction(first.slot)).doc
+    toggle(edit, 'd4', true)
     await commitReduction(edit, toggle(edit, 'e4', false))
-    expect(await moves(first)).toEqual(['d4', 'd5', 'c4'])
+    expect(await moves(first.slot)).toEqual(['d4', 'd5', 'c4'])
     expect(await moves(second)).toEqual(['e4', 'e5', 'Nf3'])
     expect(opened(await openPracticeReduction(second)).doc.original).toBe(white)
-    expect(dialogs.ask).toHaveBeenCalledTimes(2)
-  })
-
-  it('recovers the original and switches for an old linked export when the source still matches', async () => {
-    const kv = slots.store()
-    const source = newSlot('w')
-    const copy = newSlot('w')
-    await slots.saveFile(kv, 'reduce', source, 'Opening.pgn', white)
-    const { doc } = opened(await openReduce(source))
-    const state = toggle(doc, 'd4', false)
-    await slots.saveReduceState(kv, source, state)
-    const { text } = exportPgn(doc.rep, { mode: 'chapters', comments: true, nags: true }, 'Opening')
-    await slots.saveFile(kv, 'practice', copy, 'Opening-reduced.pgn', text, source.id)
-    const edit = opened(await openPracticeReduction(copy)).doc
-    expect(edit.original).toBe(white)
-    await commitReduction(edit, toggle(edit, 'd4', true))
-    expect(await moves(copy)).toContain('d4')
-    expect(await slots.readText(kv, 'practice', copy)).toContain('Keep this note')
-    expect(await slots.readReduceState(kv, source)).toEqual(state)
   })
 
   it.each([{ selection: [0] }, { selection: [0, 2] }, { selection: [] }])('remembers selected chapters while hidden (%j)', async ({ selection }) => {
@@ -165,33 +143,6 @@ describe('reversible reductions', () => {
     expect(second.rep.nodes.filter((m) => m.san === 'Nd7').map((m) => m.enabled)).toEqual([false, false])
     await commitReduction(second, toggle(second, 'Nd7', true))
     expect(await moves(slot)).toContain('Nd7')
-  })
-
-  it('keeps the saved PGN when the old link now leads to a different study with the same moves', async () => {
-    const kv = slots.store()
-    const copy = newSlot('w')
-    const source = newSlot('w')
-    await slots.saveFile(kv, 'reduce', source, 'Other.pgn', '1.e4 {New note} e5 *')
-    const old = '1. e4 { Old note } 1... e5 *\n'
-    await slots.saveFile(kv, 'practice', copy, 'Old.pgn', old, source.id)
-    const edit = opened(await openPracticeReduction(copy)).doc
-    expect(edit.original).toBe(old)
-    expect(edit.slot).toEqual(copy)
-  })
-
-  it('does not resurrect a deleted practice copy after an update prompt', async () => {
-    const kv = slots.store()
-    const source = newSlot('w')
-    await slots.saveFile(kv, 'reduce', source, 'Opening.pgn', white)
-    const { doc } = opened(await openReduce(source))
-    await commitReduction(doc, toggle(doc, 'd4', false))
-    const [{ slot }] = await slots.listSlots(kv, 'practice')
-    vi.mocked(dialogs.ask).mockImplementationOnce(async () => {
-      await slots.clearSlot(kv, 'practice', slot)
-      return 'update'
-    })
-    await expect(commitReduction(doc, toggle(doc, 'd4', true))).rejects.toThrow(/removed/)
-    expect(await slots.listSlots(kv, 'practice')).toEqual([])
   })
 
   it('leaves the last usable version intact when storage is full', async () => {

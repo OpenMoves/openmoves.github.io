@@ -7,8 +7,8 @@ export function RepertoireMenu({ name, disabled, rename, duplicate, replace, rem
   disabled: boolean
   rename(): void
   duplicate?(): void
-  replace(): void
-  remove(): void
+  replace?(): void
+  remove?(): void
 }) {
   const id = useId()
   return (
@@ -19,8 +19,8 @@ export function RepertoireMenu({ name, disabled, rename, duplicate, replace, rem
         onClick={(e) => e.currentTarget.hidePopover()}>
         <button onClick={rename}>Rename</button>
         {duplicate && <button onClick={duplicate}>Duplicate</button>}
-        <button onClick={replace}>Replace…</button>
-        <button className="danger-text" onClick={remove}>Remove</button>
+        {replace && <button onClick={replace}>Replace…</button>}
+        {remove && <button className="danger-text" onClick={remove}>Remove</button>}
       </div>
     </>
   )

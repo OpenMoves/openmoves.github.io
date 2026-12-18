@@ -5,6 +5,7 @@ import { Theme } from './ui/theme'
 import { analysis } from './engine/analysis'
 import { DataPage, StaleBanner } from './pages/DataPage'
 import { GamesPage } from './pages/GamesPage'
+import { mergeStudyCopies } from './pages/mergeCopies'
 import { PracticePage } from './pages/PracticePage'
 import { ReducePage } from './pages/ReducePage'
 import { useRoute } from './router'
@@ -22,9 +23,11 @@ export function App() {
     if (!loading) return
     let active = true
     void initStorage().then(
-      kv => {
+      async kv => {
         // Stockfish starts from the positions it scored on earlier visits.
         analysis.keepScores(kv)
+        // What can't be joined now stays as it is, and is tried again on the next visit.
+        await mergeStudyCopies(kv).catch(() => {})
         if (active) setOpened(kv)
       },
       () => active && setOpened('failed'),

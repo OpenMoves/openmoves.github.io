@@ -12,11 +12,8 @@ export interface LoadedDoc {
   slot: Slot
   /** Exact input PGN for the editor, including removed lines. */
   original?: string
-  /** Set when editing the switches of a specific Practice record. */
-  practiceHash?: string
-  /** The Study copy made from this Reduce file: this file's moves that aren't kept in it (null when
-   * they can't be compared), and its depth. */
-  study?: { off: Set<RNode> | null; depth: Repertoire['depth'] }
+  /** For one that is in Study: the hash of the file Study uses, and which moves it leaves out. */
+  study?: { hash: string; off: Set<RNode>; depth: Repertoire['depth'] }
   fileName: string
   hash: string
   rep: Repertoire

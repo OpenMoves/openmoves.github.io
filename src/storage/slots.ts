@@ -8,6 +8,7 @@
 //   practice/white/text       validated playable PGN
 //   practice/white/original   editable source before trimming, for a reduced copy
 //   practice/white/state      switches and review position in the original
+//   practice/white/draft      the same, as changed in Reduce since: not used by Study until saved
 //   practice/white/settings   depth, chapters, move hints, sound, playback speed, auto-advance
 //   practice/white/progress   spaced-repetition cards, one per position and your move there
 //   practice/white/summary    move counts for the start page
@@ -35,11 +36,11 @@ export const SIDES: readonly Color[] = ['w', 'b']
 
 const PARTS: Record<Tool, Part[]> = {
   reduce: ['meta', 'text', 'state'],
-  practice: ['meta', 'text', 'original', 'state', 'settings', 'progress', 'summary'],
+  practice: ['meta', 'text', 'original', 'state', 'draft', 'settings', 'progress', 'summary'],
 }
 
 export interface SlotMeta {
-  /** Identifier of the Reduce repertoire that created this practice copy. */
+  /** The id a Study repertoire had in Reduce, before it was added. Its old address still leads to it. */
   reducedFrom?: string
   fileName: string
   hash: string
@@ -306,6 +307,14 @@ export async function saveFile(
       // the file also retires switches that belonged to the old original.
       entries[slotKey(tool, slot, 'original')] = reduction?.original
       entries[slotKey(tool, slot, 'state')] = reduction?.state
+      entries[slotKey(tool, slot, 'draft')] = undefined
+      if (reduction && reducedFrom && !previous) {
+        // Added from Reduce: it moves here, so nothing is stored twice.
+        const from: Slot = { color: typeof slot === 'string' ? slot : slot.color, id: reducedFrom === 'legacy' ? undefined : reducedFrom }
+        if ((await read<SlotMeta>(slotKey('reduce', from, 'meta')))?.hash === reduction.state.hash) {
+          for (const part of PARTS.reduce) entries[slotKey('reduce', from, part)] = undefined
+        }
+      }
       if (!same) entries[slotKey(tool, slot, 'summary')] = undefined
       const settings = previous
         ? { ...DEFAULT_PRACTICE, ...(await read<Partial<PracticeSettings>>(slotKey('practice', slot, 'settings'))) }
@@ -359,6 +368,12 @@ export async function readReduceState(kv: KV, slot: SlotRef, tool: Tool = 'reduc
   return (await kv.get<ReduceState>(slotKey(tool, slot, 'state'))) ?? null
 }
 
+/** What changed in Reduce since the repertoire was last saved to Study. Null when it belongs to another file. */
+export async function readDraft(kv: KV, slot: SlotRef, hash: string): Promise<ReduceState | null> {
+  const draft = await kv.get<ReduceState>(slotKey('practice', slot, 'draft'))
+  return draft && intactReview(draft, hash) ? draft : null
+}
+
 export interface SavedReview {
   /** What was written: this page's state, with changes saved by another tab merged in. */
   state: ReduceState
@@ -371,19 +386,22 @@ const sameTree = (a: ReduceState, b: ReduceState) =>
   a.hash === b.hash && a.nodeCount === b.nodeCount && Array.isArray(a.disabled) && Array.isArray(a.reviewed)
 
 /**
- * Saves the trimming review of a Reduce repertoire. With `base`, the state this page last
+ * Saves the trimming review of a repertoire: as the draft of the Study one whose file has
+ * `practiceHash`, or of one that is only in Reduce. With `base`, the state this page last
  * read or saved: only the switches and reviewed positions it changed since then replace the
  * stored ones, so another tab's edits to the same file are kept. A file replaced or removed
  * in another tab is never given this page's state.
  */
-export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState, base?: ReduceState): Promise<SavedReview> {
+export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState, base?: ReduceState, practiceHash?: string): Promise<SavedReview> {
+  const tool = practiceHash === undefined ? 'reduce' : 'practice'
+  const key = slotKey(tool, slot, tool === 'reduce' ? 'state' : 'draft')
   return writeIfUnchanged(kv, async (read) => {
-    const meta = await read<SlotMeta>(slotKey('reduce', slot, 'meta'))
+    const meta = await read<SlotMeta>(slotKey(tool, slot, 'meta'))
     if (!meta) throw new RepertoireChangedError(removedHere('Your edits weren’t saved.'))
-    if (meta.hash !== state.hash) {
+    if (meta.hash !== (practiceHash ?? state.hash)) {
       throw new RepertoireChangedError('This repertoire was replaced in another tab. Your edits weren’t saved.')
     }
-    const stored = await read<ReduceState>(slotKey('reduce', slot, 'state'))
+    const stored = await read<ReduceState>(key)
     let next = state
     if (base && stored && sameTree(stored, state) && sameTree(base, state)) {
       next = { ...state, disabled: mergeIds(base.disabled, state.disabled, stored.disabled) }
@@ -394,7 +412,7 @@ export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState,
       if (sameStoredValue(state.depth, base.depth)) next.depth = stored.depth
     }
     const merged = (['disabled', 'reviewed', 'decided'] as const).some((list) => !sameStoredValue(next[list], state[list]))
-    return { entries: { [slotKey('reduce', slot, 'state')]: next }, result: { state: next, merged } }
+    return { entries: { [key]: next }, result: { state: next, merged } }
   })
 }
 
@@ -614,10 +632,14 @@ export async function resetProgress(kv: KV, slot: SlotRef, at = Date.now()): Pro
 // ---- start pages ----------------------------------------------------------------------
 
 export interface SlotInfo {
+  /** Where it is stored: 'reduce' until it is added to Study. */
+  tool: Tool
   slot: Slot
   meta: SlotMeta
   /** Trimming: how far the review got (null before the first save). */
   review: ReduceState['summary'] | null
+  /** Not in Study yet, or with changes in Reduce that Study doesn't have. */
+  unsaved: boolean
   /** Practice: line counts as of the last session (null before the first). */
   practice: PracticeSummary | null
 }
@@ -647,13 +669,21 @@ export async function readSlotInfo(kv: KV, tool: Tool, slot: SlotRef): Promise<S
   const meta = await readMeta(kv, tool, slot)
   if (!meta) return null
   const ref = typeof slot === 'string' ? { color: slot } : slot
+  const state = await readReduceState(kv, slot, tool)
   if (tool === 'reduce') {
-    const state = await readReduceState(kv, slot)
     const review = state && state.hash === meta.hash && validReviewCounts(state.summary) ? state.summary : null
-    return { slot: ref, meta, review, practice: null }
+    return { tool, slot: ref, meta, review, unsaved: true, practice: null }
   }
-  const summary = await kv.get<PracticeSummary>(slotKey('practice', slot, 'summary'))
-  return { slot: ref, meta, review: null, practice: validPracticeCounts(summary) ? summary : null }
+  const [summary, draft] = await Promise.all([
+    kv.get<PracticeSummary>(slotKey('practice', slot, 'summary')), readDraft(kv, slot, state?.hash ?? meta.hash),
+  ])
+  const last = draft ?? state
+  return {
+    tool, slot: ref, meta,
+    review: last && validReviewCounts(last.summary) ? last.summary : null,
+    unsaved: !!draft && !sameStoredValue(draft.disabled, state?.disabled ?? []),
+    practice: validPracticeCounts(summary) ? summary : null,
+  }
 }
 
 /** Enumerate metadata keys, never loading the full PGNs or practice histories. */

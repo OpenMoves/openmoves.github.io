@@ -96,6 +96,7 @@ const PART_NAMES: Record<Part, string> = {
   text: 'PGN',
   original: 'original PGN',
   state: 'Reduce review',
+  draft: 'unsaved Reduce changes',
   settings: 'settings',
   progress: 'progress',
   summary: 'progress counts',
@@ -113,6 +114,7 @@ function validPart(part: Part, value: unknown): boolean {
       return typeof value.text === 'string' && !!value.text.trim() && (value.chapters == null || indexes(value.chapters))
         && (value.hiddenSelections == null || indexes(value.hiddenSelections))
     case 'state':
+    case 'draft':
       return indexes(value.disabled) && indexes(value.reviewed) && (value.decided === undefined || indexes(value.decided))
         && (value.depth === undefined || (isRecord(value.depth) && Number.isSafeInteger(value.depth.max) && indexes(value.depth.cut)))
     case 'progress':

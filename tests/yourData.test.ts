@@ -118,7 +118,7 @@ async function populate(kv: KV, ls: ReturnType<typeof fakeLocal>) {
   await saveFile(kv, 'practice', 'b', 'Caro-Kann.pgn', '1. e4 c6 *')
   await saveFile(kv, 'reduce', reduce, 'Sicilian.pgn', PGN)
   await saveReduceState(kv, reduce, reviewState(hashText(PGN)))
-  await saveFile(kv, 'practice', reduced, 'Sicilian-reduced.pgn', REDUCED, reduce.id, {
+  await saveFile(kv, 'practice', reduced, 'Sicilian-reduced.pgn', REDUCED, '0123456789abcdef', {
     original: { text: PGN, chapters: [0] },
     state: reviewState(hashText(PGN)),
   })

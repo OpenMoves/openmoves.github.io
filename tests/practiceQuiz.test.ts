@@ -295,7 +295,7 @@ describe('practice screen', () => {
     const now = Date.now()
     const card = (items: typeof deck, progress: Progress = {}) => renderToStaticMarkup(
       createElement(PracticeLine, {
-        info: { slot: { color }, meta: { fileName: 'Synthetic.pgn', hash: '', size: 0, savedAt: now }, review: null, practice: summarize(items, progress, now) },
+        info: { tool: 'practice', unsaved: false, slot: { color }, meta: { fileName: 'Synthetic.pgn', hash: '', size: 0, savedAt: now }, review: null, practice: summarize(items, progress, now) },
       }),
     ).match(/<p class="slot-stats">(.*?)<\/p>/)![1].replace(/<[^>]+>/g, '')
     // Both count your own moves in the chosen chapters, one per position.

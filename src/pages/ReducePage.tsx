@@ -6,7 +6,7 @@ import { AppHeader, Footer } from '../ui/Chrome'
 import { repertoireName, sideName } from '../ui/format'
 import { ReviewScreen, type ReviewPosition } from '../ui/ReviewScreen'
 import { RepertoireLibrary } from '../ui/SlotCard'
-import { useSlotInfos, openPracticeReduction, openReduce } from './actions'
+import { movedToStudy, openPracticeReduction, openReduce, useSlotInfos } from './actions'
 import { OpenRepertoire, StorageNote, useTitle } from './common'
 
 export function ReducePage({ color, id, editPractice }: { color: Color | null; id?: string; editPractice?: boolean }) {
@@ -40,10 +40,15 @@ function ReduceSlot({ color, id, editPractice }: Slot & { editPractice?: boolean
   return (
     <OpenRepertoire page="reduce" color={color} home={home}
       title={(r: { doc: LoadedDoc; initial: ReviewPosition | null } | null) => 'Reduce · ' + (r ? repertoireName(r.doc.fileName) : sideName(color))}
-      open={(progress) => (editPractice ? openPracticeReduction : openReduce)({ color, id }, progress)}>
+      open={async (progress) => {
+        if (editPractice) return openPracticeReduction({ color, id }, progress)
+        const opened = await openReduce({ color, id }, progress)
+        const moved = opened ? undefined : await movedToStudy({ color, id })
+        return moved ? openPracticeReduction(moved, progress) : opened
+      }}>
       {({ doc, initial }) => (
         <ReviewScreen doc={doc} color={color} initial={initial}
-          onBack={() => navigate(editPractice ? { page: 'practice', color, id } : { page: 'reduce', color: null })} />
+          onBack={() => navigate({ page: 'practice', ...doc.slot })} />
       )}
     </OpenRepertoire>
   )

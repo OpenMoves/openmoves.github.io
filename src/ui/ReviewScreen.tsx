@@ -111,11 +111,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const [preview, setPreview] = useState<RNode | null>(null)
   const [downloadOpen, setDownloadOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  /** Opened from Study, to change that copy. Otherwise this is a Reduce file, which may have a copy in Study. */
-  const fromStudy = doc.practiceHash !== undefined
-  /** The moves Study doesn't keep (if unknown, those off when this opened). Null when this isn't in Study yet. */
-  const [studyOff] = useState(() => !fromStudy && !doc.study ? null
-    : (!fromStudy && doc.study?.off) || new Set(rep.nodes.filter((n) => !n.enabled)))
   const [autosave, setAutosave] = useState(true)
   /** Another tab replaced or removed this file. Saving here can't succeed. */
   const [conflict, setConflict] = useState('')
@@ -133,7 +128,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   /** Place of a position in the current review order (-1 when it can't be reached). */
   const keyOf = (p: PNode | null) => (p ? orderRank(rep, p, order) : -1)
   const stats = useMemo(() => totals(rep), [rep, version])
-  const saveLabel = studyOff ? 'Save to my repertoire' : 'Add to my repertoire'
+  const saveLabel = doc.study ? 'Save to my repertoire' : 'Add to my repertoire'
   const practiceIssue = !stats.moves
     ? 'No moves kept. Switch a move back on to study.'
     : !hasPracticeMove(rep, color)
@@ -174,7 +169,8 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     }
   }, [current, atEnd])
 
-  // Autosave the review after every change (the file itself was saved when it was added).
+  // Autosave the review after every change (the file itself was saved when it was added). For one
+  // in Study this is a draft: it takes effect there only with a successful, explicit save.
   // A change not written yet is written when the page is hidden or left.
   const pending = useRef<ReduceState | null>(null)
   const saved = useRef<Promise<unknown>>(Promise.resolve())
@@ -214,7 +210,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     pending.current = null
     // One save at a time, each merged against what the previous one stored.
     saved.current = saved.current.then(async () => {
-      const result = await saveReduceState(store(), doc.slot, s, reviewBase.current)
+      const result = await saveReduceState(store(), doc.slot, s, reviewBase.current, doc.study?.hash)
       reviewBase.current = result.state
       if (result.merged) adopt(s, result.state)
       setAutosave(true)
@@ -224,9 +220,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     })
   })
   useEffect(() => {
-    // Practice edits take effect only with a successful, explicit save. A draft
-    // (even an empty one) must never change the switches of a working copy.
-    if (fromStudy) return
     pending.current = reductionState(doc, { filter, order, currentId, atEnd })
     const t = setTimeout(() => flush(), 300)
     return () => clearTimeout(t)
@@ -240,10 +233,16 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     going.current = true
     setSaving(true)
     setDownloadOpen(false)
+    // This save has every change: an autosave after it would store them again.
+    const unsent = pending.current
+    pending.current = null
     try {
+      await saved.current
       const state = reductionState(doc, { filter, order, currentId, atEnd })
       await commitReduction(doc, state, text, undefined, mode)
     } catch (e) {
+      pending.current = unsent
+      flush()
       void ask({
         title: 'Couldn’t save to Study',
         body: <p>{(e as Error).message}</p>,
@@ -470,11 +469,11 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const arrows = showing && !preview ? moveArrows(current, evaluation ? analysis.get(target) : undefined, hoverChild) : []
   const canPrev = atEnd ? branches.length > 0 : branches.some((b) => keyOf(b) < keyOf(current))
   const hasDisabled = rep.nodes.some((n) => !n.enabled)
-  const unsaved = !!studyOff && switchesDiffer(rep, studyOff)
+  const unsaved = !!doc.study && switchesDiffer(rep, doc.study.off)
 
-  // Changes to a Study copy are kept only when saved. Changes to a Reduce file are saved here as
-  // you make them, but reach its Study copy only when saved there. Ask before leaving either.
-  const lost = fromStudy ? unsaved : !autosave
+  // Changes are saved here as you make them, but reach Study only when saved there. Ask before
+  // leaving without that, or when they couldn't even be saved here.
+  const lost = !autosave
   const keep = lost || unsaved
   async function leaving() {
     if (!keep) return true
@@ -484,15 +483,14 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       title: unsaved ? 'Leave without saving to Study?' : 'Leave without saving?',
       body: (
         <p>
-          {!autosave ? `${conflict || 'Couldn’t save your edits.'} Download the PGN first to keep them.`
-            : fromStudy ? 'Your changes aren’t saved yet. If you leave now, they’re lost.'
-              : 'Your changes are saved only here in Reduce, not in Study.'}
+          {lost ? `${conflict || 'Couldn’t save your edits.'} Download the PGN first to keep them.`
+            : 'Your changes are saved only here in Reduce, not in Study.'}
         </p>
       ),
       choices: [
         { id: 'stay', label: 'Stay', kind: 'ghost' },
         { id: 'leave', label: 'Leave', ...(lost && { kind: 'danger' as const }) },
-        ...(unsaved && autosave && !practiceIssue ? [{ id: 'save', label: saveLabel, kind: 'primary' as const }] : []),
+        ...(unsaved && !lost && !practiceIssue ? [{ id: 'save', label: saveLabel, kind: 'primary' as const }] : []),
       ],
     })
     asking.current = false
@@ -542,10 +540,10 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       <div className="setup-title">
         <h1 title={doc.fileName}>
           {repertoireName(doc.fileName)}
-          {(unsaved || !studyOff) && <span className="unsaved" role="status"> (Unsaved)</span>}
+          {(unsaved || !doc.study) && <span className="unsaved" role="status"> (Unsaved)</span>}
         </h1>
       </div>
-      {fromStudy && (
+      {doc.study && (
         <div className="setup-actions">
           <button className="link small" onClick={() => void leaving().then((ok) => ok && onBack())}>
             ← Back to Study
@@ -585,7 +583,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           <Button size="sm" onClick={() => setDownloadOpen(true)}>
             Download PGN
           </Button>
-          <Button size="sm" variant={studyOff && !unsaved ? 'default' : 'filled'} disabled={!!practiceIssue || saving} onClick={() => practice()}>
+          <Button size="sm" variant={doc.study && !unsaved ? 'default' : 'filled'} disabled={!!practiceIssue || saving} onClick={() => practice()}>
             {saving ? 'Saving…' : saveLabel}
           </Button>
         </div>

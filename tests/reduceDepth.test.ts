@@ -80,20 +80,21 @@ describe('a saved depth', () => {
   it('survives reopening, a backup, Study and Reset', async () => {
     await slots.saveFile(slots.store(), 'reduce', slot, 'Mine.pgn', PGN)
     const { doc, state } = await saveDepth(2)
+    expect((await open()).rep.depth?.max).toBe(2)
     await commitReduction(doc, state)
     const restored = memoryKV(true)
     await restoreBackup(restored, null, parseBackup(JSON.stringify(await makeBackup(slots.store(), null))))
     vi.mocked(slots.store).mockReturnValue(restored)
-    const [copy] = await slots.listSlots(slots.store(), 'practice')
-    for (const again of [await open(), await open(openPracticeReduction, copy.slot)]) {
-      expect(again.rep.depth?.max).toBe(2)
-      expect(totals(again.rep).lastMoveNo).toBe(2)
-      setDepth(again.rep, null)
-      expect(off(again.rep)).toEqual([])
-    }
-    await saveDepth(null)
-    await resetToStudy((await slots.listSlots(slots.store(), 'reduce'))[0])
-    const reset = (await open()).rep
+    const [info] = await slots.listSlots(slots.store(), 'practice')
+    const again = await open(openPracticeReduction, info.slot)
+    expect(again.rep.depth?.max).toBe(2)
+    expect(totals(again.rep).lastMoveNo).toBe(2)
+    setDepth(again.rep, null)
+    expect(off(again.rep)).toEqual([])
+    await slots.saveReduceState(slots.store(), info.slot, reductionState(again, position), undefined, again.study!.hash)
+    expect((await open(openPracticeReduction, info.slot)).rep.depth).toBeNull()
+    await resetToStudy(info)
+    const reset = (await open(openPracticeReduction, info.slot)).rep
     expect(reset.depth?.max).toBe(2)
     setDepth(reset, null)
     expect(off(reset)).toEqual([])
@@ -111,9 +112,6 @@ describe('a saved depth', () => {
     const edit = (await open(openPracticeReduction, copy.slot)).rep
     expect(edit.depth?.max).toBe(2)
     expect(totals(edit)).toMatchObject({ lines: 4, lastMoveNo: 2 })
-    const { study, rep } = await open()
-    expect(study!.off).toEqual(new Set(rep.nodes.filter((n) => !n.enabled)))
-    expect(study!.depth).toEqual(rep.depth)
     setDepth(edit, null)
     expect(off(edit)).toEqual([])
   })

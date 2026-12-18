@@ -324,15 +324,6 @@ describe('reduced copies', () => {
       .toMatchObject({ kind: 'error' })
   })
 
-  it('notes that a linked copy without its source would be replaced by an update from Reduce', async () => {
-    const { text } = reduced()
-    const raw = memoryKV(true)
-    const { kv } = await tab(raw)
-    await saveFile(kv, 'practice', slot, 'Main-reduced.pgn', text, 'legacy')
-    expect((await plan(kv, { before: keyAfter('e4 c5 Nf3', FULL), deviation: 'a6', response: 'c3' })).notes)
-      .toEqual([{ kind: 'linked' }])
-  })
-
   it('maps older saves that stored tree node ids for the review place', () => {
     const { full, state } = reduced()
     const old: ReduceState = {
