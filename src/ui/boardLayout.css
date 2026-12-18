@@ -51,11 +51,6 @@
   width: min(100%, calc(100vh - 12rem));
   min-width: 280px;
 }
-/* A sticky column taller than the window stops early, so its last row stays on screen
-   (--sticky-height: see boardColumns.ts). */
-.review-main > .board-col {
-  top: min(4.25rem, calc(100svh - var(--sticky-height, 0px) - 0.75rem));
-}
 @media (max-width: 920px) {
   .board-col > .nav {
     width: min(100%, 560px);
@@ -88,10 +83,10 @@
   }
 
   /* An evaluation bar sits in the gap right of the board, so turning it on never shrinks it. */
-  :is(.review-stage, .games-hub > .game-results > .analysis-panel, .drill-board, .board-col) .eval-frame[data-bar]:not([data-compact]) {
+  :is(.review-stage, .games-hub > .game-results > .analysis-panel, .drill-board, .board-col) .eval-frame[data-bar] {
     padding-inline-end: 0;
   }
-  :is(.review-stage, .games-hub > .game-results > .analysis-panel, .drill-board, .board-col) .eval-frame:not([data-compact]) > .eval-bar {
+  :is(.review-stage, .games-hub > .game-results > .analysis-panel, .drill-board, .board-col) .eval-frame > .eval-bar {
     inset-inline-end: -1rem;
   }
 
@@ -603,11 +598,11 @@
   }
 
   /* The evaluation bar under the board, so turning it on never shrinks the board. */
-  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame[data-bar]:not([data-compact]) {
+  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame[data-bar] {
     padding-inline-end: 0;
     padding-bottom: 0.7rem;
   }
-  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame:not([data-compact]) > .eval-bar {
+  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame > .eval-bar {
     top: auto;
     bottom: 0;
     inset-inline: 0;
@@ -615,13 +610,13 @@
     height: 0.45rem;
   }
   /* White's part grows from the left when White is at the bottom, from the right otherwise. */
-  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame:not([data-compact]) > .eval-bar .eval-fill {
+  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame > .eval-bar .eval-fill {
     transform: translateX(calc((var(--white) - 1) * 100%));
   }
-  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame:not([data-compact]) > .eval-bar[data-orientation='black'] .eval-fill {
+  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame > .eval-bar[data-orientation='black'] .eval-fill {
     transform: translateX(calc((1 - var(--white)) * 100%));
   }
-  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame:not([data-compact]) > .eval-bar::after {
+  :is(.drill-board, .departure-board, .review-placeholder, .board-col) .eval-frame > .eval-bar::after {
     background:
       linear-gradient(to right, transparent calc(50% - 1px), rgb(127 127 127 / 0.85) 0 calc(50% + 1px), transparent 0),
       repeating-linear-gradient(to right, transparent 0 calc(12.5% - 1px), rgb(127 127 127 / 0.35) 0 12.5%);

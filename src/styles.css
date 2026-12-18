@@ -474,11 +474,6 @@ a.btn {
   padding-top: 0.75rem;
   border-top: 1px solid var(--border);
 }
-.saved-note {
-  text-align: center;
-  font-size: 0.85rem;
-  margin: 0;
-}
 .progress.stacked {
   display: flex;
 }
@@ -793,25 +788,16 @@ a.btn {
 
 .review-main {
   display: grid;
-  grid-template-columns: minmax(300px, 600px) minmax(340px, 1fr);
   gap: 1.25rem;
-  max-width: 1280px;
   width: 100%;
   margin: 0 auto;
-  padding: 1.1rem 1.25rem;
   align-items: start;
 }
 .board-col {
   position: sticky;
-  top: 4.25rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  align-items: center;
-}
-.board-wrap {
-  width: min(100%, calc(100vh - 12rem));
-  min-width: 280px;
 }
 .board {
   display: block;
@@ -1003,11 +989,6 @@ a.btn {
 }
 .turn-side {
   font-weight: 650;
-}
-.turn-help {
-  margin: 0.45rem 0 0;
-  color: var(--muted);
-  font-size: 0.9rem;
 }
 .context {
   margin: 0.75rem 0 0;
@@ -1894,7 +1875,7 @@ a.btn {
   display: grid;
   /* Reserve the score/control row above the board. An evaluation bar
      belongs beside the square, never inside the arrow coordinate system. */
-  --board-limit: clamp(22rem, 100dvh - 14rem - var(--notice, 0px), 49rem);
+  --board-limit: clamp(22rem, 100dvh - 14rem, 49rem);
   grid-template-columns: minmax(0, var(--board-limit)) clamp(16rem, 30%, 20rem);
   grid-template-areas: "diagram ranking" "nav ranking" "notices ranking" "info ranking";
   grid-template-rows: auto auto auto 1fr;
@@ -1989,11 +1970,6 @@ a.btn {
 }
 .comparison-mode button:disabled {
   cursor: default;
-}
-.recent-summary {
-  flex-basis: 100%;
-  border-top: 1px solid var(--border);
-  padding-top: 0.5rem;
 }
 .position-dates span:last-child {
   white-space: nowrap;
@@ -3235,7 +3211,6 @@ button.game-row[aria-pressed='true'] {
   .board-col {
     position: static;
   }
-  .board-wrap,
   .pathbar {
     width: min(100%, 560px);
     min-width: 0;
@@ -3279,9 +3254,6 @@ button.game-row[aria-pressed='true'] {
   }
   .file-chip {
     display: none;
-  }
-  .review-main {
-    padding: 0.75rem;
   }
   .cand-body {
     padding-left: 0;

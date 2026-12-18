@@ -146,18 +146,6 @@
   }
 }
 
-/* Small boards with a switch of their own: a thinner bar, so the board keeps most of its width. */
-.eval-frame[data-compact][data-bar] {
-  padding-inline-end: 0.5rem;
-}
-.eval-frame[data-compact] .eval-bar {
-  width: 0.3rem;
-  border-radius: 2px;
-}
-.eval-frame[data-compact] .eval-bar::after {
-  background: linear-gradient(to bottom, transparent calc(50% - 0.5px), rgb(127 127 127 / 0.85) 0 calc(50% + 0.5px), transparent 0);
-}
-
 /* Opening-list previews never run the engine. Analyze opens one position, larger, in a
    dialog with its evaluation. */
 .opening-preview {

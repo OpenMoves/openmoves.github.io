@@ -1,17 +1,11 @@
 .games-hub {
   gap: 1rem;
 }
-.start-main.games-hub:has(.review-workspace) {
-  max-width: 1510px;
-}
 .review-workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
   gap: 1rem;
-}
-.review-workspace[data-filters] {
-  grid-template-columns: clamp(18.75rem, 23vw, 21rem) minmax(0, 1fr);
 }
 /* The heading, mode switches and filters. On a phone they join the page's single column. */
 .review-side {
@@ -41,21 +35,6 @@
 }
 .review-stage > p {
   margin: 0;
-}
-/* Keep the board in view under a banner or the mode switch. Notices and progress
-   are shown below the board, so they never resize or move it. */
-.review-workspace {
-  --notice: var(--session-space, 0px);
-  --comparison: 0px;
-}
-.temporary-banner ~ .start .review-workspace {
-  --session-space: 4rem;
-}
-.review-workspace:has(> .review-side > .comparison-mode) {
-  --comparison: 3.5rem;
-}
-.review-stage .analysis-panel {
-  min-width: 0;
 }
 .review-notices {
   display: grid;
@@ -127,7 +106,6 @@
   }
 }
 .review-placeholder {
-  width: min(100%, clamp(20rem, 100dvh - 15rem - var(--notice) - var(--comparison), 42rem));
   margin-inline: auto;
   text-align: center;
 }
@@ -274,22 +252,10 @@
 .games-hub .game-summary-card > .game-summary {
   flex: 0 1 auto;
 }
-@media (min-width: 801px) {
-  .review-workspace .departure-board.game-quiz {
-    grid-template-columns: minmax(0, min(58%, max(20rem, 100dvh - 17rem - var(--notice)))) minmax(17rem, 22rem);
-  }
-  .review-workspace:not([data-filters]) {
-    width: min(100%, 1120px);
-    margin-inline: auto;
-  }
-}
 @media (max-width: 800px) {
   .start-main.games-hub:has(.review-workspace) {
     max-width: 600px;
     gap: 0.65rem;
-  }
-  .review-workspace[data-filters] {
-    grid-template-columns: minmax(0, 1fr);
   }
   .review-workspace[data-below] .review-filters {
     order: 1;
@@ -300,17 +266,6 @@
   }
   .review-workspace .position-ranking {
     order: 1;
-  }
-  /* The starting board before a position is sized with the other boards (boardLayout.css). */
-  .review-workspace .departure-info,
-  .review-workspace .position-diagram {
-    width: min(100%, max(16rem, 100dvh - 16rem - var(--notice)), 29rem);
-  }
-  .review-workspace .position-nav {
-    width: min(100%, max(19rem, 100dvh - 16rem - var(--notice)), 29rem);
-  }
-  .review-workspace .game-quiz .position-diagram {
-    width: min(100%, max(15rem, 100dvh - 20rem - var(--notice)), 29rem);
   }
   .review-filters {
     scroll-margin-block: 0.7rem;
