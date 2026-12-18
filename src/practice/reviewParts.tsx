@@ -8,7 +8,7 @@ import type { EvalArea } from '../engine/evaluation'
 import { START_FEN, type Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
 import { Arrow, Board, type BoardArrow } from '../ui/Board'
-import { BoardEngine, EngineArea, EvalFrame } from '../ui/Evaluation'
+import { BoardEngine, BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
 import { NextButton, plainKey } from '../ui/NextButton'
 import { MoveEntry, type KeyboardEntry } from './Continuation'
@@ -45,9 +45,7 @@ export function StartingBoard({ color, settings, notices, actions, children }: {
         <Board fen={START_FEN} orientation={color} coordinates={settings?.coordinates}
           label={`Starting position · ${sideName(color)} at bottom`} />
       </EvalFrame>
-      <section className="card engine-card">
-        <EngineArea area="analysis" fen={START_FEN} place="top" />
-      </section>
+      <BoardPanel area="analysis" fen={START_FEN} />
       {children && <div className="muted" role="status">{children}</div>}
       {actions}
       {notices}
@@ -157,7 +155,7 @@ export interface RankedRow {
   count: string
 }
 
-/** The ranked positions, with a place at the top for the Evaluation on wide layouts (`slot`). */
+/** The column right of the board: a place for the Evaluation on wide layouts (`slot`), then the ranked positions. */
 export function RankingCard({ heading, loading, partial, order, slot, rows, index, pressed = true, activeRef, onSelect, children }: {
   heading: string; loading: boolean; partial?: string; order: string
   slot(element: HTMLDivElement | null): void
@@ -171,30 +169,32 @@ export function RankingCard({ heading, loading, partial, order, slot, rows, inde
   children: ReactNode
 }) {
   return (
-    <section className="card position-ranking">
+    <div className="panel-col">
       <div className="engine-slot" ref={slot} />
-      <div className="game-summary">
-        <h2>{heading}</h2>
-        {loading ? <span className="live-label small">In progress</span> : partial
-          ? <span className="partial-label small" title={partial}>Partial</span>
-          : <span className="muted small">{order}</span>}
-      </div>
-      <div className="game-rows departure-groups" role="group" aria-label="Ranked positions"
-        aria-description="Use the arrow keys to select a position, or Home and End to jump to the first or last.">
-        {rows.map((row, i) => (
-          <button key={row.key} type="button" className="game-row" ref={i === index ? activeRef : null}
-            aria-pressed={i === index && pressed} tabIndex={i === Math.max(index, 0) ? 0 : -1} onClick={() => onSelect(i)}>
-            <span className="muted">{i + 1}.</span>
-            <span>
-              <span className="position-label">{row.label}</span>
-              <span className="position-dates muted small"><span>{row.last} · </span><span>{row.day}</span></span>
-            </span>
-            <strong>{row.count}</strong>
-          </button>
-        ))}
-      </div>
-      {children}
-    </section>
+      <section className="card position-ranking">
+        <div className="game-summary">
+          <h2>{heading}</h2>
+          {loading ? <span className="live-label small">In progress</span> : partial
+            ? <span className="partial-label small" title={partial}>Partial</span>
+            : <span className="muted small">{order}</span>}
+        </div>
+        <div className="game-rows departure-groups" role="group" aria-label="Ranked positions"
+          aria-description="Use the arrow keys to select a position, or Home and End to jump to the first or last.">
+          {rows.map((row, i) => (
+            <button key={row.key} type="button" className="game-row" ref={i === index ? activeRef : null}
+              aria-pressed={i === index && pressed} tabIndex={i === Math.max(index, 0) ? 0 : -1} onClick={() => onSelect(i)}>
+              <span className="muted">{i + 1}.</span>
+              <span>
+                <span className="position-label">{row.label}</span>
+                <span className="position-dates muted small"><span>{row.last} · </span><span>{row.day}</span></span>
+              </span>
+              <strong>{row.count}</strong>
+            </button>
+          ))}
+        </div>
+        {children}
+      </section>
+    </div>
   )
 }
 

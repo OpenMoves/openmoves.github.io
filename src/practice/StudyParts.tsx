@@ -1,0 +1,113 @@
+// Pieces shared by Study's two modes, Learn and Practice: the header, the left column (the
+// repertoire, its modes and the page's cards), and the board when there is nothing to ask.
+
+import type { MouseEvent, ReactNode } from 'react'
+import type { EvalArea } from '../engine/evaluation'
+import type { PracticeDoc } from '../pages/actions'
+import { START_FEN, type Color } from '../pgn/types'
+import { routeHref } from '../router'
+import type { PracticeSettings } from '../storage/slots'
+import { Board } from '../ui/Board'
+import { AppHeader } from '../ui/Chrome'
+import { BoardPanel, EvalFrame } from '../ui/Evaluation'
+import { repertoireName, sideName } from '../ui/format'
+import { ModeSwitch } from '../ui/ModeSwitch'
+import { openReplace } from '../ui/SlotCard'
+import { Warnings } from '../ui/Warnings'
+import { playMove, stopSounds, unlockAudio } from './sound'
+
+type Follow = (event: MouseEvent<HTMLAnchorElement>) => void
+
+/** onNavigate: a running session's answers are saved before a link leaves it. */
+export function StudyHeader({ doc, settings, onSettings, onNavigate }: {
+  doc: PracticeDoc; settings: PracticeSettings; onSettings(settings: PracticeSettings): void; onNavigate?: Follow
+}) {
+  return (
+    <AppHeader page="practice" onNavigate={onNavigate}>
+      <a className="link small" href={routeHref({ page: 'reduce', ...doc.slot, editPractice: true })} onClick={onNavigate}>
+        Reduce this repertoire
+      </a>
+      <div className="top-actions">
+        <SoundToggle settings={settings} onSettings={onSettings} />
+      </div>
+    </AppHeader>
+  )
+}
+
+export function StudySide({ doc, practice, onMode, onNavigate, children }: {
+  doc: PracticeDoc; practice: boolean; onMode(practice: boolean): void; onNavigate?: Follow; children?: ReactNode
+}) {
+  return (
+    <div className="study-side">
+      <header className="setup-head">
+        <div className="setup-title">
+          <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
+        </div>
+        <div className="setup-actions">
+          <a className="link small" href={routeHref({ page: 'practice', color: null })} onClick={onNavigate}>
+            ← All repertoires
+          </a>
+          <ModeSwitch second="Practice" on={practice} onChange={onMode} />
+        </div>
+      </header>
+      <Warnings warnings={doc.warnings} onReplace={() => openReplace(doc.slot)} />
+      {children}
+    </div>
+  )
+}
+
+/** The starting position, with what to do next beside it. */
+export function StudyEnd({ area, color, settings, children }: {
+  area: EvalArea; color: Color; settings: PracticeSettings; children: ReactNode
+}) {
+  return (
+    <>
+      <section className="drill-board">
+        <EvalFrame area={area} fen={START_FEN} orientation={color}>
+          <Board fen={START_FEN} orientation={color} coordinates={settings.coordinates}
+            label={`Starting position · ${sideName(color)} at bottom`} />
+        </EvalFrame>
+      </section>
+      <BoardPanel area={area} fen={START_FEN}>
+        <section className="card drill-task quiz-end" aria-labelledby="quiz-end-title">{children}</section>
+      </BoardPanel>
+    </>
+  )
+}
+
+/** Only the preference is saved. */
+function SoundToggle({ settings, onSettings }: { settings: PracticeSettings; onSettings(settings: PracticeSettings): void }) {
+  const sound = settings.sound !== false
+  return (
+    <button
+      className="btn ghost sound-toggle"
+      aria-label="Board sounds"
+      aria-pressed={sound}
+      title={sound ? 'Mute board sounds' : 'Unmute board sounds'}
+      onClick={() => {
+        if (sound) stopSounds()
+        else {
+          unlockAudio(settings.soundSet)
+          void playMove('e4', settings.soundSet, false, settings.volume)
+        }
+        onSettings({ ...settings, sound: !sound })
+      }}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        width="19"
+        height="19"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M3 9h4l5-4v14l-5-4H3z" />
+        <path d={sound ? 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5a9.5 9.5 0 0 1 0 14' : 'M16 9l6 6m0-6-6 6'} />
+      </svg>
+      <span>{sound ? 'Sound on' : 'Sound off'}</span>
+    </button>
+  )
+}

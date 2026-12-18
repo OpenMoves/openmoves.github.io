@@ -4,12 +4,10 @@ import { TrainingBoard } from '../board/TrainingBoard'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { uciOf, type RNode } from '../repertoire'
-import { routeHref } from '../router'
 import { store, type PracticeSettings } from '../storage/slots'
-import { Footer, SideChip, ToolNav } from '../ui/Chrome'
-import { EngineArea, EvalFrame } from '../ui/Evaluation'
-import { lineText, moveText, plural, sideName, timeAgo } from '../ui/format'
-import { Logo } from '../ui/Logo'
+import { Footer } from '../ui/Chrome'
+import { BoardPanel, EvalFrame } from '../ui/Evaluation'
+import { lineText, moveText, sideName, timeAgo } from '../ui/format'
 import { NextButton } from '../ui/NextButton'
 import { useAutoAdvance } from './useAutoAdvance'
 import { moreReview, nextInSession, positionSession, reviewFinished, sessionProgress, type Session } from './session'
@@ -17,7 +15,7 @@ import type { Exercise } from './deck'
 import { comparisonKind, findConfusion } from './confusion'
 import { isPaired, keepReviewPick, withinComparisonLimit } from './pairedReview'
 import { PositionComparison } from './PositionComparison'
-import { TrainingControls } from './TrainingControls'
+import { StudyHeader, StudySide } from './StudyParts'
 import { positionBefore } from './lines'
 import { questionNotes } from './notes'
 import {
@@ -30,40 +28,38 @@ import {
   reviewStart,
   type StartOverride,
 } from './playback'
-import { playFor, playMove, stopSounds, unlockAudio, unlockFor } from './sound'
+import { playFor, unlockFor } from './sound'
 import { moveStatus, type Attempt, type Outcome, type Progress } from './srs'
 
 interface Props {
   color: Color
   doc: PracticeDoc
   deck: Exercise[]
-  deepest: number
   settings: PracticeSettings
-  saveFailed: boolean
-  /** Another tab reset this progress or removed the repertoire. */
-  progressNotice?: string
   progress: Progress
   session: Session
   onSettings(settings: PracticeSettings): void
   onAnswer(key: string, outcome: Outcome, confusedWith?: string): void
   onSave(): Promise<boolean>
   onExit(notice?: string): void
+  onPractice(): void
+  /** The left column's cards. */
+  children: ReactNode
 }
 
 export function Trainer({
   color,
   doc,
   deck,
-  deepest,
   progress,
   settings,
   session: initialSession,
-  saveFailed,
-  progressNotice,
   onSettings,
   onAnswer,
   onSave,
   onExit,
+  onPractice,
+  children,
 }: Props) {
   const [leaving, setLeaving] = useState<{ href: string; saved: Promise<boolean> } | null>(null)
   const leave = (href: string) => setLeaving({ href, saved: onSave() })
@@ -109,9 +105,7 @@ export function Trainer({
     [item, partner, round.pick, settings.comparePositions, settings.compareSquares, settings.compareMoveOrders],
   )
   const [history, setHistory] = useState<Attempt[]>([])
-  const [warmupMisses, setWarmupMisses] = useState(0)
-  const { completed, stats, retries } = sessionProgress(session, history)
-  const retriesLeft = retries.size && item ? deck.filter((p) => retries.has(p.key)).length : 0
+  const { completed } = sessionProgress(session, history)
 
   const advance = (solved: Exercise | null = null) => {
     const now = Date.now()
@@ -156,7 +150,6 @@ export function Trainer({
 
   const miss = (key: string, playedUci?: string) => {
     if (session.replies) return false
-    if (key !== item?.key) setWarmupMisses((n) => n + 1)
     const target = key === item?.key ? item : deck.find((p) => p.key === key)
     // Detect move orders for inline feedback even if the player skips those pairs.
     const other =
@@ -179,27 +172,7 @@ export function Trainer({
       className="trainer"
       onPointerDownCapture={() => unlockFor(settings)}
     >
-      <header className="topbar">
-        <a className="brand small" href="#/practice" onClick={follow} aria-label="OpenMoves, back to your repertoires">
-          <Logo size={24} />
-          <span>OpenMoves</span>
-        </a>
-        <ToolNav page="practice" onNavigate={follow} />
-        <div className="session-controls">
-          <SideChip color={color} />
-          <button className="link small" onClick={() => leave(routeHref({ page: 'reduce', ...doc.slot, editPractice: true }))}>
-            Reduce this repertoire
-          </button>
-          <div className="top-actions">
-            <SoundToggle settings={settings} onSettings={onSettings} />
-            {item && (
-              <button className="btn" onClick={() => onExit()}>
-                End session
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
+      <StudyHeader doc={doc} settings={settings} onSettings={onSettings} onNavigate={follow} />
       {leaving && (
         <LeaveSession
           {...leaving}
@@ -209,7 +182,7 @@ export function Trainer({
         />
       )}
 
-      <main className={item ? 'drill-grid' : 'drill-grid session-end'}>
+      <main className="drill-grid">
         {item ? (
           <Question
             key={round.id}
@@ -232,78 +205,11 @@ export function Trainer({
             onNext={() => advance(item)}
           />
         ) : null}
-
-        <section className="card drill-stats">
-          <h2>
-            {completed} of {session.items.length} {session.mode === 'learn' ? 'new ' : ''}
-            {session.items.length === 1 ? 'move' : 'moves'} studied
-          </h2>
-          <SessionTally counts={[[stats.right, 'Recalled'], [stats.learned, 'Shown'], [stats.wrong, 'Missed']]} />
-          {retriesLeft > 0 && <p className="muted">{plural(retriesLeft, 'shown move')} to repeat</p>}
-          {warmupMisses > 0 && <p className="muted">{plural(warmupMisses, 'warm-up miss', 'warm-up misses')}</p>}
-          {saveFailed && <p className="warn">Couldn’t save your progress. Check your browser’s storage settings.</p>}
-          {progressNotice && <p className="warn" role="status">{progressNotice}</p>}
-        </section>
-        {item && (
-          <details className="card live-settings">
-            <summary>Study settings</summary>
-            <div className="drill-settings">
-              <TrainingControls settings={settings} onSettings={onSettings} deepest={deepest} titles={doc.rep.titles} />
-            </div>
-          </details>
-        )}
+        <StudySide doc={doc} practice={false} onMode={(practice) => practice && onPractice()} onNavigate={follow}>
+          {children}
+        </StudySide>
       </main>
       <Footer />
-    </div>
-  )
-}
-
-/** Shared by Study sessions and Practice. Only the preference is saved. */
-export function SoundToggle({ settings, onSettings }: Pick<Props, 'settings' | 'onSettings'>) {
-  const sound = settings.sound !== false
-  return (
-    <button
-      className="btn ghost sound-toggle"
-      aria-label="Board sounds"
-      aria-pressed={sound}
-      title={sound ? 'Mute board sounds' : 'Unmute board sounds'}
-      onClick={() => {
-        if (sound) stopSounds()
-        else {
-          unlockAudio(settings.soundSet)
-          void playMove('e4', settings.soundSet, false, settings.volume)
-        }
-        onSettings({ ...settings, sound: !sound })
-      }}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        width="19"
-        height="19"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M3 9h4l5-4v14l-5-4H3z" />
-        <path d={sound ? 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5a9.5 9.5 0 0 1 0 14' : 'M16 9l6 6m0-6-6 6'} />
-      </svg>
-      <span>{sound ? 'Sound on' : 'Sound off'}</span>
-    </button>
-  )
-}
-
-/** A session's counts so far, such as "3 Recalled". */
-export function SessionTally({ counts }: { counts: [count: number, label: string][] }) {
-  return (
-    <div className="session-tally">
-      {counts.map(([count, label]) => (
-        <span key={label}>
-          <strong>{count}</strong> {label}
-        </span>
-      ))}
     </div>
   )
 }
@@ -600,6 +506,7 @@ function Question({
   }
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (paused || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
+    if (document.querySelector('dialog[open]')) return
     const t = e.target instanceof HTMLElement ? e.target : null
     if (t && (/^(INPUT|TEXTAREA|SELECT|SUMMARY)$/.test(t.tagName) || t.isContentEditable || t.closest('.promote')))
       return
@@ -743,31 +650,32 @@ function Question({
         </EvalFrame>
         {route}
       </section>
-      <section className="card drill-task" aria-live="polite">
-        <EngineArea area="practice" fen={fen} place="top" />
-        <div className="drill-context">
-          <span className={`badge reason-${reason}`}>
-            {replies
-              ? 'From your game · Unscored'
-              : warmingUp
-                ? 'Warm-up'
-                : reason === 'new'
-                  ? 'New'
-                  : reason === 'due'
-                    ? retry
-                      ? 'Retry'
-                      : 'Review'
-                    : 'Extra review'}
-          </span>
-          {warmingUp && (
-            <span>
-              Move {move.moveNo} of {item.move.moveNo}
+      <BoardPanel area="practice" fen={fen}>
+        <section className="card drill-task" aria-live="polite">
+          <div className="drill-context">
+            <span className={`badge reason-${reason}`}>
+              {replies
+                ? 'From your game · Unscored'
+                : warmingUp
+                  ? 'Warm-up'
+                  : reason === 'new'
+                    ? 'New'
+                    : reason === 'due'
+                      ? retry
+                        ? 'Retry'
+                        : 'Review'
+                      : 'Extra review'}
             </span>
-          )}
-          {done && chapter && <span title={chapter}>{chapter}</span>}
-        </div>
-        {response}
-      </section>
+            {warmingUp && (
+              <span>
+                Move {move.moveNo} of {item.move.moveNo}
+              </span>
+            )}
+            {done && chapter && <span title={chapter}>{chapter}</span>}
+          </div>
+          {response}
+        </section>
+      </BoardPanel>
     </>
   )
 }

@@ -249,9 +249,6 @@ a.btn {
   padding: 0;
   cursor: pointer;
 }
-.brand.small {
-  font-size: 1rem;
-}
 .logo {
   flex: none;
   display: block;
@@ -732,12 +729,12 @@ a.btn {
   }
 }
 
-/* ---- review page ------------------------------------------------------------------ */
+/* ---- header with a board page's own controls: Study, Reduce ------------------------ */
 
 .topbar {
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: 15;
   display: flex;
   align-items: center;
   gap: 0.6rem 1rem;
@@ -747,44 +744,96 @@ a.btn {
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
-.file-chip {
-  max-width: 16rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-.side-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  font-size: 0.88rem;
-  font-weight: 600;
-}
-.side-chip svg {
-  background: var(--sq-light);
-  border-radius: 4px;
-}
-.stats {
+.session-controls {
   display: flex;
+  align-items: center;
   gap: 1rem;
-  flex-wrap: wrap;
-  margin-left: auto;
-  font-size: 0.9rem;
-}
-.stat.reduced strong {
-  color: var(--accent);
+  flex: 1 1 auto;
 }
 .top-actions {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.4rem;
+  margin-left: auto;
 }
+@media (max-width: 1060px) {
+  .sound-toggle span {
+    display: none;
+  }
+  .topbar .tabs a {
+    padding-inline: 0.6rem;
+  }
+  .topbar, .session-controls {
+    gap: 0.6rem;
+  }
+}
+@media (max-width: 999px) {
+  .topbar :is(.brand, .data-entry) span {
+    display: none;
+  }
+  .topbar .data-entry {
+    min-width: 2.4rem;
+    padding-inline: 0.45rem;
+    justify-content: center;
+  }
+}
+/* The tools in one row, the page's controls in the next. */
+@media (max-width: 800px) {
+  .topbar {
+    position: static;
+    justify-content: space-between;
+  }
+  .session-controls {
+    flex-basis: 100%;
+  }
+  .topbar .tabs a, .session-controls button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+  }
+}
+@media (max-width: 600px) {
+  .topbar {
+    padding: 0.5rem 0.75rem;
+  }
+}
+@media (max-width: 520px) {
+  .topbar, .session-controls {
+    gap: 0.35rem;
+  }
+  .topbar .tabs {
+    flex: 1;
+  }
+  .topbar .tabs a {
+    flex: 1 0 auto;
+    padding-inline: 0.25rem;
+  }
+  .topbar .data-entry {
+    min-height: 2.75rem;
+  }
+  .top-actions .btn {
+    padding: 0.4rem 0.65rem;
+  }
+  .review .top-actions, .review .top-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 380px) {
+  .top-actions .btn {
+    padding-inline: 0.4rem;
+    font-size: 0.9rem;
+  }
+}
+@media (max-width: 352px) {
+  .topbar {
+    padding-inline: 0.35rem;
+  }
+  .topbar .tabs a {
+    font-size: 0.86rem;
+  }
+}
+
+/* ---- review page ------------------------------------------------------------------ */
 
 .review-main {
   display: grid;
@@ -891,11 +940,22 @@ a.btn {
   font-weight: 700;
 }
 
+/* Right of the board on every board page: the Evaluation, then the page's own cards. */
 .panel-col {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 0.75rem;
   min-width: 0;
+}
+.panel-col > .engine-slot {
+  display: contents;
+}
+.engine-card {
+  padding-block: 0.55rem;
+}
+.panel-col .outline-head {
+  font-size: 1.1rem;
+  font-weight: 700;
 }
 
 .nav {
@@ -928,13 +988,6 @@ a.btn {
   border-radius: inherit;
   transition: width 0.25s;
 }
-.nav-bottom {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  font-size: 0.88rem;
-}
 .nav-options {
   display: flex;
   flex-wrap: wrap;
@@ -965,31 +1018,6 @@ a.btn {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
 }
 
-.turn {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
-}
-.turn-pill {
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-size: 0.72rem;
-  font-weight: 750;
-  padding: 0.2rem 0.6rem;
-  border-radius: 999px;
-}
-.turn.mine .turn-pill {
-  background: var(--mine-soft);
-  color: var(--mine);
-}
-.turn.theirs .turn-pill {
-  background: var(--theirs-soft);
-  color: var(--theirs);
-}
-.turn-side {
-  font-weight: 650;
-}
 .context {
   margin: 0.75rem 0 0;
   padding: 0.5rem 0.8rem;
@@ -1003,7 +1031,7 @@ a.btn {
 .cands {
   container-type: inline-size;
   list-style: none;
-  margin: 0.9rem 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -1108,8 +1136,8 @@ a.btn {
   border-radius: 999px;
   padding: 0.1rem 0.5rem;
 }
-/* Keep move switches clear of the evaluation and actions on narrow boards. */
-@container (max-width: 26rem) {
+/* Keep move switches clear of the evaluation and actions in a narrow column. */
+@container (max-width: 32rem) {
   .cand {
     grid-template-columns: minmax(0, 1fr);
     grid-template-areas: 'toggle' 'side' 'body';
@@ -1140,8 +1168,10 @@ a.btn {
   gap: 0 0.1rem;
   color: var(--text);
 }
-.cand-cont .mv {
+.cand-cont > span {
   padding: 0 0.2rem;
+}
+.cand-cont .mv {
   border-radius: 4px;
   cursor: default;
 }
@@ -1156,22 +1186,19 @@ a.btn {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.cand-chapters {
-  font-size: 0.8rem;
-  color: var(--faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .bulk {
   display: flex;
   flex-wrap: wrap;
   gap: 0.4rem;
-  margin-top: 0.85rem;
+}
+.bulk .undo {
+  margin-left: auto;
+}
+.branch > .warn {
+  margin: 0;
 }
 
 .done h2 {
-  font-size: 1.25rem;
   margin-bottom: 0.5rem;
 }
 .done p {
@@ -1281,21 +1308,6 @@ a.btn {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ol-side {
-  flex: none;
-  font-size: 0.7rem;
-  font-weight: 700;
-  border-radius: 999px;
-  padding: 0 0.45rem;
-}
-.ol-side.mine {
-  background: var(--mine-soft);
-  color: var(--mine);
-}
-.ol-side.theirs {
-  background: var(--theirs-soft);
-  color: var(--theirs);
-}
 .ol-count {
   flex: none;
   min-width: 2.4rem;
@@ -1312,37 +1324,43 @@ a.btn {
   padding: 0 0.25rem;
 }
 
-/* ---- similar positions --------------------------------------------------------------- */
+/* ---- similar positions and the file's comments ------------------------------------------ */
 
-.similar {
-  margin-top: 0.85rem;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  font-size: 0.86rem;
-}
-.similar-head {
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--mine);
-  margin-bottom: 0.3rem;
+.similar, .position-note {
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
 }
 .similar ul {
   list-style: none;
-  margin: 0;
+  /* The moves line up with the heading; the highlighted row reaches past them. */
+  margin: 0 -0.4rem;
   padding: 0;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  max-height: 15rem;
+  overflow-y: auto;
 }
+.position-note p {
+  margin: 0;
+}
+.position-note p + p {
+  margin-top: 0.5rem;
+}
+/* The move and its action on one row, then how close the position is, then its line. */
 .similar li {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 0.6rem;
+  gap: 0.1rem 0.6rem;
   padding: 0.25rem 0.4rem;
   border-radius: 6px;
+}
+.similar li > span {
+  grid-column: 1 / -1;
+}
+.similar li > :is(.similar-tag, .btn) {
+  grid-area: 1 / 2;
 }
 .similar li:hover {
   background: var(--surface-2);
@@ -1350,38 +1368,13 @@ a.btn {
 .similar li.off {
   background: var(--theirs-soft);
 }
-.similar-move {
-  flex: none;
-  min-width: 4.2rem;
-}
-.similar-where {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted);
-}
-.similar-dist {
-  color: var(--text);
-}
 .similar-tag {
-  flex: none;
   font-size: 0.78rem;
   color: var(--faint);
 }
 .similar-tag.ok {
   color: var(--accent);
   font-weight: 650;
-}
-.similar ul.expanded {
-  max-height: 18rem;
-  overflow-y: auto;
-}
-.similar-more {
-  margin-top: 0.3rem;
-  font-size: 0.82rem;
-  padding-left: 0.4rem;
 }
 .sim-pill {
   font-size: 0.72rem;
@@ -1395,49 +1388,6 @@ a.btn {
 
 /* ---- Stockfish ---------------------------------------------------------------------- */
 
-.engine-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem 0.85rem;
-  margin-top: 0.85rem;
-  padding: 0.45rem 0.65rem;
-  border-radius: 9px;
-  background: var(--surface-2);
-  font-size: 0.85rem;
-}
-.engine-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  border: 0;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-  font-weight: 650;
-}
-.engine-toggle .switch {
-  width: 1.85rem;
-  height: 1.1rem;
-}
-.engine-toggle .switch > span {
-  width: 0.8rem;
-  height: 0.8rem;
-}
-.engine-toggle[aria-checked='true'] .switch {
-  background: var(--mine);
-}
-.engine-toggle[aria-checked='true'] .switch > span {
-  transform: translateX(0.75rem);
-}
-.engine-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--muted);
-  flex: 1;
-  min-width: 8rem;
-}
 .pulse {
   width: 0.5rem;
   height: 0.5rem;
@@ -1453,20 +1403,6 @@ a.btn {
     opacity: 1;
   }
 }
-.engine-depth {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  color: var(--muted);
-}
-.engine-depth select {
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  padding: 0.1rem 0.3rem;
-  font-size: 0.85rem;
-}
-
 .eval {
   min-width: 3.6rem;
   padding: 0.12rem 0.45rem;
@@ -1510,25 +1446,6 @@ a.btn {
   background: var(--danger-soft);
   border-color: transparent;
 }
-.engine-note {
-  display: flex;
-  gap: 0.55rem;
-  align-items: baseline;
-  margin: 0.75rem 0 0;
-  padding: 0.5rem 0.75rem;
-  border-radius: 8px;
-  background: var(--mine-soft);
-  color: var(--text);
-  font-size: 0.9rem;
-}
-.engine-dot {
-  flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  background: var(--arrow-engine);
-  transform: translateY(0.05rem);
-}
 .arrow-engine {
   color: var(--arrow-engine);
   opacity: 0.75;
@@ -1567,27 +1484,6 @@ a.btn {
   min-height: 2.75rem;
   padding-inline: 0.65rem;
 }
-.setup-actions #review-games {
-  color: var(--accent-strong);
-}
-.setup-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  align-items: start;
-}
-.setup-card {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.85rem;
-}
-.setup-card h2 {
-  font-size: 1.05rem;
-}
-.setup-card .btn.big {
-  align-self: flex-start;
-}
 .row-actions.session-actions {
   display: flex;
   align-items: center;
@@ -1597,9 +1493,6 @@ a.btn {
 .session-actions .btn {
   max-width: 100%;
   white-space: normal;
-}
-.setup-card p {
-  margin: 0;
 }
 .counts {
   display: flex;
@@ -1672,11 +1565,11 @@ a.btn {
 /* Phones: in Study's settings and Review, each checkbox row is at least 44px tall, so the whole
    row is an easy target, and its box is bigger. The options and their order stay the same. */
 @media (max-width: 800px), (pointer: coarse) {
-  :is(.practice-setup, .trainer, .games-hub) :is(.check, .chapter-list label):has(> input[type='checkbox']) {
+  :is(.trainer, .games-hub) :is(.check, .chapter-list label):has(> input[type='checkbox']) {
     align-items: center;
     min-height: 44px;
   }
-  :is(.practice-setup, .trainer, .games-hub) :is(.check, .chapter-list label) > input[type='checkbox'] {
+  :is(.trainer, .games-hub) :is(.check, .chapter-list label) > input[type='checkbox'] {
     flex: none;
     width: 1.2rem;
     height: 1.2rem;
@@ -1859,9 +1752,6 @@ a.btn {
 .departure-board > * {
   min-width: 0;
 }
-.departure-board .card, .game-summary-card {
-  padding: 1rem;
-}
 .departure-board:has(.game-extra) {
   grid-template-areas: "detail ranking";
   grid-template-rows: auto;
@@ -1882,10 +1772,8 @@ a.btn {
   container: review / inline-size;
   min-width: 0;
 }
-.position-ranking {
+.departure-board > .panel-col {
   grid-area: ranking;
-  position: sticky;
-  top: 0.75rem;
 }
 .position-diagram {
   grid-area: diagram;
@@ -2140,9 +2028,6 @@ a.btn {
     flex-direction: column;
     align-items: stretch;
   }
-  .departure-board .position-ranking {
-    position: static;
-  }
   .departure-board :is(.position-nav, .position-diagram, .departure-info) {
     align-self: center;
     width: min(100%, var(--board-limit));
@@ -2161,9 +2046,6 @@ a.btn {
     padding-inline: 0.8rem;
     max-width: 600px;
   }
-  .game-page .card {
-    padding: 0.85rem;
-  }
   .game-page .setup-head {
     padding: 0;
     gap: 0.35rem;
@@ -2180,9 +2062,7 @@ a.btn {
     align-items: stretch;
   }
   .game-page .position-ranking {
-    position: static;
     padding: 0.5rem 0.7rem;
-    min-width: 0;
   }
   .position-ranking .game-summary {
     margin-bottom: 0.3rem;
@@ -2260,10 +2140,6 @@ a.btn {
 .game-query input[type='date'] {
   text-align: left;
 }
-.game-dates .muted {
-  font-size: 0.9rem;
-  font-variant-numeric: tabular-nums;
-}
 .date-rail {
   --thumb-gap: 32px;
   position: relative;
@@ -2271,10 +2147,6 @@ a.btn {
   touch-action: none;
   user-select: none;
   cursor: pointer;
-}
-.date-rail[aria-disabled='true'] {
-  opacity: 0.6;
-  cursor: default;
 }
 .date-rail::before, .date-selection {
   position: absolute;
@@ -2421,19 +2293,6 @@ button.game-row[aria-pressed='true'] {
   display: flex;
   flex-direction: column;
 }
-.session-controls {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  flex: 1 1 auto;
-}
-.session-controls .top-actions {
-  margin-left: auto;
-  flex-wrap: nowrap;
-}
-.trainer .topbar {
-  z-index: 15;
-}
 .trainer .footer {
   margin-top: auto;
 }
@@ -2518,12 +2377,15 @@ button.game-row[aria-pressed='true'] {
 .drill-path button {
   flex: none;
 }
-.drill-grid .card {
-  padding: 1.2rem 1.3rem;
+/* Study's left column, or the cards after the question on smaller screens. */
+.study-side {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+  min-width: 0;
 }
-.drill-grid.session-end {
-  grid-template-columns: minmax(0, 30rem);
-  grid-template-rows: auto;
+.study-side > .line-list {
+  padding: 0;
 }
 .live-settings {
   min-width: 0;
@@ -2537,14 +2399,14 @@ button.game-row[aria-pressed='true'] {
   margin-bottom: 1rem;
   color: var(--text);
 }
-.drill-task, .drill-settings, .drill-stats {
+.drill-task, .branch, .drill-settings, .drill-stats {
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
   min-width: 0;
 }
 .drill-task {
-  min-height: 14.75rem;
+  min-height: 11rem;
   align-items: flex-start;
 }
 .drill-context {
@@ -2569,9 +2431,10 @@ button.game-row[aria-pressed='true'] {
   background: var(--theirs-soft);
   color: var(--theirs);
 }
-.drill-task h1, .drill-task h2 {
+/* What the board asks, on every page. */
+.drill-task :is(h1, h2), .branch > h2, .done h2 {
   font-weight: 700;
-  font-size: clamp(1.35rem, 2.2vw, 1.65rem);
+  font-size: 1.35rem;
   letter-spacing: -0.02em;
 }
 .drill-task p, .drill-stats p {
@@ -2611,7 +2474,7 @@ button.game-row[aria-pressed='true'] {
 .training-option {
   flex-wrap: wrap;
 }
-.game-player select, .study-chapter select, .training-option select {
+.game-player select, .study-chapter select, .training-option select, .engine-depth select, .deviation-engine select {
   padding: 0.3rem 0.5rem;
   font: inherit;
   font-size: 0.9rem;
@@ -2725,9 +2588,12 @@ button.game-row[aria-pressed='true'] {
   gap: 0.8rem;
   justify-items: start;
 }
-.drill-stats h2 {
+.drill-stats h2, .similar h2, .position-note h2 {
   font-size: 1rem;
   font-weight: 650;
+}
+.similar h2, .position-note h2 {
+  margin-bottom: 0.5rem;
 }
 .session-tally {
   display: flex;
@@ -2747,31 +2613,7 @@ button.game-row[aria-pressed='true'] {
 .session-tally span:first-child strong {
   color: var(--accent);
 }
-@media (max-width: 1060px) {
-  .trainer .brand span, .trainer .sound-toggle span {
-    display: none;
-  }
-  .trainer .tabs a {
-    padding-inline: 0.6rem;
-  }
-  .trainer .topbar, .session-controls {
-    gap: 0.6rem;
-  }
-}
 @media (max-width: 800px) {
-  .trainer .topbar {
-    position: static;
-    justify-content: space-between;
-  }
-  .session-controls {
-    flex-basis: 100%;
-  }
-  .trainer .tabs a, .session-controls button {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 2.75rem;
-  }
   .drill-grid {
     grid-template-columns: minmax(0, 560px);
     grid-template-rows: auto;
@@ -2781,66 +2623,15 @@ button.game-row[aria-pressed='true'] {
   .drill-board {
     grid-row: auto;
   }
-  .drill-grid .card {
-    padding: 1rem;
-  }
   .drill-task {
     gap: 0.55rem;
     min-height: 0;
-  }
-  /* Stacked under the board, the task comes first: the prompt and its buttons stay near the
-     board, and the analysis follows them. */
-  .drill-task > .engine-area[data-place='top'] {
-    order: 1;
-    padding-top: 0.8rem;
-    padding-bottom: 0;
-    border-top: 1px solid var(--border);
-    border-bottom: 0;
   }
   .drill-path {
     margin-top: 0.35rem;
   }
   .drill-path span {
     max-height: 3.15rem;
-  }
-}
-@media (max-width: 520px) {
-  .review .top-actions {
-    width: 100%;
-  }
-  .review .top-actions .btn {
-    flex: 1 1 auto;
-    padding: 0.5rem;
-    min-height: 2.75rem;
-  }
-  .trainer .topbar, .session-controls {
-    gap: 0.35rem;
-  }
-  .trainer .tabs {
-    flex: 1;
-  }
-  .trainer .tabs a {
-    flex: 1 0 auto;
-    padding-inline: 0.25rem;
-  }
-  .session-controls .link {
-    text-align: center;
-  }
-  .trainer .top-actions .btn {
-    padding: 0.4rem 0.65rem;
-  }
-}
-
-@media (max-width: 380px) {
-  .session-controls .side-chip {
-    padding-inline: 0.4rem;
-  }
-  .session-controls .side-chip svg {
-    display: none;
-  }
-  .trainer .top-actions .btn {
-    padding-inline: 0.4rem;
-    font-size: 0.9rem;
   }
 }
 
@@ -3131,18 +2922,8 @@ button.game-row[aria-pressed='true'] {
     width: min(100%, 560px);
     min-width: 0;
   }
-  .stats {
-    margin-left: 0;
-    order: 5;
-    width: 100%;
-  }
 }
 
-@media (max-width: 720px) {
-  .setup-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 600px) {
   .how {
     grid-template-columns: 1fr;
@@ -3156,14 +2937,7 @@ button.game-row[aria-pressed='true'] {
   .ll-chapter {
     max-width: 22%;
   }
-  .topbar {
-    position: static;
-    padding: 0.5rem 0.75rem;
-  }
   .cand-side kbd {
-    display: none;
-  }
-  .file-chip {
     display: none;
   }
   .cand-body {

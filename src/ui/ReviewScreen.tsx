@@ -1,17 +1,18 @@
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
 import type { LoadedDoc } from '../doc'
 import { analysis, engineChoice, targetOf, useAnalysis } from '../engine/analysis'
+import { setEvaluation, useEvaluationSwitch } from '../engine/evaluation'
 import { commitReduction, reductionState } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { loadPrefs, savePrefs } from '../prefs'
 import {
   arrival,
-  chapterSurvival,
   decisions,
   DEFAULT_FILTER,
   isLive,
   markChanged,
   orderRank,
+  positionComments,
   routeTo,
   setMove,
   similarDecisions,
@@ -25,10 +26,10 @@ import {
 } from '../repertoire'
 import { RepertoireChangedError, saveReduceState, store, type ReduceState } from '../storage/slots'
 import { Board, type BoardArrow } from './Board'
-import { EngineArea, EvalFrame } from './Evaluation'
-import { BranchPanel, SimilarBox } from './BranchPanel'
+import { BoardPanel, EvalFrame } from './Evaluation'
+import { BranchPanel, PositionNote, SimilarBox } from './BranchPanel'
 import { useStickyHeight, useWideLayout } from './boardColumns'
-import { AppHeader, Footer, SideChip } from './Chrome'
+import { AppHeader, Footer } from './Chrome'
 import { ask, confirm } from './dialogs'
 import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
@@ -111,16 +112,10 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const keyOf = (p: PNode | null) => (p ? orderRank(rep, p, order) : -1)
   const stats = useMemo(() => totals(rep), [rep, version])
   const practiceIssue = !stats.moves
-    ? undoStack.current.length
-      ? 'No moves kept. Use Undo or switch a move back on.'
-      : 'No moves kept. Switch a move back on to study.'
+    ? 'No moves kept. Switch a move back on to study.'
     : !hasPracticeMove(rep, color)
       ? `No playable moves for ${sideName(color)} in these lines.`
       : null
-  const keptChapters = useMemo(
-    () => (rep.games.length > 1 ? chapterSurvival(rep).filter(Boolean).length : 1),
-    [rep, version],
-  )
 
   const current = currentId != null ? rep.positions[currentId] : null
   const index = current ? branches.indexOf(current) : -1
@@ -128,10 +123,12 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const reviewed = branches.filter((b) => b.reviewed).length
   const unreviewed = branches.length - reviewed
 
-  // Stockfish: analyse the branch point on screen, then the next few in the background.
-  const engine = useAnalysis()
+  // Stockfish, while the Evaluation is on: the branch point on screen, then the next few in the
+  // background.
+  useAnalysis()
+  const evaluation = useEvaluationSwitch('reduce')
   useEffect(() => {
-    if (atEnd || !current) {
+    if (!evaluation || atEnd || !current) {
       analysis.focus([])
       return
     }
@@ -139,8 +136,12 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     const at = orderRank(rep, current, order)
     const upcoming = i >= 0 ? branches.slice(i + 1, i + 4) : branches.filter((b) => orderRank(rep, b, order) > at).slice(0, 3)
     analysis.focus([current, ...upcoming].map(targetOf))
-  }, [rep, current, atEnd, branches, order])
-  useEffect(() => () => analysis.focus([]), [])
+  }, [evaluation, rep, current, atEnd, branches, order])
+  useEffect(() => () => {
+    analysis.focus([])
+    // Reduce always opens with it on.
+    setEvaluation('reduce', true)
+  }, [])
 
   // Visiting a branch point counts as reviewing it.
   useEffect(() => {
@@ -377,14 +378,15 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 
   // ---- columns ----------------------------------------------------------------------
 
-  // Your settled choices in positions that look like this one (only at your own moves). Wide
-  // layouts list them left of the board, others with the moves.
+  // Your settled choices in positions that look like this one (only at your own moves), and the
+  // file's comments on it. Wide layouts show them left of the board, others after the moves.
   const mine = !!current && current.turn === color
   const similar = useMemo(
     () => (current && mine ? similarDecisions(current, decisions(rep, color)) : []),
     // `version` changes whenever a move is switched on or off.
     [rep, current, color, mine, version],
   )
+  const comments = useMemo(() => (current ? positionComments(current) : []), [current])
   const wide = useWideLayout()
   const leftCol = useRef<HTMLDivElement>(null)
   const boardCol = useRef<HTMLElement>(null)
@@ -404,7 +406,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           .map((c) => ({ key: c.id, from: c.from, to: c.to, tone: c.enabled ? 'keep' : 'drop', focus: hoverChild === c.id }))
       : []
   // Stockfish's own favourite, when it is not one of the file's moves.
-  const choice = !preview && current && !atEnd && engine.enabled ? engineChoice(current) : null
+  const choice = evaluation && !preview && current && !atEnd ? engineChoice(current) : null
   if (choice) arrows.push({ key: 'engine', from: choice.uci.slice(0, 2), to: choice.uci.slice(2, 4), tone: 'engine' })
   const canPrev = atEnd ? branches.length > 0 : branches.some((b) => keyOf(b) < keyOf(current))
   const hasDisabled = rep.nodes.some((n) => !n.enabled)
@@ -430,53 +432,28 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   }
 
   const showing = !atEnd && !!current && branches.length > 0
-  const similarBox = showing && similar.length > 0 && (
-    <SimilarBox key={current.id} rep={rep} node={current} similar={similar} onPreview={setPreview} onUse={keepOnly} />
+  const about = showing && (
+    <>
+      {similar.length > 0 && (
+        <SimilarBox key={current.id} rep={rep} node={current} similar={similar} onPreview={setPreview} onUse={keepOnly} />
+      )}
+      {comments.length > 0 && <PositionNote key={`note${current.id}`} comments={comments} />}
+    </>
   )
   const side = (
-    <aside className="reduce-side" aria-label="Repertoire">
+    <header className="setup-head reduce-side">
+      <div className="setup-title">
+        <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
+      </div>
       {originalOff && (
-        <button className="link small" onClick={() => void leaving().then((ok) => ok && onBack())}>
-          ← Back to Study
-        </button>
+        <div className="setup-actions">
+          <button className="link small" onClick={() => void leaving().then((ok) => ok && onBack())}>
+            ← Back to Study
+          </button>
+          {unsaved && <span className="muted small" role="status">Unsaved changes</span>}
+        </div>
       )}
-      <h1 className="file-chip" title={doc.fileName}>
-        {repertoireName(doc.fileName)}
-      </h1>
-      <SideChip color={color} title={`Board viewed from ${sideName(color)}’s side`} />
-      <div className="stats" aria-label="Lines and moves kept">
-        {unsaved && <span role="status">Unsaved changes</span>}
-        <Stat now={stats.lines} was={rep.original.lines} label="lines" />
-        <Stat now={stats.moves} was={rep.original.moves} label="moves (both sides)" />
-        {rep.games.length > 1 && <Stat now={keptChapters} was={rep.games.length} label="chapters" />}
-      </div>
-      <div className="top-actions">
-        <button
-          className="btn ghost"
-          onClick={undo}
-          disabled={!undoStack.current.length}
-          title="Undo the last change (U or Ctrl/⌘+Z)"
-        >
-          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-            <path
-              d="M7.5 5 3.5 9l4 4M4 9h7.5a4.5 4.5 0 0 1 0 9H9"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <span className="undo-label">Undo</span>
-        </button>
-        <button className="btn" onClick={() => setDownloadOpen(true)}>
-          Download PGN
-        </button>
-        <button className="btn primary" disabled={!!practiceIssue || saving} onClick={() => practice()}>
-          {saving ? 'Saving…' : 'Add to my repertoire'}
-        </button>
-      </div>
-    </aside>
+    </header>
   )
   const nav = (
     <div className="card nav">
@@ -519,14 +496,11 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           <div style={{ width: `${(reviewed / branches.length) * 100}%` }} />
         </div>
       )}
-      <div className="nav-bottom">
-        {branches.length > 0 && <span className="muted">{reviewed} viewed</span>}
-        {!atEnd && unreviewed > 0 && (!next || next.reviewed) && (
-          <button className="link" onClick={goNextUnreviewed} title="Next unreviewed position (N)">
-            Next unreviewed ({unreviewed})
-          </button>
-        )}
-      </div>
+      {!atEnd && unreviewed > 0 && (!next || next.reviewed) && (
+        <button className="link small" onClick={goNextUnreviewed} title="Next unreviewed position (N)">
+          Next unreviewed ({unreviewed})
+        </button>
+      )}
       {practiceIssue && <div className="warn" role="alert">{practiceIssue}</div>}
       {stats.branches > 0 && (
         <div className="nav-options">
@@ -563,12 +537,21 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 
   return (
     <div className="review" inert={saving} aria-busy={saving}>
-      <AppHeader page="reduce" onNavigate={follow} />
+      <AppHeader page="reduce" onNavigate={follow}>
+        <div className="top-actions">
+          <button className="btn" onClick={() => setDownloadOpen(true)}>
+            Download PGN
+          </button>
+          <button className="btn primary" disabled={!!practiceIssue || saving} onClick={() => practice()}>
+            {saving ? 'Saving…' : 'Add to my repertoire'}
+          </button>
+        </div>
+      </AppHeader>
       <main className="review-main">
         {wide ? (
           <div className="reduce-left" ref={leftCol}>
             {side}
-            {similarBox}
+            {about}
           </div>
         ) : side}
 
@@ -591,10 +574,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           <Warnings warnings={doc.warnings} />
         </section>
 
-        <section className="panel-col">
-          <section className="card engine-card">
-            <EngineArea area="reduce" fen={preview ? preview.fen : here.fen} place="top" />
-          </section>
+        <BoardPanel area="reduce" fen={preview ? preview.fen : here.fen}>
           {atEnd ? (
             <DonePanel
               rep={rep}
@@ -613,16 +593,18 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
               version={version}
               hoverChild={hoverChild}
               similar={similar}
-              similarHere={!wide}
               onHoverChild={setHoverChild}
               onPreview={setPreview}
               onToggle={toggle}
               onOnly={keepOnly}
               onAll={setAll}
+              onUndo={undo}
+              canUndo={undoStack.current.length > 0}
             />
           ) : null}
+          {!wide && about}
 
-          <Outline rep={rep} branches={branches} current={atEnd ? null : current} color={color} order={order} onJump={go} />
+          <Outline rep={rep} branches={branches} current={atEnd ? null : current} order={order} onJump={go} />
 
           {hasDisabled && (
             <div className="shortcuts muted">
@@ -631,7 +613,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
               </button>
             </div>
           )}
-        </section>
+        </BoardPanel>
       </main>
       <Footer />
       {downloadOpen && (
@@ -651,18 +633,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
 /** Event name of the merged game in the download. */
 function exportTitle(fileName: string): string {
   return `${fileName.replace(/\.pgn$/i, '')} (reduced)`
-}
-
-function Stat({ now, was, label }: { now: number; was: number; label: string }) {
-  return (
-    <span className={`stat${now < was ? ' reduced' : ''}`}>
-      <strong>{now.toLocaleString()}</strong>
-      <span className="muted">
-        {' '}
-        / {was.toLocaleString()} {label}
-      </span>
-    </span>
-  )
 }
 
 function PathBar({

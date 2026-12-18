@@ -1,9 +1,9 @@
-// A Study repertoire, in two modes: Learn (its progress, settings and the sessions played
-// from it) and Practice (a random quiz on the same selection).
+// A Study repertoire, in two modes: Learn (the moves due, then new ones, in sessions on the
+// board) and Practice (a random quiz on the same selection).
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
-import { navigate, routeHref, useRoute } from '../router'
+import { navigate, useRoute } from '../router'
 import type { Color } from '../pgn/types'
 import type { Guard } from '../storage/generation'
 import { sameStoredValue } from '../storage/kv'
@@ -11,25 +11,24 @@ import {
   progressResetTime, RepertoireChangedError, resetProgress, saveAnswers, saveSettings, saveSummary, slotKey,
   type PracticeSettings, type SavedAnswers, type SeenDefaults,
 } from '../storage/slots'
-import { AppHeader, Footer } from '../ui/Chrome'
+import { Footer } from '../ui/Chrome'
 import { confirm } from '../ui/dialogs'
-import { plural, repertoireName, sideName, timeAgo } from '../ui/format'
-import { ModeSwitch } from '../ui/ModeSwitch'
-import { LearnBar, openReplace } from '../ui/SlotCard'
-import { Warnings } from '../ui/Warnings'
+import { plural, sideName, timeAgo } from '../ui/format'
+import { LearnBar } from '../ui/SlotCard'
 import { buildDeck, atDepth, type Exercise } from './deck'
 import { DefaultsSeen, TrainingControls } from './TrainingControls'
 import { MoveList } from './MoveList'
 import { PracticeQuiz } from './PracticeQuiz'
 import { StudyDialog, type StudyView } from './StudyDialog'
+import { StudyEnd, StudyHeader, StudySide } from './StudyParts'
 import { sessionChoices, type Session } from './session'
 import { unlockFor } from './sound'
 import { buildLines } from './lines'
 import { answer, applyAnswers, countMoves, summarize, type Answer, type Outcome, type Progress } from './srs'
 import { Trainer } from './Trainer'
 
-// Set on a Practice history entry opened from this overview. It stays with that entry through
-// Back/Forward and reload, so ending Practice steps back to the overview entry it came from
+// Set on a Practice history entry opened from Learn. It stays with that entry through
+// Back/Forward and reload, so switching back to Learn returns to the entry it came from
 // instead of stacking a second one. A pasted or shared Practice link has no mark.
 const FROM_STUDY = 'openmoves:practiceFromStudy'
 
@@ -41,6 +40,12 @@ function serial() {
     tail = run.catch(() => {})
     return run
   }
+}
+
+/** What Learn opens with: the moves due, then new ones. With neither, its end screen. */
+function nextSession(deck: Exercise[], progress: Progress): Session | null {
+  const first = sessionChoices(deck, progress, Date.now())[0]?.session
+  return first && first.mode !== 'extra' ? first : null
 }
 
 interface Props {
@@ -56,8 +61,6 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   const wasQuiz = useRef(false)
   const [settings, setSettings] = useState<PracticeSettings>(doc.settings)
   const [progress, setProgress] = useState<Progress>(doc.progress)
-  const [running, setRunning] = useState<{ session: Session; id: number } | null>(null)
-  const [study, setStudy] = useState<StudyView | null>(null)
   const [saveFailed, setSaveFailed] = useState(false)
   /** Settings another tab's change made impossible to save here. Retrying can't help. */
   const [conflict, setConflict] = useState('')
@@ -73,12 +76,20 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   }, [rep, color, settings.chapters])
   const deck = useMemo(() => atDepth(all, settings.maxMove), [all, settings.maxMove])
   const deepest = useMemo(() => all.reduce((n, item) => Math.max(n, item.move.moveNo), 1), [all])
+  const [running, setRunning] = useState<{ session: Session; id: number } | null>(() => {
+    const session = quiz ? null : nextSession(deck, progress)
+    return session && { session, id: 1 }
+  })
+  const [study, setStudy] = useState<StudyView | null>(null)
 
-  const start = (session: Session) => {
+  const run = (session: Session | null) => {
     setNotice(undefined)
     setStudy(null)
+    setRunning((prev) => session && { session, id: (prev?.id ?? 0) + 1 })
+  }
+  const start = (session: Session) => {
     unlockFor(settings)
-    setRunning((prev) => ({ session, id: (prev?.id ?? 0) + 1 }))
+    run(session)
   }
 
   // Practice has its own address, so Back returns to Learn.
@@ -89,7 +100,8 @@ export function PracticeScreen({ color, doc, guard }: Props) {
       setStudy(null)
       window.scrollTo(0, 0)
     } else if (wasQuiz.current) {
-      requestAnimationFrame(() => document.querySelector<HTMLElement>('.setup-head .game-mode input:checked')?.focus())
+      run(nextSession(deck, progress))
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.study-side .game-mode input:checked')?.focus())
     }
     wasQuiz.current = !!quiz
   }, [quiz])
@@ -254,8 +266,8 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         stored.current = {}
       })
       setResetElsewhere('')
-      setNotice(undefined)
       setProgress({})
+      run(nextSession(deck, {}))
     } catch (error) {
       answers.current.unshift(...unsaved)
       pending.current ??= queued
@@ -280,16 +292,59 @@ export function PracticeScreen({ color, doc, guard }: Props) {
       />
     )
   }
+  const now = Date.now()
+  const counts = countMoves(summarize(deck, progress, now), now)
+  const choices = sessionChoices(deck, progress, now)
+  const mode = running?.session.mode
+  /** A button for each kind of session this selection has, one of them highlighted. */
+  const startButtons = (highlight?: Session['mode']) => choices.map(({ session, label }) => (
+    <button className={session.mode === highlight ? 'btn primary' : 'btn'} key={session.mode} onClick={() => start(session)}>
+      {label} →
+    </button>
+  ))
+  const cards = (
+    <>
+      <section className="card drill-stats">
+        <h2>Progress</h2>
+        <div className="counts" aria-live={running ? 'off' : 'polite'}>
+          <Count n={counts.due} label="due" tone="due" />
+          <Count n={counts.fresh} label="new" />
+          <Count n={counts.learned} label="up to date" tone="learned" />
+        </div>
+        <LearnBar counts={counts} />
+        {/* During a session, only when there is another kind to switch to. */}
+        {running && choices.some(({ session }) => session.mode !== mode) && (
+          <div className="row-actions session-actions">{startButtons(mode)}</div>
+        )}
+        {saveFailed && (
+          <p className="warn" role="alert">
+            Couldn’t save progress or settings. <button className="link" onClick={() => void saveBeforeLeaving()}>Retry</button>
+          </p>
+        )}
+        {(resetElsewhere || conflict) && <p className="warn" role="status">{resetElsewhere || conflict}</p>}
+      </section>
+      <details className="card live-settings" open>
+        <summary>Study settings</summary>
+        <div className="drill-settings">
+          <TrainingControls
+            settings={settings}
+            onSettings={changeSettings}
+            deepest={deepest}
+            titles={rep.titles}
+            onReset={Object.keys(progress).length ? reset : undefined}
+          />
+        </div>
+      </details>
+      <MoveList deck={deck} progress={progress} rep={rep} onStudy={setStudy} onStart={start} />
+    </>
+  )
+  let page: React.ReactNode
   if (running) {
-    return (
-      <DefaultsSeen.Provider value={defaultsSeen}>
+    page = (
       <Trainer
         color={color}
         doc={doc}
         deck={deck}
-        deepest={deepest}
-        saveFailed={saveFailed}
-        progressNotice={resetElsewhere || conflict}
         onSettings={changeSettings}
         progress={progress}
         settings={settings}
@@ -297,44 +352,49 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         session={running.session}
         onAnswer={record}
         onSave={saveBeforeLeaving}
-        onExit={message => {
-          // Returning to setup keeps this document and its pending writes alive.
+        onExit={(message) => {
           flush()
           setNotice(message)
           setRunning(null)
         }}
-      />
-      </DefaultsSeen.Provider>
+        onPractice={() => {
+          flush()
+          openQuiz()
+        }}
+      >
+        {cards}
+      </Trainer>
+    )
+  } else {
+    page = (
+      <div className="trainer" onPointerDownCapture={() => unlockFor(settings)}>
+        <StudyHeader doc={doc} settings={settings} onSettings={changeSettings} />
+        <main className="drill-grid">
+          <StudyEnd area="practice" color={color} settings={settings}>
+            <h2 id="quiz-end-title" tabIndex={-1} ref={focusHeading}>
+              {notice ? 'Session finished' : counts.total ? 'Nothing due right now' : 'No moves to study'}
+            </h2>
+            <p role="status">
+              {notice ?? (counts.total ? Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'
+                : settings.chapters?.length === 0 ? 'Pick at least one chapter in Study settings.'
+                : `No moves for ${sideName(color)} at this depth.`)}
+            </p>
+            <div className="row-actions session-actions">
+              {startButtons(choices[0]?.session.mode)}
+              {counts.total > 0 && <button className="btn ghost" onClick={openQuiz}>Practice</button>}
+            </div>
+          </StudyEnd>
+          <StudySide doc={doc} practice={false} onMode={(practice) => practice && openQuiz()}>{cards}</StudySide>
+        </main>
+        <Footer />
+      </div>
     )
   }
   return (
     <DefaultsSeen.Provider value={defaultsSeen}>
-      <Setup
-        color={color}
-        doc={doc}
-        settings={settings}
-        onSettings={changeSettings}
-        notice={notice}
-        onRetrySave={saveBeforeLeaving}
-        deck={deck}
-        deepest={deepest}
-        saveFailed={saveFailed}
-        conflict={conflict}
-        resetElsewhere={resetElsewhere}
-        progress={progress}
-        onStart={start}
-        onPractice={openQuiz}
-        onStudy={setStudy}
-        onReset={reset}
-      />
+      {page}
       {study && (
-        <StudyDialog
-          view={study}
-          rep={rep}
-          color={color}
-          settings={settings}
-          onClose={() => setStudy(null)}
-        />
+        <StudyDialog view={study} rep={rep} color={color} settings={settings} onClose={() => setStudy(null)} />
       )}
     </DefaultsSeen.Provider>
   )
@@ -343,135 +403,6 @@ export function PracticeScreen({ color, doc, guard }: Props) {
 function focusHeading(node: HTMLElement | null) {
   // A reattached heading must not take focus from the current result or move input.
   if (document.activeElement === document.body) node?.focus({ preventScroll: true })
-}
-
-interface SetupProps {
-  color: Color
-  doc: PracticeDoc
-  settings: PracticeSettings
-  onSettings(s: PracticeSettings): void
-  deck: Exercise[]
-  deepest: number
-  saveFailed: boolean
-  conflict: string
-  resetElsewhere: string
-  progress: Progress
-  notice?: string
-  onRetrySave(): Promise<boolean>
-  onStart(session: Session): void
-  onPractice(): void
-  onStudy(view: StudyView): void
-  onReset(): void
-}
-
-function Setup({
-  color,
-  doc,
-  settings,
-  onSettings,
-  deck,
-  deepest,
-  saveFailed,
-  conflict,
-  resetElsewhere,
-  progress,
-  notice,
-  onRetrySave,
-  onStart,
-  onPractice,
-  onStudy,
-  onReset,
-}: SetupProps) {
-  const { rep } = doc
-  const now = Date.now()
-  const counts = countMoves(summarize(deck, progress, now), now)
-  const choices = sessionChoices(deck, progress, now)
-  const touched = Object.keys(progress).length > 0
-
-  return (
-    <div className="start practice-setup">
-      <AppHeader page="practice" />
-      <main className="start-main">
-        <section className="setup-head">
-          <svg className="slot-king" viewBox="0 0 40 40" width="44" height="44" aria-hidden="true">
-            <use href={`#op-${color}k`} />
-          </svg>
-          <div className="setup-title">
-            <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
-            <span className="muted">
-              {plural(counts.total, `${sideName(color)} move`)}
-            </span>
-          </div>
-          <div className="setup-actions">
-            <ModeSwitch second="Practice" on={false} onChange={(practice) => practice && onPractice()} />
-            <a className="btn ghost" href={routeHref({ page: 'practice', color: null })}>
-              ← All repertoires
-            </a>
-            <a className="btn" id="review-games" href={routeHref({ page: 'games', ...doc.slot })}>
-              Review mistakes
-            </a>
-            <a className="btn" href={routeHref({ page: 'reduce', ...doc.slot, editPractice: true })}>
-              Reduce this repertoire
-            </a>
-          </div>
-        </section>
-        <Warnings warnings={doc.warnings} onReplace={() => openReplace(doc.slot)} />
-        {notice && <p role="status" tabIndex={-1} ref={focusHeading}>{notice}</p>}
-        {saveFailed && (
-          <p className="warn" role="alert">
-            Couldn’t save progress or settings. <button className="link" onClick={() => void onRetrySave()}>Retry</button>
-          </p>
-        )}
-        {conflict && <p className="warn" role="alert">{conflict}</p>}
-        {resetElsewhere && <p className="warn" role="status">{resetElsewhere}</p>}
-
-        <div className="setup-grid">
-          <section className="card setup-card">
-            <h2>Progress</h2>
-            <div className="counts" aria-live="polite">
-              <Count n={counts.due} label="due" tone="due" />
-              <Count n={counts.fresh} label="new" />
-              <Count n={counts.learned} label="up to date" tone="learned" />
-            </div>
-            <LearnBar counts={counts} />
-            {!counts.due && !counts.fresh && counts.total > 0 && (
-              <p className="muted small">
-                {Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'}
-              </p>
-            )}
-            <div className="row-actions session-actions">
-              {choices.map(({ session, label }, i) => (
-                <button className={i ? 'btn' : 'btn primary big'} key={session.mode} onClick={() => onStart(session)}>
-                  {label} →
-                </button>
-              ))}
-            </div>
-            {counts.total === 0 && (
-              <p className="warn">
-                {settings.chapters?.length === 0
-                  ? 'Pick at least one chapter.'
-                  : `No moves for ${sideName(color)} at this depth.`}
-              </p>
-            )}
-          </section>
-
-          <section className="card setup-card settings-card">
-            <h2>Settings</h2>
-            <TrainingControls
-              deepest={deepest}
-              titles={rep.titles}
-              settings={settings}
-              onSettings={onSettings}
-              onReset={touched ? onReset : undefined}
-            />
-          </section>
-        </div>
-
-        <MoveList deck={deck} progress={progress} rep={rep} onStudy={onStudy} onStart={onStart} />
-      </main>
-      <Footer />
-    </div>
-  )
 }
 
 function Count({ n, label, tone }: { n: number; label: string; tone?: 'due' | 'learned' }) {

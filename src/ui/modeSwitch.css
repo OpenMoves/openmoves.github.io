@@ -1,6 +1,7 @@
 .game-mode {
   display: inline-flex;
   align-self: flex-start;
+  justify-self: start;
   flex-wrap: wrap;
   gap: 0.4rem;
   border-radius: 0.6rem;

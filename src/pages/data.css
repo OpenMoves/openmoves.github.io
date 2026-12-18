@@ -1,6 +1,6 @@
 /* ---- Your data: header link ----------------------------------------------------------- */
 
-:is(.app-head, .trainer) .data-entry {
+:is(.app-head, .topbar) .data-entry {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -13,14 +13,14 @@
   text-decoration: none;
   white-space: nowrap;
 }
-:is(.app-head, .trainer) .data-entry svg {
+:is(.app-head, .topbar) .data-entry svg {
   flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.4;
 }
-:is(.app-head, .trainer) .data-entry:hover,
-:is(.app-head, .trainer) .data-entry[aria-current='page'] {
+:is(.app-head, .topbar) .data-entry:hover,
+:is(.app-head, .topbar) .data-entry[aria-current='page'] {
   color: var(--text);
   background: var(--surface-2);
 }
@@ -173,29 +173,13 @@
   }
 }
 @media (max-width: 520px) {
-  :is(.app-head, .trainer) .data-entry {
+  :is(.app-head, .topbar) .data-entry {
     padding-inline: 0.5rem;
   }
 }
 
-/* Keep the three tools in one row on phones and the session controls together. */
+/* Keep the three tools in one row on phones. */
 @media (max-width: 670px) {
   .app-head .tabs { order: 1; }
   .app-head .data-entry { margin-left: auto; }
-}
-@media (max-width: 1170px) {
-  .trainer .data-entry span { display: none; }
-  .trainer .data-entry { min-width: 2.4rem; padding-inline: 0.45rem; justify-content: center; }
-}
-@media (max-width: 920px) {
-  .trainer .topbar { position: static; justify-content: space-between; }
-  .trainer .session-controls { flex-basis: 100%; }
-}
-@media (max-width: 520px) {
-  .trainer .tabs { flex: 1; }
-  .trainer .data-entry { min-height: 2.75rem; }
-}
-@media (max-width: 352px) {
-  .trainer .topbar { padding-inline: 0.35rem; gap: 0.2rem; }
-  .trainer .tabs a { padding-inline: 0.15rem; font-size: 0.86rem; }
 }

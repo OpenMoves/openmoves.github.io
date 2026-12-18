@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
-import { EngineArea, EvalFrame } from '../ui/Evaluation'
+import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
 import { MoveEntry, type KeyboardEntry } from './Continuation'
 import { playFor, unlockFor } from './sound'
@@ -76,57 +76,58 @@ export function QuizTurn({ fen, color, judge, onPending, unscored, settings, loa
           </div>
         </EvalFrame>
       </div>
-      <section className="card study-panel departure-info">
-        <EngineArea area="drill" fen={shown} place="top" />
-        {(unscored || loading) && (
-          <div className="game-summary">
-            {unscored && <span className="badge reason-new">Unscored</span>}
-            {loading && <span className="live-label small">In progress</span>}
-          </div>
-        )}
-        <div role="status">
-          {!onRestart && <p>No positions are currently flagged.</p>}
-          {!answer ? (
-            <h2>{sideName(color)} to move</h2>
-          ) : status === 'right' ? (
-            <>
-              <h2 className="quiz-correct">Correct · {answer.san}</h2>
-              {verdict?.note && <p>{verdict.note}</p>}
-              <p>{!last ? 'Next position in 3 seconds.' : loading ? 'Waiting for more positions…' : 'Last position.'}</p>
-            </>
-          ) : status === 'wrong' ? (
-            <>
-              <h2 className="quiz-wrong">Incorrect · {answer.san}</h2>
-              <p>{verdict?.note}</p>
-            </>
-          ) : status === 'pending' ? (
-            <h2>Checking {answer.san}…</h2>
-          ) : (
-            <>
-              <h2>{answer.san}</h2>
-              <p>{verdict?.note}</p>
-            </>
+      <BoardPanel area="drill" fen={shown}>
+        <section className="card drill-task">
+          {(unscored || loading) && (
+            <div className="drill-context">
+              {unscored && <span className="badge reason-new">Unscored</span>}
+              {loading && <span className="live-label small">In progress</span>}
+            </div>
           )}
-        </div>
-        {!answer ? (
-          <MoveEntry
-            fen={fen}
-            busy={false}
-            autoFocus={typing}
-            entry={entry}
-            reveal
-            onPlay={(move) => {
-              onTyped?.()
-              setTyping(true)
-              play(move)
-            }}
-          />
-        ) : status === 'wrong' || status === 'unknown' ? (
-          <button autoFocus={typing} className="btn primary" onClick={() => setAnswer(null)}>Try again</button>
-        ) : status === 'right' && last && !loading && onRestart && (
-          <button autoFocus={typing} className="btn" onClick={onRestart}>Restart quiz</button>
-        )}
-      </section>
+          <div className="quiz-feedback" role="status">
+            {!onRestart && <p>No positions are currently flagged.</p>}
+            {!answer ? (
+              <h2>{sideName(color)} to move</h2>
+            ) : status === 'right' ? (
+              <>
+                <h2 className="quiz-correct">Correct · {answer.san}</h2>
+                {verdict?.note && <p>{verdict.note}</p>}
+                <p>{!last ? 'Next position in 3 seconds.' : loading ? 'Waiting for more positions…' : 'Last position.'}</p>
+              </>
+            ) : status === 'wrong' ? (
+              <>
+                <h2 className="quiz-wrong">Incorrect · {answer.san}</h2>
+                <p>{verdict?.note}</p>
+              </>
+            ) : status === 'pending' ? (
+              <h2>Checking {answer.san}…</h2>
+            ) : (
+              <>
+                <h2>{answer.san}</h2>
+                <p>{verdict?.note}</p>
+              </>
+            )}
+          </div>
+          {!answer ? (
+            <MoveEntry
+              fen={fen}
+              busy={false}
+              autoFocus={typing}
+              entry={entry}
+              reveal
+              onPlay={(move) => {
+                onTyped?.()
+                setTyping(true)
+                play(move)
+              }}
+            />
+          ) : status === 'wrong' || status === 'unknown' ? (
+            <button autoFocus={typing} className="btn primary" onClick={() => setAnswer(null)}>Try again</button>
+          ) : status === 'right' && last && !loading && onRestart && (
+            <button autoFocus={typing} className="btn" onClick={onRestart}>Restart quiz</button>
+          )}
+        </section>
+      </BoardPanel>
     </>
   )
 }

@@ -92,11 +92,9 @@ function pawns(cp: number) {
   return (cp / 100).toFixed(cp < 1000 ? 2 : 1)
 }
 
-/** Why a move (`text`) has no verdict: Stockfish couldn't score it, couldn't start, or is off. */
-function noVerdict(text: string, v: MoveVerdict, engine: ReturnType<typeof useAnalysis>) {
-  return v.status === 'unavailable' ? `Stockfish couldn’t score ${text}.`
-    : engine.status === 'failed' ? 'Stockfish couldn’t start.'
-    : `Turn on Stockfish to check ${text}.`
+/** Why a move (`text`) has no verdict: Stockfish couldn't score it, or couldn't start. */
+function noVerdict(text: string, v: MoveVerdict) {
+  return v.status === 'unavailable' ? `Stockfish couldn’t score ${text}.` : 'Stockfish couldn’t start.'
 }
 
 function verdictText(v: MoveVerdict): string {
@@ -240,9 +238,9 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
 
   // Stockfish scores every position in the window, a few at a time, until you stop it. A move
   // you play goes first, also while scoring is stopped.
-  const left = engine.enabled ? plan.targets.filter((t) => !done(engine, t)) : plan.targets
-  const running = engine.enabled && !paused && left.length > 0 && engine.status !== 'failed'
-  const checking = engine.enabled && trial && !done(engine, trial) ? [trial] : []
+  const left = plan.targets.filter((t) => !done(engine, t))
+  const running = !paused && left.length > 0 && engine.status !== 'failed'
+  const checking = trial && !done(engine, trial) ? [trial] : []
   const work = [...checking, ...(running ? left.slice(0, AHEAD) : [])]
   const focusKey = work.map(targetKey).join('\n')
   const latest = useRef(work)
@@ -285,7 +283,6 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
   if (!current) {
     const empty = !counts.opponent ? loading ? 'Looking for opponent deviations…' : 'No games where your opponent left prep first.'
       : !plan.targets.length ? 'No moves of yours to check.'
-      : !engine.enabled ? null
       : left.length ? 'No mistakes found so far.'
       : `No mistakes in ${plural(plan.targets.length, 'position')}.`
     board = (
@@ -415,8 +412,8 @@ function MistakeBoard({
           ? { status: 'wrong', note: <><VerdictChip verdict={verdict} /> · Stockfish · <strong>{verdict.best.san}</strong></> }
           : { status: 'right', note: <VerdictChip verdict={verdict} /> }
       }
-      if (verdict.status === 'pending' && engine.enabled && engine.status !== 'failed') return { status: 'pending' }
-      return { status: 'unknown', note: noVerdict(move.san, verdict, engine) }
+      if (verdict.status === 'pending' && engine.status !== 'failed') return { status: 'pending' }
+      return { status: 'unknown', note: noVerdict(move.san, verdict) }
     }
     return (
       <section className="departure-board deviation-board game-quiz" aria-label="Quiz: your moves after opponent deviations">
@@ -537,7 +534,7 @@ function TryMove({ fen, color, settings, before, verdictOf, onTry, children }: {
   // The last move taken back, with its verdict.
   const [missed, setMissed] = useState<{ move: Move; verdict: MoveVerdict } | null>(null)
   const verdict = tried ? verdictOf(tried.lan) : null
-  const stopped = !engine.enabled || engine.status === 'failed'
+  const stopped = engine.status === 'failed'
   const good = verdict?.status === 'scored' && !verdict.mistake
   const wrong = !!verdict && !good && (verdict.status !== 'pending' || stopped)
   const waiting = !!tried && !good && !wrong
@@ -567,7 +564,7 @@ function TryMove({ fen, color, settings, before, verdictOf, onTry, children }: {
   const moveNo = Number(fen.split(' ')[5]) || 1
   const text = (move: Move) => moveText({ san: move.san, color: move.color, moveNo })
   const why = (move: Move, v: MoveVerdict) => v.status === 'scored' ? <>{text(move)} <VerdictChip verdict={v} /></>
-    : noVerdict(text(move), v, engine)
+    : noVerdict(text(move), v)
   let feedback: ReactNode
   if (tried && verdict?.status === 'scored' && !verdict.mistake) {
     feedback = verdict.loss === 0 ? <h2 className="learned-text">Best move · {text(tried)}</h2> : (
@@ -660,23 +657,18 @@ function ScoreStatus({ total, left, paused, depth, onDepth, onPause, onResume }:
   const engine = useAnalysis()
   const depthId = useId()
   const scored = total - left
-  const phase = !engine.enabled ? null
-    : engine.status === 'failed' ? 'Stockfish couldn’t start.'
+  const phase = engine.status === 'failed' ? 'Stockfish couldn’t start.'
     : !left ? 'All scored'
     : paused ? 'Stopped'
     : engine.status === 'loading' ? 'Loading Stockfish…'
     : 'Scoring…'
   return (
-    <div className="engine-bar deviation-engine">
-      {phase && <span role="status">{phase}</span>}
-      {engine.enabled && (
-        <span className="score-progress muted small">
-          <progress value={scored} max={total} aria-label="Positions scored" /> {scored} / {total}
-        </span>
-      )}
-      {!engine.enabled ? (
-        <button className="btn primary" onClick={() => engine.setEnabled(true)}>Turn on Stockfish</button>
-      ) : engine.status === 'failed' ? (
+    <div className="deviation-engine">
+      <span role="status">{phase}</span>
+      <span className="score-progress muted small">
+        <progress value={scored} max={total} aria-label="Positions scored" /> {scored} / {total}
+      </span>
+      {engine.status === 'failed' ? (
         <button className="btn" onClick={() => engine.retry()}>Retry</button>
       ) : left > 0 && (
         paused ? <button className="btn" onClick={onResume}>Resume</button> : <button className="btn" onClick={onPause}>Stop</button>

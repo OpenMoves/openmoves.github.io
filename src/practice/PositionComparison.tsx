@@ -1,8 +1,8 @@
 import { Chess, type Square } from 'chess.js'
 import type { Color } from '../pgn/types'
-import { useEvaluationSwitch } from '../engine/evaluation'
+import { useEvaluationSwitch, usePositionEval } from '../engine/evaluation'
 import { Board } from '../ui/Board'
-import { EvalFrame, EvalReadout, EvalSwitch } from '../ui/Evaluation'
+import { DepthSelect, EvalFrame, EvalSwitch, Readout } from '../ui/Evaluation'
 import { NextButton } from '../ui/NextButton'
 import { lineText, moveText, sideName } from '../ui/format'
 import { changedSquares } from './confusion'
@@ -17,6 +17,17 @@ function differences(item: Exercise, squares: string[]) {
     return piece ? [`${sideName(piece.color)} ${pieces[piece.type]} on ${sq}`] : []
   })
   return labels.length ? labels.join(', ') : `Empty: ${squares.join(', ')}`
+}
+
+function Score({ fen }: { fen: string }) {
+  const view = usePositionEval(fen, true)
+  return (
+    <div className="eval-line">
+      <span className="eval-readout" data-kind={view.kind}>
+        <Readout view={view} />
+      </span>
+    </div>
+  )
 }
 
 interface Props {
@@ -52,34 +63,35 @@ export function PositionComparison({ a, b, color, coordinates, onNext }: Props) 
                 label={`${difference}. Play ${response}.`}
               />
             </EvalFrame>
-            {evaluation && (
-              <div className="eval-line">
-                <EvalReadout fen={item.position.fen} />
-              </div>
-            )}
+            {evaluation && <Score fen={item.position.fen} />}
             <figcaption>
               <span>{path}</span> <strong>{response}</strong>
             </figcaption>
           </figure>
         ))}
-        <div className="eval-line">
-          <EvalSwitch area="practice" on={evaluation} />
-        </div>
       </section>
-      <section className="card drill-task comparison-task" aria-live="polite">
-        <h1>Compare positions</h1>
-        <dl>
-          {examples.map(({ item, response, difference }) => (
-            <div key={item.key}>
-              <dt>{difference}</dt>
-              <dd>{response}</dd>
-            </div>
-          ))}
-        </dl>
-        <NextButton className="btn primary" onClick={onNext}>
-          Next →
-        </NextButton>
-      </section>
+      <div className="panel-col">
+        <section className="card engine-card" aria-label="Stockfish analysis">
+          <div className="engine-head">
+            <EvalSwitch area="practice" on={evaluation} />
+            {evaluation ? <DepthSelect /> : <span className="engine-hint">Score of each position</span>}
+          </div>
+        </section>
+        <section className="card drill-task comparison-task" aria-live="polite">
+          <h1>Compare positions</h1>
+          <dl>
+            {examples.map(({ item, response, difference }) => (
+              <div key={item.key}>
+                <dt>{difference}</dt>
+                <dd>{response}</dd>
+              </div>
+            ))}
+          </dl>
+          <NextButton className="btn primary" onClick={onNext}>
+            Next →
+          </NextButton>
+        </section>
+      </div>
     </>
   )
 }

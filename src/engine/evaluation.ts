@@ -1,6 +1,7 @@
 // Evaluation bars: Stockfish's view of the position a board shows, like Lichess's
-// analysis board. Off by default on every board. The switches only live in memory,
-// so a test board never starts revealing scores after a reload.
+// analysis board. Off by default on every board, except in Reduce, where it also scores
+// the moves to choose from. The switches only live in memory, so a test board never starts
+// revealing scores after a reload.
 
 import { Chess } from 'chess.js'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
@@ -20,7 +21,7 @@ const switches: Record<EvalArea, boolean> = {
   quiz: false,
   drill: false,
   analysis: false,
-  reduce: false,
+  reduce: true,
   openings: false,
 }
 const switchListeners = new Set<() => void>()

@@ -40,6 +40,7 @@ it.each(['review', 'warm-up', 'unguided new'])('hides titles, notes and alternat
       onSettings() {},
       onSave: async () => true,
       onExit() {},
+      onPractice() {},
     }),
   )
   expect(html).toMatch(/<nav class="tabs" aria-label="Tools">.*?href="#\/practice" aria-current="page">Study.*?href="#\/games">Review mistakes.*?href="#\/reduce">Reduce/s)

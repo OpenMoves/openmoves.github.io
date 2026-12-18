@@ -1,9 +1,9 @@
 import { BOARD_SPRITE } from '../board/pieceFit'
 
 /** A trunk that forks in two; one branch kept, one pruned. */
-export function Logo({ size = 28 }: { size?: number }) {
+export function Logo() {
   return (
-    <svg className="logo" viewBox="0 0 32 32" width={size} height={size} aria-hidden="true">
+    <svg className="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
       <rect width="32" height="32" rx="8" fill="var(--logo-bg, #2e7d4f)" />
       <path d="M16 25v-7l-6.5-8.5" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
       <path

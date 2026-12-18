@@ -1,42 +1,33 @@
 // The parts every page shares: the header with the tools, and the footer with credits.
 
-import type { MouseEventHandler } from 'react'
-import type { Color } from '../pgn/types'
+import type { MouseEventHandler, ReactNode } from 'react'
 import { routeHref, useRoute, type Page } from '../router'
-import { sideName } from './format'
 import { Logo } from './Logo'
 import '../pages/data.css'
 
-/** onNavigate: runs before any link here is followed, e.g. to keep unsaved edits. */
-export function AppHeader({ page, onNavigate }: {
+/**
+ * onNavigate: runs before any link here is followed, e.g. to keep unsaved edits.
+ * children: a board page's own controls, after the tools (below them on phones).
+ */
+export function AppHeader({ page, onNavigate, children }: {
   page: Page
   onNavigate?: MouseEventHandler<HTMLAnchorElement>
+  children?: ReactNode
 }) {
   return (
-    <header className="app-head">
+    <header className={children ? 'topbar' : 'app-head'}>
       <a className="brand" href={routeHref({ page: page === 'data' ? 'practice' : page, color: null })} aria-label="OpenMoves, start page"
         onClick={onNavigate}>
         <Logo />
         <span>OpenMoves</span>
       </a>
       <ToolNav page={page} onNavigate={onNavigate} />
+      {children && <div className="session-controls">{children}</div>}
     </header>
   )
 }
 
-/** The side a session or review is for, with its king. */
-export function SideChip({ color, title }: { color: Color; title?: string }) {
-  return (
-    <span className="side-chip" title={title}>
-      <svg viewBox="0 0 40 40" width="18" height="18" aria-hidden="true">
-        <use href={`#op-${color}k`} />
-      </svg>
-      {sideName(color)}
-    </span>
-  )
-}
-
-export function ToolNav({ page, onNavigate }: { page: Page; onNavigate?: MouseEventHandler<HTMLAnchorElement> }) {
+function ToolNav({ page, onNavigate }: { page: Page; onNavigate?: MouseEventHandler<HTMLAnchorElement> }) {
   return (
     <>
       <nav className="tabs" aria-label="Tools">

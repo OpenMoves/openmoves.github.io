@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { Color } from '../pgn/types'
 import { arrival, routeTo, type Order, type PNode, type Repertoire, type RNode } from '../repertoire'
 import { lineText, shortLineText, sideName } from './format'
 
@@ -7,7 +6,6 @@ interface Props {
   rep: Repertoire
   branches: PNode[]
   current: PNode | null
-  color: Color
   order: Order
   onJump(p: PNode): void
 }
@@ -68,7 +66,7 @@ function label(rep: Repertoire, node: PNode, above: PNode | null): string {
   return moves.length ? shortLineText(moves, above ? 6 : 8) : 'Starting position'
 }
 
-export function Outline({ rep, branches, current, color, order, onJump }: Props) {
+export function Outline({ rep, branches, current, order, onJump }: Props) {
   const [open, setOpen] = useState(true)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewHeight, setViewHeight] = useState(320)
@@ -117,7 +115,6 @@ export function Outline({ rep, branches, current, color, order, onJump }: Props)
               }
               const { node } = row
               const kept = node.moves.filter((c) => c.enabled).length
-              const mine = node.turn === color
               return (
                 <li key={row.key} className="ol-row" style={{ top }}>
                   <button
@@ -129,7 +126,6 @@ export function Outline({ rep, branches, current, color, order, onJump }: Props)
                   >
                     <span className={`dot${node.reviewed ? ' done' : ''}`} aria-label={node.reviewed ? 'viewed' : 'not viewed'} />
                     <span className="ol-label">{label(rep, node, row.above)}</span>
-                    <span className={`ol-side ${mine ? 'mine' : 'theirs'}`}>{mine ? 'You' : 'Opp'}</span>
                     <span className="ol-count" title={`${kept} of ${node.moves.length} moves kept`}>
                       {kept}/{node.moves.length}
                     </span>

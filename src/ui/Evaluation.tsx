@@ -1,9 +1,9 @@
-// Lichess-style evaluation: a thin bar at the board's right edge, and at the top of the panel
-// right of the board a switch with the score, depth and Stockfish's best lines.
+// Lichess-style evaluation: a thin bar at the board's right edge, and at the top of the column
+// right of the board a card with the switch, the score, the depth and Stockfish's best lines.
 import { Chess } from 'chess.js'
 import { useId, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { analysis } from '../engine/analysis'
+import { analysis, DEPTHS, UNLIMITED, useAnalysis } from '../engine/analysis'
 import {
   setEvaluation,
   useEngineLines,
@@ -97,15 +97,58 @@ export function EvalBarView({ view, orientation }: { view: EvalView; orientation
   )
 }
 
-/** The switch, then the score of the position on the board while it is on. */
-export function EvalLine({ area, fen }: { area: EvalArea; fen: string }) {
-  const on = useEvaluationSwitch(area)
+/** The switch, then the position's score and the depth while it is on. */
+function EngineHead({ area, on, view, hint }: { area: EvalArea; on: boolean; view: EvalView; hint?: string }) {
   const id = useId()
   return (
-    <div className="eval-line">
+    <div className="engine-head">
       <EvalSwitch area={area} on={on} describedBy={on ? id : undefined} />
-      {on && <EvalReadout id={id} fen={fen} />}
+      {on ? (
+        <>
+          <span className="eval-readout" id={id} data-kind={view.kind}>
+            <Readout view={view} />
+          </span>
+          <DepthSelect />
+        </>
+      ) : hint && <span className="engine-hint">{hint}</span>}
     </div>
+  )
+}
+
+/** The evaluation under a board that has no column beside it. */
+export function EvalLine({ area, fen }: { area: EvalArea; fen: string }) {
+  const on = useEvaluationSwitch(area)
+  return (
+    <div className="eval-line">
+      <EngineHead area={area} on={on} view={usePositionEval(fen, on)} />
+    </div>
+  )
+}
+
+/** How deep Stockfish searches the position on a board. One setting for every page. */
+export function DepthSelect() {
+  const { depth } = useAnalysis()
+  const pointer = useRef(false)
+  return (
+    <label className="engine-depth" title="How deep Stockfish searches, on every page">
+      Depth
+      <select
+        value={depth}
+        onPointerDown={() => { pointer.current = true }}
+        onBlur={() => { pointer.current = false }}
+        onChange={(event) => {
+          analysis.setDepth(Number(event.target.value))
+          // After a choice by mouse or touch, the keyboard shortcuts go back to the page.
+          if (pointer.current) event.target.blur()
+        }}
+      >
+        {DEPTHS.map((d) => (
+          <option key={d} value={d}>
+            {d === UNLIMITED ? 'Unlimited' : d}
+          </option>
+        ))}
+      </select>
+    </label>
   )
 }
 
@@ -165,40 +208,21 @@ export function lineMoves(fen: string, pv: readonly string[], max = PV_PLIES): s
 
 /**
  * A board's analysis, like Lichess's: the switch, the score and depth, then Stockfish's best
- * lines while it's on. Off by default. It shares its area's switch with the bar beside the
- * board, so one switch shows both. While off, only the switch is left. Every page shows it at
- * the top of the panel right of the board, which follows the board when the page stacks.
- * `place`: `top`, first in that panel and always shown; `side` and `under`, the two copies of a
- * board whose panel can sit away from it (see BoardEngine); `only`, under a board without one.
+ * lines while it's on. It shares its area's switch with the bar beside the board, so one switch
+ * shows both. While off, only the switch is left. `under`: the copy under the board (BoardEngine).
  */
-export function EngineArea({ area, fen, place }: {
-  area: EvalArea
-  fen: string
-  place: 'top' | 'side' | 'under' | 'only'
-}) {
+function EngineCard({ area, fen, under }: { area: EvalArea; fen: string; under?: boolean }) {
   const on = useEvaluationSwitch(area)
   const view = usePositionEval(fen, on)
-  const result = useEngineLines(fen, on)
-  const id = useId()
-  const lines = result?.lines
+  const lines = useEngineLines(fen, on)?.lines
   const rows = useMemo(() => (lines ?? []).flatMap((line, i) => {
     const text = lineMoves(fen, line.pv)
     return text ? [{ key: i, score: line.score, text }] : []
   }), [fen, lines])
   const searching = on && view.kind !== 'over' && view.kind !== 'none' && view.kind !== 'failed'
   return (
-    // Never announced: some panels it heads are live regions, and the score changes constantly.
-    <div className="engine-area" role="region" data-place={place} data-on={on ? '' : undefined} aria-label="Stockfish analysis" aria-live="off">
-      <div className="engine-head">
-        <EvalSwitch area={area} on={on} describedBy={on ? id : undefined} />
-        {on ? (
-          <span className="eval-readout" id={id} data-kind={view.kind}>
-            <Readout view={view} />
-          </span>
-        ) : (
-          <span className="engine-hint">Score and best lines</span>
-        )}
-      </div>
+    <section className={'card engine-card' + (under ? ' under' : '')} data-on={on ? '' : undefined} aria-label="Stockfish analysis">
+      <EngineHead area={area} on={on} view={view} hint="Score and best lines" />
       {searching && (
         <ol className="engine-lines" aria-label="Stockfish’s best lines">
           {rows.map((row) => (
@@ -209,46 +233,49 @@ export function EngineArea({ area, fen, place }: {
           ))}
         </ol>
       )}
+    </section>
+  )
+}
+
+/** The column right of a board, the same on every page: the Evaluation, then the page's cards. */
+export function BoardPanel({ area, fen, children }: { area: EvalArea; fen: string; children?: ReactNode }) {
+  return (
+    <div className="panel-col">
+      <EngineCard area={area} fen={fen} />
+      {children}
     </div>
   )
 }
 
 /**
- * The analysis of a board whose panel on the right isn't next to it in the page: at the top of
- * that panel on wide layouts (`slot`), and under the board on narrow ones, where the panels
- * stack below other parts. CSS shows one of the two.
+ * The Evaluation of a board whose column on the right isn't next to it in the page: at the top
+ * of that column on wide layouts (`slot`), and under the board on narrow ones, where the column
+ * stacks below other parts. CSS shows one of the two.
  */
 export function BoardEngine({ area, fen, slot }: { area: EvalArea; fen: string; slot?: HTMLElement | null }) {
   return (
     <>
-      <EngineArea area={area} fen={fen} place={slot ? 'under' : 'only'} />
-      {slot && createPortal(<EngineArea area={area} fen={fen} place="side" />, slot)}
+      <EngineCard area={area} fen={fen} under />
+      {slot && createPortal(<EngineCard area={area} fen={fen} />, slot)}
     </>
   )
 }
 
 /** Score and progress for one board. White's point of view, like Lichess. */
-export function EvalReadout({ fen, id }: { fen: string; id?: string }) {
-  const view = usePositionEval(fen, true)
-  return (
-    <span className="eval-readout" id={id} data-kind={view.kind}>
-      <Readout view={view} />
-    </span>
-  )
-}
-
 export function Readout({ view }: { view: EvalView }) {
   switch (view.kind) {
     case 'score':
       return (
         <>
-          <strong className="eval-score" title="Stockfish, from White’s perspective">
+          <strong className="eval-score" title={`Stockfish at depth ${view.depth}, from White’s perspective`}>
             {formatScore(view.score)}
           </strong>
-          <span className="eval-status">
-            {!view.done && <span className="pulse" aria-hidden="true" />}
-            {view.done ? `Depth ${view.depth}` : `Depth ${view.depth}/${view.target}`}
-          </span>
+          {!view.done && (
+            <span className="eval-status" title="Depth reached so far">
+              <span className="pulse" aria-hidden="true" />
+              {view.target === UNLIMITED ? view.depth : `${view.depth}/${view.target}`}
+            </span>
+          )}
         </>
       )
     case 'over':

@@ -25,12 +25,13 @@ White and Black. Each has its own settings, progress and link.
     loses more than a pawn or misses or allows a forced mate.
   - **Add a response to your repertoire** appends a new chapter after you confirm.
 - **Reduce** walks through every branch point, by depth or line by line. Switch moves off and
-  see Stockfish's score for each candidate. **Similar positions** reminds you what you play in
+  see Stockfish's score for each one. **Similar positions** reminds you what you play in
   near-identical positions. Transpositions are handled by position, not move order.
   **Add to my repertoire** saves the result to Study, and **Download PGN** exports it.
 
-Every board has an **Evaluation** switch, off by default. It shows Stockfish's score, its best
-lines and an evaluation bar.
+Every board has an **Evaluation** switch. It shows Stockfish's score, its best lines and an
+evaluation bar, and in Reduce a score for each move. It starts on in Reduce and off everywhere
+else. **Depth** sets how deep Stockfish searches, on every board: 14, 18, 22 or unlimited.
 
 ## Add a repertoire
 

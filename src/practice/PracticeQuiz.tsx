@@ -8,13 +8,10 @@ import { TrainingBoard } from '../board/TrainingBoard'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import type { RNode } from '../repertoire'
-import { routeHref } from '../router'
 import type { PracticeSettings } from '../storage/slots'
-import { Footer, SideChip, ToolNav } from '../ui/Chrome'
-import { EngineArea, EvalFrame } from '../ui/Evaluation'
+import { Footer } from '../ui/Chrome'
+import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, plural, sideName } from '../ui/format'
-import { Logo } from '../ui/Logo'
-import { ModeSwitch } from '../ui/ModeSwitch'
 import { NextButton } from '../ui/NextButton'
 import { MoveEntry } from './Continuation'
 import type { Exercise } from './deck'
@@ -22,7 +19,8 @@ import { questionNotes } from './notes'
 import { nextDelay } from './playback'
 import { missedKeys, quizAnswer, quizPositions, quizRound, quizTally, type QuizPosition, type QuizResult, type Random } from './quiz'
 import { playFor, unlockFor } from './sound'
-import { PgnNotes, SessionTally, SoundToggle } from './Trainer'
+import { StudyEnd, StudyHeader, StudySide } from './StudyParts'
+import { PgnNotes } from './Trainer'
 import { useAutoAdvance } from './useAutoAdvance'
 import './gameQuiz.css'
 
@@ -96,87 +94,85 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
       className="trainer practice-quiz"
       onPointerDownCapture={() => unlockFor(settings)}
     >
-      <header className="topbar">
-        <a className="brand small" href={routeHref({ page: 'practice', color: null })} aria-label="OpenMoves, back to your repertoires">
-          <Logo size={24} />
-          <span>OpenMoves</span>
-        </a>
-        <ToolNav page="practice" />
-        <div className="session-controls">
-          <SideChip color={color} />
-          <div className="top-actions">
-            <SoundToggle settings={settings} onSettings={onSettings} />
-            <ModeSwitch second="Practice" on onChange={(practice) => !practice && onExit()} />
-          </div>
-        </div>
-      </header>
+      <StudyHeader doc={doc} settings={settings} onSettings={onSettings} />
 
-      <main ref={main} className={quiz ? 'drill-grid' : 'drill-grid session-end'}>
+      <main ref={main} className="drill-grid">
         {quiz ? (
-          <>
-            <QuizQuestion
-              key={round.id + '/' + round.index}
-              quiz={quiz}
-              color={color}
-              titles={doc.rep.titles}
-              settings={settings}
-              typing={typing}
-              onTyped={setTyping}
-              onResult={record}
-              onNext={next}
-            />
+          <QuizQuestion
+            key={round.id + '/' + round.index}
+            quiz={quiz}
+            color={color}
+            titles={doc.rep.titles}
+            settings={settings}
+            typing={typing}
+            onTyped={setTyping}
+            onResult={record}
+            onNext={next}
+          />
+        ) : (
+          <StudyEnd area="quiz" color={color} settings={settings}>
+            {positions.length ? (
+              <>
+                <h2 id="quiz-end-title" tabIndex={-1}>
+                  {round.retry ? 'Retry complete' : 'Round complete'}
+                </h2>
+                <p role="status">
+                  {round.retry ? 'You retried ' : 'You practiced '}
+                  {plural(round.order.length, 'position')}: {tally.correct} correct on the first try, {tally.missed} missed.
+                </p>
+                <div className="row-actions session-actions">
+                  {missed.length > 0 && (
+                    <button className="btn primary" autoFocus onClick={() => restart(missed, true)}>
+                      Retry {plural(missed.length, 'missed position')} →
+                    </button>
+                  )}
+                  <button
+                    className={missed.length ? 'btn' : 'btn primary'}
+                    autoFocus={!missed.length}
+                    onClick={() => restart(positions.map((p) => p.key), false)}
+                  >
+                    New round · {plural(positions.length, 'position')} →
+                  </button>
+                  <button className="btn ghost" onClick={onExit}>
+                    Back to Learn
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 id="quiz-end-title">Nothing to practice</h2>
+                <p>
+                  {settings.chapters?.length === 0
+                    ? 'No chapters are selected. Pick at least one chapter in Learn.'
+                    : `No ${sideName(color)} moves in this selection. Choose a deeper max depth or other chapters in Learn.`}
+                </p>
+                <div className="row-actions">
+                  <button className="btn primary" autoFocus onClick={onExit}>
+                    Back to Learn
+                  </button>
+                </div>
+              </>
+            )}
+          </StudyEnd>
+        )}
+        <StudySide doc={doc} practice onMode={(practice) => !practice && onExit()}>
+          {positions.length > 0 && (
             <section className="card drill-stats" aria-label="Practice round">
               <h2>
-                {round.retry ? 'Missed position' : 'Position'} {round.index + 1} of {round.order.length}
+                {quiz ? `${round.retry ? 'Missed position' : 'Position'} ${round.index + 1} of ${round.order.length}`
+                  : plural(round.order.length, 'position') + ' practiced'}
               </h2>
-              <SessionTally counts={[[tally.correct, 'Correct'], [tally.missed, 'Missed'], [tally.left, 'Left']]} />
+              <div className="session-tally">
+                <span><strong>{tally.correct}</strong> Correct</span>
+                <span><strong>{tally.missed}</strong> Missed</span>
+                <span><strong>{tally.left}</strong> Left</span>
+              </div>
               <p className="muted">{scopeText(settings, doc.rep.titles)}</p>
               <p className="muted small">Unscored. Your Study schedule doesn’t change.</p>
               {saveFailed && <p className="warn">Couldn’t save your settings. Check your browser’s storage settings.</p>}
             </section>
-          </>
-        ) : !positions.length ? (
-          <section className="card drill-task quiz-end" aria-labelledby="quiz-end-title">
-            <h1 id="quiz-end-title">Nothing to practice</h1>
-            <p>
-              {settings.chapters?.length === 0
-                ? 'No chapters are selected. Pick at least one chapter in Study.'
-                : `No ${sideName(color)} moves in this selection. Choose a deeper max depth or other chapters in Study.`}
-            </p>
-            <div className="row-actions">
-              <button className="btn primary" autoFocus onClick={onExit}>
-                Back to Study
-              </button>
-            </div>
-          </section>
-        ) : (
-          <section className="card drill-task quiz-end" aria-labelledby="quiz-end-title">
-            <h1 id="quiz-end-title" tabIndex={-1}>
-              {round.retry ? 'Retry complete' : 'Round complete'}
-            </h1>
-            <p role="status">
-              {round.retry ? 'You retried ' : 'You practiced '}
-              {plural(round.order.length, 'position')}: {tally.correct} correct on the first try, {tally.missed} missed.
-            </p>
-            <div className="row-actions session-actions">
-              {missed.length > 0 && (
-                <button className="btn primary" autoFocus onClick={() => restart(missed, true)}>
-                  Retry {plural(missed.length, 'missed position')} →
-                </button>
-              )}
-              <button
-                className={missed.length ? 'btn' : 'btn primary'}
-                autoFocus={!missed.length}
-                onClick={() => restart(positions.map((p) => p.key), false)}
-              >
-                New round · {plural(positions.length, 'position')} →
-              </button>
-              <button className="btn ghost" onClick={onExit}>
-                Back to Study
-              </button>
-            </div>
-          </section>
-        )}
+          )}
+        </StudySide>
       </main>
       <Footer />
     </div>
@@ -268,74 +264,75 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
           <span>{before.length ? lineText(before) : 'Starting position'}</span>
         </div>
       </section>
-      <section className="card drill-task" aria-labelledby="quiz-heading">
-        <EngineArea area="quiz" fen={board.fen} place="top" />
-        {chapter && (
-          <div className="drill-context">
-            <span title={chapter}>{chapter}</span>
+      <BoardPanel area="quiz" fen={board.fen}>
+        <section className="card drill-task" aria-labelledby="quiz-heading">
+          {chapter && (
+            <div className="drill-context">
+              <span title={chapter}>{chapter}</span>
+            </div>
+          )}
+          <div className="quiz-feedback" role="status">
+            {state.kind === 'ask' ? (
+              <>
+                <h2 id="quiz-heading">{sideName(color)} to move</h2>
+                <p className="muted">Play your repertoire move.</p>
+              </>
+            ) : state.kind === 'shown' ? (
+              <>
+                <h2 id="quiz-heading">Answer · {answers}</h2>
+                <p className="muted">Play it on the board, or continue.</p>
+              </>
+            ) : state.kind === 'wrong' ? (
+              <>
+                <h2 id="quiz-heading" className="quiz-wrong">
+                  Incorrect · {notation(state.move.san)}
+                </h2>
+                <p>That move isn’t in your repertoire here.</p>
+              </>
+            ) : (
+              <>
+                <h2 id="quiz-heading" className="quiz-correct">
+                  Correct · {notation(state.answer.san)}
+                </h2>
+                {others.length > 0 && (
+                  <p>Also in your repertoire · {others.map((move) => notation(move.san)).join(' or ')}</p>
+                )}
+                {state.aided && <p className="muted">Counted as missed for this round.</p>}
+              </>
+            )}
           </div>
-        )}
-        <div className="quiz-feedback" role="status">
-          {state.kind === 'ask' ? (
-            <>
-              <h1 id="quiz-heading">{sideName(color)} to move</h1>
-              <p className="muted">Play your repertoire move.</p>
-            </>
-          ) : state.kind === 'shown' ? (
-            <>
-              <h1 id="quiz-heading">Answer · {answers}</h1>
-              <p className="muted">Play it on the board, or continue.</p>
-            </>
-          ) : state.kind === 'wrong' ? (
-            <>
-              <h1 id="quiz-heading" className="quiz-wrong">
-                Incorrect · {notation(state.move.san)}
-              </h1>
-              <p>That move isn’t in your repertoire here.</p>
-            </>
-          ) : (
-            <>
-              <h1 id="quiz-heading" className="quiz-correct">
-                Correct · {notation(state.answer.san)}
-              </h1>
-              {others.length > 0 && (
-                <p>Also in your repertoire · {others.map((move) => notation(move.san)).join(' or ')}</p>
-              )}
-              {state.aided && <p className="muted">Counted as missed for this round.</p>}
-            </>
+          {explanation && <PgnNotes notes={notes} />}
+          {playable && (
+            <MoveEntry key={state.kind} fen={position.fen} busy={false} autoFocus={typing} onPlay={(move) => play(move, true)} />
           )}
-        </div>
-        {explanation && <PgnNotes notes={notes} />}
-        {playable && (
-          <MoveEntry key={state.kind} fen={position.fen} busy={false} autoFocus={typing} onPlay={(move) => play(move, true)} />
-        )}
-        <div className="row-actions">
-          {state.kind === 'ask' && (
-            <button className="btn ghost" onClick={show}>
-              Show answer
-            </button>
-          )}
-          {state.kind === 'wrong' && (
-            <>
-              <button className="btn primary" autoFocus={typing} onClick={() => setState({ kind: 'ask' })}>
-                Try again
-              </button>
+          <div className="row-actions">
+            {state.kind === 'ask' && (
               <button className="btn" onClick={show}>
                 Show answer
               </button>
-            </>
-          )}
-          {state.kind !== 'ask' && (
-            <NextButton
-              className={state.kind === 'wrong' ? 'btn' : 'btn primary'}
-              autoFocus={typing && state.kind === 'right'}
-              onClick={(event) => onNext(event)}
-            >
-              Next →
-            </NextButton>
-          )}
-        </div>
-      </section>
+            )}
+            {state.kind === 'wrong' && (
+              <>
+                <button className="btn primary" autoFocus={typing} onClick={() => setState({ kind: 'ask' })}>
+                  Try again
+                </button>
+                <button className="btn" onClick={show}>
+                  Show answer
+                </button>
+              </>
+            )}
+            {state.kind !== 'ask' && (
+              <NextButton
+                className={state.kind === 'wrong' ? 'btn' : 'btn primary'}
+                autoFocus={typing && state.kind === 'right'}
+                onClick={(event) => onNext(event)}
+              >
+                Next →
+              </NextButton>
+            )}
+          </div>
+        </section>
+      </BoardPanel>
     </>
   )
 }

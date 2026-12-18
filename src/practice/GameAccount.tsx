@@ -391,7 +391,7 @@ function rangeText({ dates, times }: ReviewWindow) {
 }
 
 function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>; saved: boolean }) {
-  const { provider, included, loaded, selection, busy, reading, valid, progress } = state
+  const { included, loaded, selection, busy, reading, valid, progress } = state
   const history = loaded?.history
   // One panel opens below the row: the dates that count, or the saved games' options.
   const [open, setOpen] = useState<'dates' | 'manage' | null>(null)
@@ -441,7 +441,6 @@ function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>
             query={selection.query}
             bounds={loaded.bounds}
             range={selection.range}
-            disabled={false}
             times={loaded.window.times}
             onChange={({ from, to }) => state.change({ dates: { from, to } })}
             onTime={(times) => state.change({ times })}
@@ -452,12 +451,7 @@ function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>
         <div className="account-manage" id={panel}>
           {saved && history && (
             <>
-              <p className="small muted">
-                Saved {localStamp(history.savedAt)}.{' '}
-                {provider === 'lichess'
-                  ? 'Updates revisit unfinished games. For older corrections, recheck all public games.'
-                  : 'Archives can be delayed. Recheck all months for older corrections.'}
-              </p>
+              <p className="small muted">Saved {localStamp(history.savedAt)}.</p>
               <button type="button" className="btn small" onClick={() => void state.load(true)}>Recheck all history</button>
             </>
           )}

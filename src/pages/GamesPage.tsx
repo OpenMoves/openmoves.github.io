@@ -17,6 +17,7 @@ import { preference, remember } from '../storage/reviewPrefs'
 import { type PracticeSettings, type SlotInfo } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
 import { ModeSwitch } from '../ui/ModeSwitch'
+import { Tip } from '../ui/Tip'
 import { repertoireName, sideName } from '../ui/format'
 import { openPractice, useSlotInfos } from './actions'
 import { LoadingScreen, useTitle } from './common'
@@ -582,10 +583,10 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
                   <input type="checkbox" checked={several} onChange={(e) => switchSeveral(e.target.checked)} />
                   Several accounts per site
                 </label>
-                <p className="muted small">
-                  {several ? 'Only checked rows count. Removing or changing a row, or turning this off, keeps saved games.'
-                    : 'Lists more than one account for a site, each with its own checkbox.'}
-                </p>
+                <Tip label="About several accounts per site">
+                  Lists more than one account for a site, each with its own checkbox. Only checked accounts count.
+                  Removing one, or turning this off, keeps its saved games.
+                </Tip>
               </div>
             </AdvancedSettings>
             {narrow && (drawer || (editingSetup && !setup)) && (

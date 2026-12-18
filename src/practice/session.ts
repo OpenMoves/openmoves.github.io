@@ -102,18 +102,16 @@ export function reviewFinished(session: Session, history: Attempt[], deck: Exerc
   return Number.isFinite(nextDue) ? `Review finished. Next review ${timeAgo(nextDue)}.` : 'Review finished.'
 }
 
-/** Count targets separately from repeat attempts and warm-ups. */
+/** Which of the session's moves are left, and which come back once more. */
 export function sessionProgress(session: Session, history: Attempt[]) {
   const remaining = new Set(session.items.map((item) => item.key))
   const retries = new Set<string>()
-  const stats = { right: 0, learned: 0, wrong: 0 }
   for (const { item, outcome } of history) {
-    stats[outcome]++
     if (remaining.delete(item.key)) {
       if (session.mode === 'learn' && outcome !== 'right') retries.add(item.key)
     } else retries.delete(item.key)
   }
-  return { remaining, retries, stats, completed: session.items.length - remaining.size }
+  return { remaining, retries, completed: session.items.length - remaining.size }
 }
 
 /** One pass for reviews and targeted practice. In learning, a demonstration or

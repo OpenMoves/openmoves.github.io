@@ -73,7 +73,7 @@ export function DonePanel({ rep, color, version, unreviewed, onRestart, onNextUn
         </div>
       )}
       <div className="row-actions">
-        <button className="btn ghost" onClick={onRestart}>
+        <button className="btn" onClick={onRestart}>
           First position
         </button>
       </div>
