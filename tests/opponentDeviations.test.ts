@@ -213,7 +213,7 @@ describe('detection', () => {
     expect(episodeVerdict(deviation, 10, judge).replies).toHaveLength(10)
     // Out-of-range windows use the documented default.
     expect(episodeVerdict(deviation, 11, judge).replies).toHaveLength(defaultReplyWindow)
-    expect([replyWindow(0), replyWindow(1), replyWindow(10), replyWindow(2.5), replyWindow(NaN)]).toEqual([3, 1, 10, 3, 3])
+    expect([replyWindow(0), replyWindow(1), replyWindow(10), replyWindow(2.5), replyWindow(NaN)]).toEqual([2, 1, 10, 2, 2])
   })
 
   it('ends the window with the game and reports games with no reply', async () => {

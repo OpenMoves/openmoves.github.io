@@ -408,7 +408,7 @@ export function publicRecords(
 
 export function failure(err: unknown, site: string) {
   if (err instanceof TypeError)
-    return `Couldn’t reach ${site}. Check your connection. The browser or site may be blocking access (CORS). Try a PGN file.`
+    return `Couldn’t reach ${site}. Check your connection, or use a PGN file.`
   if (err instanceof SyntaxError) return `${site} returned unreadable data. Try again later.`
   return err instanceof Error ? err.message : `Couldn’t load games from ${site}.`
 }

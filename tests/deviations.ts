@@ -43,51 +43,52 @@ function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
 const metrics: Record<string, unknown>[] = []
 ;(window as unknown as { __metrics: unknown }).__metrics = metrics
 
-/** Board first: on a phone the board comes before the summary and the list, and on any
- * screen the whole board is visible when the view opens, with its position controls below it.
- * Controls must not be covered.
- * Tablets: with the filter column (saved games) up to 1080px wide, the view is one column
- * like a phone's; otherwise the summary and details sit beside the board, one under the
- * other without a gap. */
+/** Laid out like Last few encounters: the whole board is visible when the view opens, with its
+ * position controls right below it and the position's details under those; the ranked positions
+ * beside the board (under the details on a phone), then the summary and the games, as wide as the
+ * board's column. Controls must not be covered. */
 async function checkLayout(phase: string, phone: boolean) {
-  const view = document.querySelector('.deviation-view')!
-  const board = view.querySelector('.position-diagram')!.getBoundingClientRect()
-  const nav = view.querySelector('.position-nav')!.getBoundingClientRect()
-  const summary = view.querySelector('.deviation-summary')!.getBoundingClientRect()
-  const ranking = view.querySelector('.position-ranking')!.getBoundingClientRect()
-  const info = view.querySelector('.deviation-info')!.getBoundingClientRect()
-  const filters = !!view.closest('.review-workspace[data-filters]')
-  // From 1000px every Review board shares the desktop columns: the details beside the board.
-  const stacked = phone || (filters && innerWidth < 1000)
-  const gap = Math.round(info.top - summary.bottom)
+  const view = document.querySelector<HTMLElement>('.deviation-board')
+  check(view, `${phase}: no board`)
+  const box = (selector: string, scope: ParentNode = view) => scope.querySelector(selector)!.getBoundingClientRect()
+  const board = box('.position-diagram .eval-frame')
+  const nav = box('.position-nav')
+  const info = box('.deviation-info')
+  const ranking = box('.position-ranking')
+  const summary = box('.deviation-summary', document)
+  const games = box('.deviation-games', document)
+  const stacked = ranking.top >= info.bottom - 1
   metrics.push({
-    phase, phone, stacked, filters, innerHeight, innerWidth, scrollY: Math.round(scrollY),
+    phase, phone, stacked, innerHeight, innerWidth, scrollY: Math.round(scrollY),
     navTop: Math.round(nav.top), boardTop: Math.round(board.top), boardBottom: Math.round(board.bottom),
     boardLeft: Math.round(board.left), boardRight: Math.round(board.right), boardWidth: Math.round(board.width),
-    summaryTop: Math.round(summary.top), summaryBottom: Math.round(summary.bottom), infoTop: Math.round(info.top),
-    rankingTop: Math.round(ranking.top), summaryToInfo: gap, viewWidth: Math.round(view.getBoundingClientRect().width),
+    infoTop: Math.round(info.top), rankingTop: Math.round(ranking.top), rankingLeft: Math.round(ranking.left),
+    summaryTop: Math.round(summary.top), summaryLeft: Math.round(summary.left), summaryWidth: Math.round(summary.width),
+    gamesTop: Math.round(games.top), navLeft: Math.round(nav.left), navWidth: Math.round(nav.width),
     overflowX: document.documentElement.scrollWidth - innerWidth,
   })
   check(document.documentElement.scrollWidth <= innerWidth + 1, `${phase}: the page scrolls sideways`)
   check(board.top >= 0 && board.bottom <= innerHeight + 1, `${phase}: board not fully visible on entry (${Math.round(board.top)}–${Math.round(board.bottom)} of ${innerHeight})`)
   // Lichess-style: the board first, its position controls right below it.
-  // On a phone a search's summary comes first and this page adds its own lines above the app,
-  // so the controls may start below the fold: they must still fit on one screen with the board.
   check(nav.top >= board.bottom - 1 && (phone ? nav.bottom - board.top <= innerHeight : nav.bottom <= innerHeight + 1),
     `${phase}: position controls not right below the board`)
-  if (stacked) {
-    check(board.bottom <= summary.top + 1 && summary.bottom <= info.top + 1 && info.bottom <= ranking.top + 1,
-      `${phase}: one-column order is not board, summary, details, positions`)
-  } else {
-    check(summary.left >= board.right - 1 && info.left >= board.right - 1, `${phase}: summary and details not beside the board`)
-    check(gap >= 0 && gap <= 24, `${phase}: ${gap}px between the summary and the details`)
+  check(info.top >= nav.bottom - 1, `${phase}: the position's details are not under its controls`)
+  if (phone) check(stacked, `${phase}: one-column order is not board, controls, details, positions`)
+  else check(ranking.left >= board.right - 1, `${phase}: the positions are not beside the board`)
+  check(summary.top >= Math.max(info.bottom, ranking.bottom) - 1 && games.top >= summary.bottom - 1,
+    `${phase}: the summary and the games do not follow the board`)
+  if (!phone) {
+    for (const [name, card] of [['summary', summary], ['games', games]] as const) {
+      check(Math.abs(card.left - nav.left) <= 1 && Math.abs(card.right - nav.right) <= 1,
+        `${phase}: the ${name} is not as wide as the board's column (${Math.round(card.left)}–${Math.round(card.right)} vs ${Math.round(nav.left)}–${Math.round(nav.right)})`)
+    }
   }
   // Every control is the topmost element at its centre once scrolled to.
   const controls = [
-    ...view.querySelectorAll<HTMLElement>('.position-nav .btn, .deviation-engine button, .deviation-engine select'),
-    view.querySelector<HTMLElement>('.position-ranking input[type=checkbox]')!,
-    view.querySelector<HTMLElement>('.add-response button')!,
-    view.querySelector<HTMLElement>('.deviation-ranking, .departure-groups .game-row')!,
+    ...view.querySelectorAll<HTMLElement>('.position-nav .btn, .arrow-switch, .deviation-engine button, .deviation-engine select'),
+    view.querySelector<HTMLElement>('.add-response > summary')!,
+    view.querySelector<HTMLElement>('.departure-groups .game-row')!,
+    document.querySelector<HTMLElement>('.deviation-games .game-row')!,
   ].filter(Boolean)
   const y = scrollY
   for (const control of controls) {
@@ -99,6 +100,9 @@ async function checkLayout(phase: string, phone: boolean) {
   }
   window.scrollTo(0, y)
 }
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const flat = (el: Element | null | undefined) => (el as HTMLElement | null | undefined)?.innerText.replace(/\s+/g, ' ').trim() ?? ''
 
 /** Lets an outside driver take a screenshot. Without one, carries on at once. */
 async function snap(name: string) {
@@ -122,7 +126,9 @@ function after(sans: string[]) {
 // 'mate N'. In lenient mode, other positions score 0 with the first legal move as best.
 type Value = number | `mate ${number}` | `mate -${number}`
 const SCORES: Record<string, { moves: Record<string, Value>; best: [string, Value] }> = {
-  [after(['e4', 'e5', 'Nf3', 'd6'])]: { moves: { d2d4: 45, f1c4: 35 }, best: ['d2d4', 45] },
+  // 3.Bc4 is a mistake right after the deviation: a response can be added there. 3.Nc3, which no
+  // game played, is only checked when you play it on the board.
+  [after(['e4', 'e5', 'Nf3', 'd6'])]: { moves: { d2d4: 45, f1c4: -60, b1c3: 5 }, best: ['d2d4', 45] },
   [after(['e4', 'e5', 'Nf3', 'd6', 'd4', 'exd4'])]: { moves: { d1d4: 20 }, best: ['f3d4', 40] },
   [after(['e4', 'e5', 'Nf3', 'd6', 'd4', 'exd4', 'Qxd4', 'Nc6'])]: { moves: { d4d1: -80 }, best: ['d4e3', 30] },
   [after(['e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Nf6'])]: { moves: { f3g5: -120 }, best: ['d2d3', 20] },
@@ -131,6 +137,10 @@ const SCORES: Record<string, { moves: Record<string, Value>; best: [string, Valu
   [after(['e4', 'c5', 'Nf3', 'Nc6', 'd4', 'cxd4'])]: { moves: { f3d4: 25 }, best: ['f3d4', 25] },
   // Missing a (scripted) forced mate is a mistake without a pawn value.
   [after(['e4', 'e5', 'Nf3', 'f6'])]: { moves: { f3e5: 150 }, best: ['f1c4', 'mate 5'] },
+  // A mistake in the PGN game without a site id, and one in each Chess.com game.
+  [after(['e4', 'e5', 'Nf3', 'd5', 'exd5', 'Qxd5'])]: { moves: { b1c3: -60 }, best: ['d2d4', 60] },
+  [after(['e4', 'e5', 'Nf3', 'Nf6'])]: { moves: { f3e5: -50 }, best: ['b1c3', 60] },
+  [after(['e4', 'c5', 'Nf3', 'e6'])]: { moves: { d2d4: -40 }, best: ['b1c3', 70] },
 }
 
 const rank = (v: Value) => typeof v === 'number' ? v : Number(v.slice(5)) > 0 ? 1e6 - Number(v.slice(5)) : -1e6 - Number(v.slice(5))
@@ -273,6 +283,8 @@ async function run() {
   const chessCom: string[] = []
   window.fetch = async (input, init) => {
     const { url } = new Request(input, init)
+    // The app's own files, such as the board's sounds.
+    if (new URL(url).origin === location.origin) return fetchBefore(input, init)
     if (url === CC + 'archives') {
       chessCom.push(url)
       return Response.json({ archives: [CC + '2025/06'] })
@@ -302,103 +314,155 @@ async function run() {
     await waitFor(() => modes()[2].ariaPressed === 'true', 'Mode did not switch')
     check(!document.querySelector('.game-mode'), 'Quiz mode offered for opponent deviations')
     const windowSelect = () => document.querySelector<HTMLSelectElement>('.reply-settings select')!
-    check(windowSelect().value === '3' && windowSelect().selectedOptions[0].textContent === '3 (default)', 'Wrong default window')
-    check(document.querySelector('.reply-settings')!.textContent!.includes('Only your own moves, not your opponent’s'), 'Window units unclear')
+    check(windowSelect().value === '2' && windowSelect().selectedOptions[0].textContent === '2 (default)', 'Wrong default window')
+    check(flat(document.querySelector('.reply-settings')) === 'Mistake check Your moves after the deviation 1 2 (default) 3 4 5 6 7 8 9 10',
+      'The window setting carries extra text: ' + flat(document.querySelector('.reply-settings')))
     check(downloads === 0, 'Downloaded before the user asked')
+    // Held, Stockfish's first search waits until it is released.
+    engine.hold = true
     button('Load all games', provider()).click()
 
     const summary = () => document.querySelector<HTMLElement>('.deviation-summary')!
-    const text = () => summary()?.innerText.replace(/\s+/g, ' ') ?? ''
-    await waitFor(() => text().includes('4 games where your opponent left your repertoire first · 4 deviations at 2 positions '),
-      'Wrong deviation count: ' + text())
-    await checkLayout('saved', phone)
+    const text = () => flat(summary())
+    await waitFor(() => text().includes('Opponent left prep first in 4 of 7 games'), 'Wrong deviation count: ' + text())
     check(Number(downloads) === 1, 'Expected one download')
-    const method = summary()
-    check(method.textContent!.includes('Not counted: 1 game where you left your repertoire first, 1 where your line had ended, 1 that stayed in it'),
-      'Wrong exclusions: ' + method.textContent)
-    check(method.textContent!.includes('More than 1.00 pawn worse is a mistake'), 'Missing threshold')
-    check(!summary().querySelector('details'), 'The long method text is back')
-
-    // The position on screen is scored by itself; the other one waits for the user.
-    await waitFor(() => text().includes('5 of 7 positions scored'), 'Viewed position was not scored: ' + text())
-    check(text().includes('2 games with a mistake · 1 not scored yet') && text().includes('Checks your next 3 moves after each deviation'), 'Wrong mistake count: ' + text())
-    const searches = engine.searches.length
-    await new Promise((resolve) => setTimeout(resolve, 150))
-    check(engine.searches.length === searches, 'Engine kept working past the viewed position')
+    // Every position in the window is scored, without asking, at depth 12.
+    const status = () => document.querySelector<HTMLElement>('.deviation-engine')!
+    await waitFor(() => flat(status()).startsWith('Scoring… 0 / 6'), 'Scoring did not start: ' + flat(status()))
+    check(/^No mistakes found so far\./.test(flat(document.querySelector('.review-placeholder [role=status]'))),
+      'Missing the starting board while nothing is found')
+    await waitFor(() => engine.searches.length > 0, 'Stockfish was not asked for anything')
+    check(engine.searches[0] === 'go depth 12 @ ' + after(['e4', 'e5', 'Nf3', 'd6']),
+      'Scoring must start with Stockfish’s own choice in the most visited position: ' + engine.searches[0])
+    button('Stop', status()).click()
+    await waitFor(() => flat(status()).startsWith('Stopped 0 / 6') && button('Resume', status()), 'Stop did not stop: ' + flat(status()))
+    FakeStockfish.release()
+    await sleep(100)
+    check(flat(status()).startsWith('Stopped 0 / 6'), 'A stopped search produced a score')
+    engine.hold = false
+    button('Resume', status()).click()
+    await waitFor(() => flat(status()).startsWith('All scored 6 / 6'), 'Scoring did not finish: ' + flat(status()))
+    // A move that is Stockfish's own choice needs no second search.
+    const searchesAt = (sans: string[]) => engine.searches.filter((s) => s.endsWith(' @ ' + after(sans))).map((s) => s.split(' @ ')[0])
+    check(searchesAt(['e4', 'e5', 'Nf3', 'd6', 'd4', 'Bg4']).join() === 'go depth 12', 'Searched a best move twice')
+    check(searchesAt(['e4', 'e5', 'Nf3', 'd6']).at(-1) === 'go depth 12 searchmoves f1c4', 'Searched more than the moves that differ')
+    check(!engine.searches.some((s) => / depth 18/.test(s)), 'Scored at Evaluation’s depth')
 
     const rows = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.deviation-board .departure-groups .game-row'))
-    check(rows().length === 2 && rows()[0].innerText.includes('1.e4 e5 2.Nf3 d6') && rows()[0].innerText.includes('3 games'),
-      'Wrong ranked positions')
-    check(rows()[0].innerText.includes('2 mistakes'), 'Missing mistakes on the ranked row')
+    const label = (r: HTMLElement) => r.querySelector('.position-label')!.textContent
+    await waitFor(() => rows().length === 2, 'Expected two positions with a mistake')
+    check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 d6 | 1.e4 e5 2.Nf3 d6 3.Bc4 Nf6', 'Wrong ranked positions: ' + rows().map(label).join(' | '))
+    // Phones drop "Last mistake ·" to fit the strip of rows, as Last few encounters does.
+    check(flat(rows()[0]).endsWith((phone ? '' : 'Last mistake · ') + '2025-06-01 1 of 3') && flat(rows()[1]).endsWith('1 of 1'),
+      'Wrong mistake counts: ' + rows().map(flat).join(' | '))
+    check(text().includes('2 mistakes in 1 game'), 'Wrong mistake total: ' + text())
+    check(flat(document.querySelector('.position-ranking h2')) === 'Mistakes' && flat(document.querySelector('.mistake-rule')).startsWith('Your next 2 moves after each opponent deviation.'),
+      'Missing the list heading or rule')
+    await checkLayout('saved', phone)
     const info = () => document.querySelector<HTMLElement>('.deviation-info')!
-    check(/Opponent\s+2…d6/.test(info().innerText) && /Prep\s/.test(info().innerText), 'Missing deviation explanation')
-    check(info().querySelector('.prepared-move')?.textContent === '2…Nc6', 'Missing prepared move')
-    check(info().innerText.includes('not scored'), 'Must not judge the opponent move')
-    const games = () => Array.from(info().querySelectorAll<HTMLElement>('.dev-game'))
-    check(games().length === 3, 'Expected three games for 2…d6')
-    const byId = (id: string) => games().find((g) => g.querySelector<HTMLAnchorElement>('a')?.href === 'https://lichess.org/' + id)!
-    for (const id of ['devgame1', 'devgame2', 'devgame7']) {
-      const link = byId(id)?.querySelector('a')
-      check(link && link.target === '_blank' && link.rel.includes('noopener'), 'Missing safe source link for ' + id)
+    check(flat(info()).includes('You played 3.d4 ×2 Best 3.Bc4 ×1 Mistake −1.05') && flat(info()).includes('Stockfish 3.d4') &&
+      flat(info()).includes('Deviation 2…d6 ×3 instead of 2…Nc6'), 'Wrong position details: ' + flat(info()))
+    check(document.querySelector('.deviation-board .analysis-board[aria-label^="Position 1, White to move · 1.e4 e5 2.Nf3 d6"]'), 'Board label missing')
+    const arrows = () => Array.from(document.querySelectorAll('.deviation-board .analysis-arrows .arrow'), (a) => a.getAttribute('class')!.split(' ')[1]).sort()
+    check(arrows().join() === 'arrow-engine,arrow-mistake', 'Expected your mistake and Stockfish’s move: ' + arrows().join())
+    button('↗ Arrows', info()).click()
+    await waitFor(() => !arrows().length, 'Arrows did not hide')
+    button('↗ Arrows', info()).click()
+    await waitFor(() => arrows().length === 2, 'Arrows did not come back')
+
+    // Your turn, as in Last few encounters. A move from your games is judged at once: a mistake
+    // is shown, then taken back.
+    const feedback = () => flat(info().querySelector('.analysis-feedback'))
+    const pieceOn = (sq: string) => Array.from(document.querySelectorAll<HTMLElement & { cgKey: string }>('.deviation-board cg-board piece'))
+      .find((p) => p.cgKey === sq && !p.classList.contains('fading'))
+    const play = async (san: string) => {
+      const keyboard = info().querySelector<HTMLDetailsElement>('.move-keyboard')!
+      keyboard.open = true
+      await waitFor(() => info().querySelector('.analysis-move input'), 'Missing the move input')
+      type(info().querySelector<HTMLInputElement>('.analysis-move input')!, san)
+      info().querySelector<HTMLFormElement>('.analysis-move')!.requestSubmit()
     }
-    check(byId('devgame1').innerText.includes('Mistake on move 5'), 'Missed the third-move mistake')
-    check(byId('devgame1').querySelector('.first-mistake')?.textContent?.startsWith('5.Qd1'), 'Wrong first mistake')
-    check(byId('devgame2').innerText.includes('Mistake on move 4') && byId('devgame2').innerText.includes('game ended after 2 moves'),
-      'Wrong second game verdict')
-    check(byId('devgame7').innerText.includes('No mistake'), 'Clean game flagged')
-    check(document.querySelector('.deviation-board .board[aria-label^="After 2…d6, White to move"]'), 'Board label missing')
+    check(feedback() === 'White to move' && pieceOn('f1') && !pieceOn('c4'), 'Wrong starting turn: ' + feedback())
+    const searched = engine.searches.length
+    await play('Bc4')
+    await waitFor(() => feedback() === '3.Bc4 Mistake −1.05' && pieceOn('c4'), 'The mistake was not shown: ' + feedback())
+    check(!arrows().length, 'Arrows shown over your move')
+    await waitFor(() => feedback() === 'Try again 3.Bc4 Mistake −1.05' && pieceOn('f1') && !pieceOn('c4'),
+      'The mistake was not taken back: ' + feedback())
+    await waitFor(() => arrows().length === 2, 'Arrows did not come back after the mistake')
+    // A move no game played: Stockfish checks it alone, at the scoring depth.
+    await play('Nc3')
+    await waitFor(() => feedback() === 'Good move · 3.Nc3 OK −0.40', 'Nc3 was not judged: ' + feedback())
+    check(engine.searches.slice(searched).join() === 'go depth 12 searchmoves b1c3 @ ' + after(['e4', 'e5', 'Nf3', 'd6']),
+      'Nc3 was not checked alone: ' + engine.searches.slice(searched).join(' / '))
+    check(pieceOn('c3') && !arrows().length && !info().querySelector('.move-keyboard'), 'A good move did not stay on the board')
+    await snap('played')
+    button('Play again', info()).click()
+    await waitFor(() => feedback() === 'White to move' && pieceOn('b1') && arrows().length === 2, 'Play again did not reset the board')
+    await play('d4')
+    await waitFor(() => feedback() === 'Best move · 3.d4', 'Stockfish’s move was not best: ' + feedback())
+    check(engine.searches.length === searched + 1, 'Searched a known move')
+    button('Play again', info()).click()
+    await waitFor(() => feedback() === 'White to move', 'Play again did not reset the turn')
+
+    // The games at this position, newest first, like Recent encounters.
+    const games = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.deviation-games .game-row'))
+    check(flat(document.querySelector('.deviation-games h2')) === 'Games (3)', 'Wrong games heading')
+    check(games().map(flat).join(' | ') ===
+      'Lichess · Game 1 · Fixture – Opponent7 · 2025-06-01 12:06:00 3.d4 Best → | Lichess · Game 6 · Fixture – Opponent2 · 2025-06-01 12:01:00 3.Bc4 Mistake −1.05 → | Lichess · Game 7 · Fixture – Opponent1 · 2025-06-01 12:00:00 3.d4 Best →',
+      'Wrong games: ' + games().map(flat).join(' | '))
+    button('1 mistake in 3 games ↓', info()).click()
+    await waitFor(() => document.activeElement === document.querySelector('.deviation-games h2'), 'The games link did not move to the games')
+    // A game opened from the list: its move alone, the moves since the deviation and its page.
+    games()[1].click()
+    await waitFor(() => games()[1].ariaPressed === 'true' && info().querySelector('.selected-game'), 'Game did not open')
+    check(flat(info().querySelector('.dev-context')) === '2…d6 3.Bc4 Mistake −1.05', 'Wrong moves since the deviation: ' + flat(info().querySelector('.dev-context')))
+    const gameLink = info().querySelector<HTMLAnchorElement>('.selected-game a')!
+    check(gameLink?.href === 'https://lichess.org/devgame2' && gameLink.target === '_blank' && gameLink.rel.includes('noopener') &&
+      gameLink.textContent === 'Open on Lichess ↗', 'Missing safe source link')
+    games()[0].click()
+    await waitFor(() => games()[0].ariaPressed === 'true' && arrows().join() === 'arrow-engine', 'A game with Stockfish’s move should show it alone')
+    button('← All games', info()).click()
+    await waitFor(() => !info().querySelector('.selected-game') && arrows().length === 2, 'Could not return to all games')
     checkWidth()
     await snap('scored')
 
-    // A batch can be stopped. Holding the engine keeps the search running until Stop.
-    engine.hold = true
-    button('Score all').click()
-    await waitFor(() => text().includes('Scoring… 2 positions left in this batch.'), 'Batch did not start: ' + text())
-    await waitFor(() => engine.searches.length > searches, 'Batch did not reach the engine')
-    button('Stop').click()
-    await waitFor(() => text().includes('5 of 7 positions scored.') && button('Score all'), 'Stop did not stop the batch')
-    FakeStockfish.release()
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    check(text().includes('5 of 7 positions scored.'), 'A stopped search produced a score')
-    button('Score all').click()
-    await waitFor(() => text().includes('All 7 positions scored.'), 'Batch did not finish')
-    check(text().includes('2 games with a mistake Checks your next 3 moves after each deviation'), 'Wrong final count: ' + text())
-
-    // The window counts your own moves.
+    // The window counts your own moves: the second is two plies after the first.
     if (phone) button('Filters').click()
-    choose(windowSelect(), '1')
-    await waitFor(() => text().includes('0 games with a mistake Checks your next 1 move after each deviation'), 'Window 1: ' + text())
-    choose(windowSelect(), '2')
-    await waitFor(() => text().includes('1 game with a mistake Checks your next 2 moves after each deviation'), 'Window 2: ' + text())
     choose(windowSelect(), '3')
-    await waitFor(() => text().includes('2 games with a mistake Checks your next 3 moves after each deviation'), 'Window 3: ' + text())
+    await waitFor(() => rows().length === 3 && flat(status()).startsWith('All scored 7 / 7'), 'Window 3: ' + rows().map(label).join(' | '))
+    check(label(rows()[2])!.endsWith('4.Qxd4 Nc6') && text().includes('3 mistakes in 2 games'), 'Window 3: ' + text())
+    choose(windowSelect(), '1')
+    await waitFor(() => rows().length === 1 && text().includes('1 mistake in 1 game'), 'Window 1: ' + text())
+    choose(windowSelect(), '2')
+    await waitFor(() => rows().length === 2 && text().includes('2 mistakes in 1 game'), 'Window 2: ' + text())
     if (phone) button('View board').click()
 
-    // Keyboard and the mistakes filter.
+    // Keyboard.
     rows()[0].focus()
     rows()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
     await waitFor(() => rows()[1].ariaPressed === 'true' && document.activeElement === rows()[1], 'Arrow keys did not move')
     check(document.querySelector('.position-nav strong')?.textContent === 'Position 2 of 2', 'Wrong position counter')
-    check(rows()[1].innerText.includes('1.e4 c5 2.Nf3 Nc6') && info().innerText.includes('2…Nc6') && games().length === 1, 'Wrong second position')
-    const only = document.querySelector<HTMLInputElement>('.deviation-board .position-ranking input[type=checkbox]')!
-    only.click()
-    await waitFor(() => rows().length === 1 && rows()[0].ariaPressed === 'true', 'Mistake filter failed')
-    only.click()
-    await waitFor(() => rows().length === 2, 'Could not clear the filter')
+    check(flat(info()).includes('You played 4.Ng5 ×1 Mistake −1.40') && !info().querySelector('.add-response'),
+      'A later position offers to add a response: ' + flat(info()))
     rows()[0].click()
     await waitFor(() => rows()[0].ariaPressed === 'true', 'Could not reselect')
 
-    // Adding a response: nothing changes until confirmed.
-    const form = () => info().querySelector<HTMLFormElement>('.add-response form')!
+    // Adding a response right after the deviation: nothing changes until confirmed.
+    const add = () => info().querySelector<HTMLDetailsElement>('.add-response')!
+    add().querySelector('summary')!.click()
+    await waitFor(() => add().open, 'Add a response did not open')
+    const form = () => add().querySelector<HTMLFormElement>('form')!
     const radios = () => Array.from(form().querySelectorAll<HTMLLabelElement>('.dev-choices label'))
-    check(radios().map((l) => l.textContent).join('|') === 'd4 Your move|Bc4 Your move|Another move',
+    check(radios().map((l) => l.textContent).join('|') === 'd4 Your move|Bc4 Your move · mistake|Another move',
       'Wrong response choices: ' + radios().map((l) => l.textContent).join('|'))
+    check(radios()[0].querySelector('input')!.checked, 'The first choice should be a move that wasn’t a mistake')
     check(form().innerText.includes('Repertoire: Mine'), 'Missing target repertoire')
     radios()[2].querySelector('input')!.click()
     await waitFor(() => form().querySelector('.dev-move-input'), 'Missing move field')
     type(form().querySelector<HTMLInputElement>('.dev-move-input')!, 'Qh8')
     button('Add to repertoire…', form()).click()
-    await waitFor(() => info().querySelector('.add-response [role=alert]')?.textContent === 'Enter a legal move for this position.',
+    await waitFor(() => add().querySelector('[role=alert]')?.textContent === 'Enter a legal move for this position.',
       'Illegal move accepted')
     radios()[0].querySelector('input')!.click()
     button('Add to repertoire…', form()).click()
@@ -409,7 +473,7 @@ async function run() {
     checkWidth()
     await snap('confirm')
     button('Cancel', dialog()!).click()
-    await waitFor(() => !dialog() && info().querySelector('.add-response [role=status]')?.textContent === 'Nothing was changed.',
+    await waitFor(() => !dialog() && add().querySelector('[role=status]')?.textContent === 'Nothing was changed.',
       'Cancel did not report')
     check(await readText(kv, 'practice', slot) === BOOK, 'Cancel changed the repertoire')
 
@@ -424,33 +488,33 @@ async function run() {
       'Unexpected chapter: ' + saved)
     check(JSON.stringify(await readProgress(kv, slot)) === JSON.stringify(progress), 'Progress changed')
     check((await readMeta(kv, 'practice', slot))!.fileName === meta!.fileName, 'File name changed')
-    await waitFor(() => text().includes('1 game where your opponent left your repertoire first · 1 deviation at 1 position '),
-      'Review did not refresh: ' + text())
-    check(summary().textContent!.includes('Not counted: 2 games where you left your repertoire first, 3 where your line had ended, 1 that stayed'),
-      'Wrong exclusions after adding: ' + summary().textContent)
+    await waitFor(() => text().includes('Opponent left prep first in 1 of 7 games'), 'Review did not refresh: ' + text())
+    await waitFor(() => !rows().length && /^No mistakes in 2 positions\./.test(flat(document.querySelector('.review-placeholder [role=status]'))),
+      'The answered positions are still listed')
     check(Number(downloads) === 1, 'Adding a move downloaded games')
     checkWidth()
     await snap('added')
 
-    // The same response again is reported, not duplicated: switch back to compare the
-    // position, which is now prepared, through a fresh plan.
+    // The same response again is reported, not duplicated.
     const { planAddition } = await import('../src/practice/addResponse')
     const again = await planAddition(kv, slot, { before: after(['e4', 'e5', 'Nf3']), deviation: 'd6', response: 'd4' })
     check(again.kind === 'duplicate', 'Duplicate not detected')
 
-    // Turning the engine off stops work and shows that nothing is being scored.
-    button('Turn off Stockfish').click()
-    await waitFor(() => text().includes('Stockfish is off.') && button('Turn on Stockfish'), 'Engine did not turn off')
-    button('Turn on Stockfish').click()
-    await waitFor(() => !text().includes('Stockfish is off.'), 'Engine did not turn on')
+    // With Stockfish off, the page offers to turn it on.
+    const { analysis } = await import('../src/engine/analysis')
+    analysis.setEnabled(false)
+    await waitFor(() => Array.from(status()?.querySelectorAll('button') ?? []).some((b) => b.textContent?.trim() === 'Turn on Stockfish'),
+      'Missing the way to turn Stockfish on')
+    button('Turn on Stockfish', status()).click()
+    await waitFor(() => flat(status()).startsWith('All scored 2 / 2'), 'Stockfish did not turn on: ' + flat(status()))
 
     // Leaving the mode releases the engine.
     if (filters().hidden) button('Filters').click()
     await waitFor(() => !filters().hidden, 'Filters did not open')
     button('First departure', filters()).click()
-    await waitFor(() => !document.querySelector('.deviation-view'), 'Deviation view stayed mounted')
+    await waitFor(() => !document.querySelector('.deviation-summary'), 'Deviation view stayed mounted')
     const before = engine.searches.length
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await sleep(100)
     check(engine.searches.length === before, 'Engine kept working after leaving the view')
 
     // ---- a pasted PGN ----------------------------------------------------------------
@@ -464,56 +528,54 @@ async function run() {
     button('Opponent deviations', setup()).click()
     await waitFor(() => formModes()[2].ariaPressed === 'true', 'PGN mode did not switch')
     check(!setup().querySelector('.game-mode'), 'Quiz offered for a PGN in opponent mode')
-    check(setup().querySelector<HTMLSelectElement>('.reply-settings select')!.value === '3', 'Window not shared')
+    check(setup().querySelector<HTMLSelectElement>('.reply-settings select')!.value === '2', 'Window not shared')
     type(setup().querySelector('textarea')!, PGN)
     button('Check PGN', setup()).click()
     const results = () => document.querySelector<HTMLElement>('.game-results')!
     await waitFor(() => results()?.querySelector('.game-player select'), 'Missing player choice')
-    check(results().innerText.includes('Choose your player name to find opponent deviations.'), 'Missing name prompt')
-    choose(results().querySelector<HTMLSelectElement>('.game-player select')!, 'Fixture')
-    await waitFor(() => text().includes('4 games where your opponent left your repertoire first · 5 deviations at 4 positions '),
-      'Wrong PGN count: ' + text())
-    check(!results().querySelector('.game-mode') && !results().querySelector('.checked-games'), 'Departure views shown in opponent mode')
+    // Fixture plays in every game, so the PGN's owner is chosen already.
+    check(results().querySelector<HTMLSelectElement>('.game-player select')!.value === 'Fixture', 'Owner not preselected')
+    await waitFor(() => text().includes('Opponent left prep first in 4 of 4 games'), 'Wrong PGN count: ' + text())
+    check(!results().querySelector('.game-mode') && !results().querySelector('.checked-games:not(.deviation-games)'), 'Departure views shown in opponent mode')
+    await waitFor(() => flat(status()).startsWith('All scored 9 / 9'), 'PGN positions not all scored: ' + flat(status()))
+    // The window runs on through a return to your repertoire (3.Bb5), and a second deviation in
+    // the same game (3…Nf6) has its own moves.
+    check(searchesAt(['e4', 'Nc6', 'Nf3', 'e5']).length > 0 && searchesAt(['e4', 'Nc6', 'Nf3', 'e5', 'Bb5', 'Nf6']).length > 0,
+      'A return to your repertoire or a second deviation was not scored')
+    // The latest mistake first.
+    await waitFor(() => rows().length === 2, 'Expected two PGN positions with a mistake')
+    check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 d5 3.exd5 Qxd5 | 1.e4 e5 2.Nf3 f6', 'Wrong PGN positions: ' + rows().map(label).join(' | '))
     await checkLayout('pgn', phone)
-    const label = (r: HTMLElement) => r.querySelector('.position-label')!.textContent
-    // Most games first, then newest; the two positions from one game keep a fixed order.
-    check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 d5 | 1.e4 Nc6 2.Nf3 e5 3.Bb5 Nf6 | 1.e4 Nc6 | 1.e4 e5 2.Nf3 f6',
-      'Wrong PGN positions: ' + rows().map(label).join(' | '))
-    const link = (href: string) => info().querySelector<HTMLAnchorElement>(`a[href="${href}"]`)
-    const safe = (a: HTMLAnchorElement | null) => !!a && a.target === '_blank' && a.rel.includes('noopener') && a.rel.includes('noreferrer')
-    check(games().length === 2 && safe(link('https://lichess.org/pgnlich1')), 'Missing Lichess link from the PGN')
-    check(games().filter((g) => !g.querySelector('a')).length === 1, 'A game without an id must not link')
-    await snap('pgn')
-
-    // The game returns to your repertoire (3.Bb5 is prepared) and the opponent deviates again.
     const select = async (name: string) => {
       rows().find((r) => label(r) === name)!.click()
       await waitFor(() => rows().find((r) => label(r) === name)?.ariaPressed === 'true', 'Could not select ' + name)
     }
-    await select('1.e4 Nc6')
-    check(safe(link('https://www.chess.com/game/daily/7654321')), 'Missing Chess.com daily link')
-    check(games()[0].innerText.includes('3.Bb5 (prep)') && games()[0].innerText.includes('a later deviation takes over after 2 moves'),
-      'Window did not run into the repertoire: ' + games()[0].innerText)
-    await select('1.e4 Nc6 2.Nf3 e5 3.Bb5 Nf6')
-    check(games()[0].innerText.includes('Deviation 2 in this game, after 3…Nf6') && games()[0].innerText.includes('4.O-O') &&
-      games()[0].innerText.includes('5.Re1'), 'Second deviation in the game missing: ' + games()[0].innerText)
+    const safe = (a: HTMLAnchorElement | null | undefined) => !!a && a.target === '_blank' && a.rel.includes('noopener') && a.rel.includes('noreferrer')
+    games()[0].click()
+    await waitFor(() => info().querySelector('.selected-game'), 'PGN game did not open')
+    check(!info().querySelector('.selected-game a'), 'A game without an id must not link')
+    await snap('pgn')
 
     // A missed forced mate is a mistake, not a pawn loss.
     await select('1.e4 e5 2.Nf3 f6')
-    check(safe(link('https://www.chess.com/game/live/1234567')), 'Missing Chess.com live link')
-    await waitFor(() => games()[0].innerText.includes('Mistake on move 3'), 'Missed mate not flagged: ' + info().innerText)
-    const chip = info().querySelector('.dev-game .first-mistake .dev-chip')!
+    const chip = info().querySelector('.dev-reply .dev-chip')!
     check(chip.textContent === 'Mistake · Missed mate' && !/\d/.test(chip.textContent), 'Mate shown as a pawn loss: ' + chip.textContent)
-    check(/Stockfish\s+Bc4\s+#5 for you/.test(info().innerText), 'Missing the mating move: ' + info().innerText)
+    check(flat(info()).includes('Stockfish 3.Bc4'), 'Missing the mating move: ' + flat(info()))
+    games()[0].click()
+    await waitFor(() => info().querySelector('.selected-game'), 'PGN game did not open')
+    check(safe(info().querySelector<HTMLAnchorElement>('a[href="https://www.chess.com/game/live/1234567"]')), 'Missing Chess.com live link')
     await snap('pgn-mate')
 
     // Adding from a PGN: the same games are compared again with the changed repertoire,
-    // without the PGN. The player, the place in the list and the filter stay.
+    // without the PGN. The player and the place in the list stay.
     const player = () => results().querySelector<HTMLSelectElement>('select')?.value
     const playerBefore = player()
     const at = rows().findIndex((r) => r.ariaPressed === 'true')
-    const choice = radios().find((l) => l.textContent === 'Bc4 Stockfish')!
-    choice.querySelector('input')!.click()
+    add().querySelector('summary')!.click()
+    await waitFor(() => add().open, 'Add a response did not open')
+    check(radios().map((l) => l.textContent).join('|') === 'Nxe5 Your move · mistake|Bc4 Stockfish|Another move',
+      'Wrong PGN choices: ' + radios().map((l) => l.textContent).join('|'))
+    radios().find((l) => l.textContent === 'Bc4 Stockfish')!.querySelector('input')!.click()
     button('Add to repertoire…', form()).click()
     await waitFor(() => dialog(), 'Missing PGN confirmation')
     check(dialog()!.innerText.includes('Full line: 1.e4 e5 2.Nf3 f6 3.Bc4'), 'Wrong PGN confirmation')
@@ -523,9 +585,8 @@ async function run() {
       'Missing PGN notice: ' + notice())
     check((await readText(kv, 'practice', slot))!.includes('[ChapterName "Added in Review · 2…f6 3.Bc4"]'), 'PGN addition not saved')
     await waitFor(() => !rows().some((r) => label(r) === '1.e4 e5 2.Nf3 f6'), 'The answered deviation is still listed')
-    check(text().includes('3 games where your opponent left your repertoire first · 4 deviations at 3 positions ') && !setup(),
-      'Results not compared again: ' + text())
-    check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 d5 | 1.e4 Nc6 2.Nf3 e5 3.Bb5 Nf6 | 1.e4 Nc6', 'Wrong positions after the change')
+    check(text().includes('Opponent left prep first in 3 of 4 games') && !setup(), 'Results not compared again: ' + text())
+    check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 d5 3.exd5 Qxd5', 'Wrong positions after the change')
     check(rows()[Math.min(at, rows().length - 1)].ariaPressed === 'true', 'The selection jumped away from its place')
     check(player() === playerBefore, 'The chosen player changed')
     check(JSON.stringify(await readProgress(kv, slot)) === JSON.stringify(progress), 'Progress changed')
@@ -542,28 +603,35 @@ async function run() {
     button('Find dates', setup()).click()
     await waitFor(() => Array.from(setup().querySelectorAll('button')).some((b) => b.textContent === 'Load games'), 'Dates not found')
     button('Load games', setup()).click()
-    await waitFor(() => text().includes('2 games where your opponent left your repertoire first · 2 deviations at 2 positions '),
-      'Wrong Chess.com count: ' + text())
+    await waitFor(() => text().includes('Opponent left prep first in 2 of 2 games'), 'Wrong Chess.com count: ' + text())
     check(results().innerText.includes('Chess.com · Fixture') && results().innerText.includes('2 processed · 2 checked'), 'Wrong search summary')
+    await waitFor(() => rows().length === 2, 'Expected two Chess.com positions with a mistake')
     await checkLayout('chesscom', phone)
     check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 Nf6 | 1.e4 c5 2.Nf3 e6', 'Wrong Chess.com positions: ' + rows().map(label).join(' | '))
-    check(safe(link('https://www.chess.com/game/live/2223334445')) && games()[0].innerText.includes('Chess.com'), 'Missing Chess.com live game link')
+    games()[0].click()
+    await waitFor(() => info().querySelector('.selected-game'), 'Chess.com game did not open')
+    check(safe(info().querySelector<HTMLAnchorElement>('a[href="https://www.chess.com/game/live/2223334445"]')) && games()[0].innerText.includes('Chess.com'),
+      'Missing Chess.com live game link')
     await snap('chesscom')
     await select('1.e4 c5 2.Nf3 e6')
-    check(safe(link('https://www.chess.com/game/daily/88')), 'Missing Chess.com daily game link')
+    games()[0].click()
+    await waitFor(() => info().querySelector('.selected-game'), 'Chess.com daily game did not open')
+    check(safe(info().querySelector<HTMLAnchorElement>('a[href="https://www.chess.com/game/daily/88"]')), 'Missing Chess.com daily game link')
     check(chessCom.join(' ') === [CC + 'archives', CC + '2025/06', CC + 'archives', CC + '2025/06'].join(' '), 'Unexpected Chess.com requests: ' + chessCom.join(' '))
     check(Number(downloads) === 1, 'Unexpected Lichess download')
 
     // Adding from a search compares the downloaded games again from their kept moves:
     // nothing is downloaded again, and the search form keeps what was typed.
     const requests = chessCom.length
+    add().querySelector('summary')!.click()
+    await waitFor(() => add().open, 'Add a response did not open')
     radios()[0].querySelector('input')!.click()
     button('Add to repertoire…', form()).click()
     await waitFor(() => dialog(), 'Missing search confirmation')
     button('Add move', dialog()!).click()
     await waitFor(() => notice().includes('The games here were compared again with the updated repertoire.'), 'Search results not compared again: ' + notice())
     await waitFor(() => rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 Nf6', 'The answered search deviation is still listed')
-    check(text().includes('1 game where your opponent left your repertoire first · 1 deviation at 1 position '), 'Wrong count after the change: ' + text())
+    check(text().includes('Opponent left prep first in 1 of 2 games'), 'Wrong count after the change: ' + text())
     check(rows()[0].ariaPressed === 'true', 'No position selected after the change')
     check(chessCom.length === requests && Number(downloads) === 1, 'Games were downloaded again')
     window.scrollTo(0, 0)

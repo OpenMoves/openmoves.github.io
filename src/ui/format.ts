@@ -47,6 +47,13 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`
 }
 
+/** "2026-12-17 18:46 local time": the style of the UTC game dates, in this device's time zone. */
+export function localStamp(ms: number): string {
+  const d = new Date(ms)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())} local time`
+}
+
 /** "3 hours ago", or "in 3 hours" for a time still to come. */
 export function timeAgo(ms: number): string {
   const s = Math.round((ms - Date.now()) / 1000)

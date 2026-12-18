@@ -78,12 +78,12 @@ it('shows each count once with a compact breakdown, retaining dates and partial 
   expect(html).toContain('39 processed · 28 checked')
   expect(html.match(/11 skipped/g)).toHaveLength(1)
   expect(html).toMatch(/<summary[^>]*>11 skipped<\/summary>.*Non-standard games/)
-  expect(html).toContain('Last 3 · 0 flagged / 17 positions')
-  expect(html).toMatch(/<details class="game-method">.*game starts \(UTC\).*No Stockfish evaluation.*<\/details>/)
+  expect(html).toContain('Last 3 per position · 0 flagged / 17 positions')
+  expect(html).toMatch(/<details class="game-method">.*Includes repertoire moves\..*game starts \(UTC\).*Compared with your repertoire, not engine-scored\..*<\/details>/)
   const visible = html.replace(/<details[^>]*>.*?<\/details>/gs, '')
   expect(visible).toContain('Partial results. Loading cancelled.')
   expect(visible).toContain('Saved games are unchanged.')
-  expect(visible).toContain('Rare positions may include older games.')
+  expect(visible).not.toContain('Rare positions')
   expect(visible).not.toContain('Full-history scan')
 })
 
@@ -96,8 +96,9 @@ it('keeps the date range, game limit and saved-copy status visible', () => {
       openedLocally: true, savedAt: 1709280000000,
     },
   })
-  expect(html).toContain('2024-02-01 – 2024-02-29 · End dates (UTC)')
-  expect(html).toContain('Saved copy')
+  expect(html).toContain('2024-02-01 – 2024-02-29 UTC · End dates')
+  // The saved time is local, in the same style as the UTC dates.
+  expect(html).toMatch(/Saved copy · 2024-0[23]-\d\d \d\d:\d\d local time/)
   expect(html).toContain('Partial results. Reached the 500-game limit.')
   expect(html).toContain('500 processed · 500 checked · 0 skipped')
 })

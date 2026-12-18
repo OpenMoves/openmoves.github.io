@@ -6,9 +6,9 @@ import { readGameUsername, saveGameUsername } from '../storage/gameUsernames'
 import { store, type PracticeSettings } from '../storage/slots'
 import { Board } from '../ui/Board'
 import { EngineArea, EvalFrame } from '../ui/Evaluation'
-import { sideName } from '../ui/format'
+import { localStamp, sideName } from '../ui/format'
 import type { BookPart } from './DeviationReview'
-import { checkGames, recheckDeviations, singleGame } from './gameCheck'
+import { checkGames, ownerOf, recheckDeviations, singleGame } from './gameCheck'
 import { GameMode } from './GameQuiz'
 import { GameResults, type GameBatch } from './GameResults'
 import { historyInfo, historyKey, removeHistory, type HistoryAction, type HistoryInfo } from './gameHistory'
@@ -197,10 +197,11 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
       controller.signal.throwIfAborted()
       if (rows.length === 1) singleGame(rows) // Surface an invalid single game before opening results.
       setBatch({
-        rows, recent, opponent, quiz, player: '', includeUnnamed: false,
+        rows, recent, opponent, quiz, player: ownerOf(rows), includeUnnamed: false,
         ...opponent && { comparedWith: rep, pgn },
       })
-      setText('')
+      // Kept, so another comparison mode can check the same games without a new upload.
+      setText(pgn.length <= MAX_KEPT_PGN ? pgn : '')
     } catch (err) {
       if (reading.current !== controller) return
       if (controller.signal.aborted) setNotice('PGN check cancelled.')
@@ -317,8 +318,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
         {manual ? (
           <>
             <p>
-              Paste or upload a PGN with one or more games to check against your full <strong>{sideName(color)}</strong>{' '}
-              repertoire. For multiple games, you’ll choose your player name. Games stay in this tab.
+              Check games from a PGN against your <strong>{sideName(color)}</strong> repertoire. Games stay in this tab.
             </p>
             <label className="paste">
               Paste PGN
@@ -408,10 +408,8 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
             {notice && <p role="status">{notice}</p>}
             {recent && (
               <p className="muted">
-                All available standard games as {sideName(color)}. No 500-game cutoff.
-                {' '}{query.provider === 'lichess' ? 'Start' : 'End'} dates in UTC. Large histories may take a while.
-                {query.provider === 'chesscom' && ' Recent games may take time to appear.'}
-                {' '}Your repertoire stays in this browser.
+                Loads all your standard games as {sideName(color)}. Large histories take a while.
+                {query.provider === 'chesscom' && ' Recent games can take time to appear.'}
               </p>
             )}
             {history !== undefined && !finding && !recent && (
@@ -420,7 +418,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
                 <GameDateRange query={query} bounds={history} range={range} disabled={busy} onChange={change} />
                 <p className="muted">
                   Checks up to {gameLimit} finished standard games as {sideName(color)}, newest first.
-                  {query.provider === 'chesscom' && ' Recent games may take time to appear.'}
+                  {query.provider === 'chesscom' && ' Recent games can take time to appear.'}
                 </p>
               </>
             )}
@@ -556,8 +554,8 @@ function HistoryActions({ query, color, recent, hasDates, invalid, onLoad }: {
       {warning && <p className="warn" role="alert">{warning}</p>}
       {matches ? (
         <p role="status">
-          {info.count} processed · Saved {new Date(info.savedAt).toLocaleString()}
-          {!recent && <><br />{info.query.from} – {info.query.to} (UTC){info.limited && ' · 500-game limit'}</>}
+          {info.count} processed · Saved {localStamp(info.savedAt)}
+          {!recent && <><br />{info.query.from} – {info.query.to} UTC{info.limited && ' · 500-game limit'}</>}
         </p>
       ) : canLoad && (
         <p className="muted">{kv.persistent ? 'Games are saved in this browser.' : 'Temporary storage. Games won’t be saved.'}</p>
@@ -597,3 +595,6 @@ function HistoryActions({ query, color, recent, hasDates, invalid, onLoad }: {
     </>
   )
 }
+
+/** Longest PGN kept in the form after a check (characters). Larger files are uploaded again. */
+const MAX_KEPT_PGN = 500_000

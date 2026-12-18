@@ -1,7 +1,7 @@
-// "Only with mistakes" in opponent deviations: only your significant mistakes after the
-// deviation, within your move window, with the existing mistake rules (more than a pawn,
-// missed or allowed mates), later mistakes included, the same mistake counted per game, and
-// unscored moves left out instead of being called good or bad. Synthetic games only.
+// Opponent deviations: the positions where you made a significant mistake in your next few
+// moves after your opponent left your repertoire, with the existing mistake rules (more than a
+// pawn, missed or allowed mates), later mistakes included, each game counted once per position,
+// and unscored moves left out instead of being called good or bad. Synthetic games only.
 
 import { Chess } from 'chess.js'
 import { describe, expect, it } from 'vitest'
@@ -15,11 +15,10 @@ import {
   episodeVerdict,
   evaluationPlan,
   groupDeviations,
-  groupMistakes,
+  rankMistakes,
+  replyPositions,
   type DeviationGroup,
-  type EpisodeVerdict,
   type MoveVerdict,
-  type OpponentDeviation,
   type ReplyMove,
 } from '../src/practice/opponentDeviations'
 import { buildRepertoire, positionKey } from '../src/repertoire'
@@ -73,9 +72,9 @@ async function rows(): Promise<CheckedGame[]> {
   return out
 }
 
-function verdictsFor(groups: DeviationGroup[], window: number) {
+function judgeFor(groups: DeviationGroup[], window: number) {
   const plan = evaluationPlan(groups, window)
-  const judge = (reply: ReplyMove): MoveVerdict => {
+  return (reply: ReplyMove): MoveVerdict => {
     const target = plan.targetOf(reply)
     const spec = RESULTS[positionKey(reply.fen)]
     if (!target || !spec) return assessReply(reply, target, undefined, 'w')
@@ -87,51 +86,53 @@ function verdictsFor(groups: DeviationGroup[], window: number) {
     }
     return assessReply(reply, target, result, 'w')
   }
-  const map = new Map<OpponentDeviation, EpisodeVerdict>()
-  for (const group of groups) for (const { deviation } of group.episodes) map.set(deviation, episodeVerdict(deviation, window, judge))
-  return map
 }
 
-describe('your mistakes after a deviation', () => {
-  it('keeps only your scored mistakes, later ones included, each move once per game', async () => {
+function ranked(groups: DeviationGroup[], window: number) {
+  return rankMistakes(replyPositions(groups, window), judgeFor(groups, window))
+}
+
+describe('your mistakes after a deviation, by position', () => {
+  it('lists each position where you made a scored mistake, later moves included, each game once', async () => {
     const groups = groupDeviations(await rows())
     expect(groups).toHaveLength(1)
-    const [group] = groups
-    expect(group.episodes).toHaveLength(7)
-    const verdicts = verdictsFor(groups, 3)
-    const mine = groupMistakes(group, verdicts)
-    expect(mine.items.map((m) => [m.san, m.games.length, m.games.map((g) => g.nth)])).toEqual([
-      // The same mistake in two games is one item, newest game first.
-      ['Qd1', 2, [3, 3]],
-      // Same count and place after the deviation: a missed mate before a pawn loss.
-      ['Nxe5', 1, [2]],
-      ['Ng5', 1, [2]],
+    expect(groups[0].episodes).toHaveLength(7)
+    const list = ranked(groups, 3)
+    expect(list.map(({ position, mistakes }) => [position.key, mistakes.map((v) => [v.reply.san, v.nth]), position.visits.length])).toEqual([
+      // The same position in two games: two mistakes of two visits, newest game first.
+      [key('e4 e5 Nf3 d6 d4 exd4 Qxd4 Nc6'), [['Qd1', 3], ['Qd1', 3]], 2],
+      // One mistake each: the latest mistake first (a pawn loss newer than the missed mate).
+      [key('e4 e5 Nf3 d6 Bc4 Nf6'), [['Ng5', 2]], 1],
+      [key('e4 e5 Nf3 d6 Bc4 Bg4'), [['Nxe5', 2]], 1],
     ])
-    expect(mine.items[0].games.map((g) => g.row.sourceId)).toEqual(['lichess:later1xx', 'lichess:later2xx'])
-    expect(mine.moves).toBe(4)
-    expect(mine.games).toBe(4)
-    expect(mine.items[0].verdict).toMatchObject({ status: 'scored', mistake: true, loss: 110, mate: null, best: { san: 'Qe3' } })
-    expect(mine.items[1].verdict).toMatchObject({ mistake: true, loss: null, mate: 'misses mate', best: { san: 'h3', score: { mate: 7 } } })
+    expect(list[0].mistakes.map((v) => v.row.sourceId)).toEqual(['lichess:later1xx', 'lichess:later2xx'])
+    const judge = judgeFor(groups, 3)
+    expect(judge(list[0].mistakes[0].reply)).toMatchObject({ status: 'scored', mistake: true, loss: 110, mate: null, best: { san: 'Qe3' } })
+    expect(judge(list[2].mistakes[0].reply)).toMatchObject({ mistake: true, loss: null, mate: 'misses mate', best: { san: 'h3', score: { mate: 7 } } })
     // The board shows the position before your move, from the game, with the moves since the deviation.
-    const game = mine.items[0].games[0]
-    expect(positionKey(mine.items[0].fen)).toBe(key('e4 e5 Nf3 d6 d4 exd4 Qxd4 Nc6'))
-    expect(game.row.result.moves.slice(game.deviation.ply, game.reply.ply + 1).map((m) => m.san))
+    const visit = list[0].mistakes[0]
+    expect(positionKey(list[0].position.fen)).toBe(key('e4 e5 Nf3 d6 d4 exd4 Qxd4 Nc6'))
+    expect(visit.row.result.moves.slice(visit.deviation.ply, visit.reply.ply + 1).map((m) => m.san))
       .toEqual(['d6', 'd4', 'exd4', 'Qxd4', 'Nc6', 'Qd1'])
-    expect(game.row.result.moves[game.reply.ply - 1]).toMatchObject({ san: 'Nc6', from: 'b8', to: 'c6' })
-    // Good replies, unscored moves and pending positions are neither shown nor called good.
-    expect(countStatuses(group.episodes.map(({ deviation }) => verdicts.get(deviation)!)))
-      .toEqual({ mistake: 4, clean: 1, pending: 1, unscored: 1, none: 0 })
-    const shown = new Set(mine.items.flatMap((m) => m.games.map((g) => g.row.sourceId)))
+    expect(visit.row.result.moves[visit.reply.ply - 1]).toMatchObject({ san: 'Nc6', from: 'b8', to: 'c6' })
+    // Good replies, unscored moves and pending positions never flag a position.
+    const verdicts = groups[0].episodes.map(({ deviation }) => episodeVerdict(deviation, 3, judge))
+    expect(countStatuses(verdicts)).toEqual({ mistake: 4, clean: 1, pending: 1, unscored: 1, none: 0 })
+    const shown = new Set(list.flatMap((m) => m.mistakes.map((v) => v.row.sourceId)))
     expect([...shown].sort()).toEqual(['lichess:later1xx', 'lichess:later2xx', 'lichess:matexxxx', 'lichess:secondxx'])
+    // The first position after the deviation was reached in every game, without a mistake.
+    const positions = replyPositions(groups, 3)
+    expect(positions.find((p) => p.key === key('e4 e5 Nf3 d6'))?.visits).toHaveLength(7)
   })
 
   it('honours the move window: a mistake beyond it is not shown or counted', async () => {
     const groups = groupDeviations(await rows())
-    const two = groupMistakes(groups[0], verdictsFor(groups, 2))
-    expect(two.items.map((m) => m.san)).toEqual(['Nxe5', 'Ng5'])
-    expect([two.moves, two.games]).toEqual([2, 2])
-    const one = groupMistakes(groups[0], verdictsFor(groups, 1))
-    expect(one).toEqual({ items: [], moves: 0, games: 0 })
+    expect(ranked(groups, 2).map(({ mistakes }) => mistakes.map((v) => v.reply.san))).toEqual([['Ng5'], ['Nxe5']])
+    expect(ranked(groups, 1)).toEqual([])
+    // Your second move after the deviation is two plies after the first, and so on.
+    const plies = (window: number) => replyPositions(groups, window).flatMap((p) => p.visits.map((v) => v.reply.ply - v.deviation.ply))
+    expect([...new Set(plies(1))]).toEqual([1])
+    expect([...new Set(plies(3))].sort()).toEqual([1, 3, 5])
   })
 
   it('counts every mistake of a game in its window, not only the first', async () => {
@@ -142,9 +143,8 @@ describe('your mistakes after a deviation', () => {
     const g7 = key('e4 e5 Nf3 d6 Bc4 Nf6 Ng5 Be7')
     RESULTS[g7] = { moves: { d1f3: -300 }, best: ['g5f7', 50] }
     try {
-      const mine = groupMistakes(groups[0], verdictsFor(groups, 3))
-      expect(mine.items.map((m) => [m.san, m.games[0].nth])).toEqual([['Ng5', 2], ['Qf3', 3]])
-      expect([mine.moves, mine.games]).toEqual([2, 1])
+      const list = ranked(groups, 3)
+      expect(list.map(({ mistakes }) => mistakes.map((v) => [v.reply.san, v.nth]))).toEqual([[['Ng5', 2]], [['Qf3', 3]]])
     } finally {
       delete RESULTS[g7]
     }

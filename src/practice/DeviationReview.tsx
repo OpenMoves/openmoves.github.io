@@ -1,48 +1,49 @@
-// Review: positions where your opponent left your repertoire first, and how your next few
-// moves went. Viewing and scoring never change a repertoire. Adding a response is a
-// separate, confirmed step (see addResponse.ts).
+// Review: your mistakes after your opponent left your repertoire first. Laid out like Last few
+// encounters: the positions where you made a mistake, most mistakes first, with the board, your
+// moves and Stockfish's, and the games that reached each position. You can play a move on the
+// board: Stockfish judges it like the moves from your games. Viewing, playing and scoring never
+// change a repertoire. Adding a response is a separate, confirmed step (see addResponse.ts).
 
-import { Chess } from 'chess.js'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { DEPTHS, useAnalysis, type Target } from '../engine/analysis'
+import { Chess, type Move } from 'chess.js'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { TrainingBoard } from '../board/TrainingBoard'
+import { useAnalysis, type Target } from '../engine/analysis'
 import { formatScore } from '../engine/score'
 import type { Color } from '../pgn/types'
-import { getLive, type Repertoire } from '../repertoire'
+import { getLive, type PNode, type Repertoire } from '../repertoire'
 import { StaleDataError } from '../storage/kv'
 import { store, type PracticeSettings, type Slot } from '../storage/slots'
-import { Board, type BoardArrow } from '../ui/Board'
+import { Arrow, type BoardArrow } from '../ui/Board'
 import { ask } from '../ui/dialogs'
-import { EngineArea, EvalFrame } from '../ui/Evaluation'
-import { lineText, moveText, plural, shortLineText, sideName } from '../ui/format'
+import { BoardEngine, EvalFrame } from '../ui/Evaluation'
+import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { NextButton } from '../ui/NextButton'
+import { Tip } from '../ui/Tip'
 import { AdditionError, applyAddition, planAddition, type AdditionPlan, type Note } from './addResponse'
+import { MoveEntry } from './Continuation'
 import type { CheckedGame } from './gameCheck'
-import { providers } from './gameSources'
 import {
   assessReply,
-  countStatuses,
-  deviationRows,
-  episodeVerdict,
   evaluationPlan,
   gameLink,
-  gameStatus,
   groupDeviations,
-  groupMistakes,
   MISTAKE_CP,
   preparedReplies,
+  rankMistakes,
+  replyPositions,
   scanCounts,
-  type DeviationGroup,
-  type EpisodeVerdict,
-  type GameStatus,
-  type GroupCounts,
-  type GroupMistakes,
+  SCORE_DEPTHS,
+  type Counted,
   type MateChange,
-  type MistakeGame,
-  type MistakeItem,
   type MoveVerdict,
-  type OpponentDeviation,
+  type PlayedMove,
+  type PositionMistakes,
   type ReplyMove,
+  type ReplyVisit,
 } from './opponentDeviations'
+import { useScoreDepth } from './ReviewOptions'
+import { gameLabel, StartingBoard } from './reviewParts'
+import { playMove, unlockAudio } from './sound'
 
 export interface BookPart {
   slot: Slot
@@ -59,24 +60,25 @@ interface Props {
   /** Set while games are still being read or compared. */
   loading?: string
   partial?: string
-  /** Warnings and errors, shown below the board and above the positions. */
-  notices?: React.ReactNode
+  /** Warnings and errors, shown below the board. */
+  notices?: ReactNode
   /** The selected repertoires, each on its own, for adding a response. */
   parts: BookPart[]
   /** After a response was saved. The rows shown were checked before it. */
   onAdded(message: string): void
+  /** Saved games: their name. These results then fill Review's stage, with the summary and the
+   * games below the board. Without it (a PGN or custom search), they sit in its results panel. */
+  label?: string
 }
 
-/** Positions scored per press of "Score". Each takes two searches. */
-export const SCORE_BATCH = 40
-/** The selected position's own games are scored while it is on screen, up to this many positions. */
-const VIEW_LIMIT = 24
-const GAME_LIMIT = 12
+/** Positions handed to Stockfish at a time, most urgent first. The rest follow as these finish. */
+const AHEAD = 24
 
 const done = (engine: ReturnType<typeof useAnalysis>, t: Target) => {
   const a = engine.get(t)
   return !!a && a.movesDone && a.bestDone
 }
+const targetKey = (t: Target) => t.depth + '|' + t.fen + '|' + t.moves.join(',')
 
 function pawns(cp: number) {
   return (cp / 100).toFixed(cp < 1000 ? 2 : 1)
@@ -118,35 +120,17 @@ function VerdictChip({ verdict }: { verdict: MoveVerdict }) {
   )
 }
 
-function opponentOf(row: CheckedGame, color: Color) {
-  return (color === 'w' ? row.black : row.white) || 'Unknown opponent'
-}
-
 const day = (row: CheckedGame) => row.time == null ? 'Date unknown' : row.date.slice(0, 10)
 
-function stopText(v: EpisodeVerdict) {
-  if (v.stop === 'window' || !v.replies.length) return ''
-  const checked = plural(v.replies.length, 'move')
-  return v.stop === 'next' ? ` · a later deviation takes over after ${checked}` : ` · game ended after ${checked}`
+function dates(visits: readonly ReplyVisit[]) {
+  const newest = day(visits[0].row)
+  const oldest = day(visits[visits.length - 1].row)
+  return newest === oldest ? newest : oldest + ' – ' + newest
 }
 
-const STATUS_TEXT: Record<Exclude<GameStatus, 'mistake'>, string> = {
-  clean: 'No mistake', pending: 'Not scored yet', unscored: 'No usable score', none: 'No moves to check',
-}
-
-/** A ranked position's state. Unscored moves are neither good nor bad, so they are named. */
-function rowStatus(stat: GroupCounts, mine: GroupMistakes): string {
-  if (mine.moves) return plural(mine.moves, 'mistake') + (stat.pending ? ' · not all scored' : '')
-  if (stat.pending) return stat.clean || stat.unscored ? 'Partly scored' : 'Not scored yet'
-  if (stat.unscored) return stat.clean ? 'No mistakes · some without a score' : 'No usable score'
-  return stat.clean ? 'No mistakes' : 'No moves to check'
-}
-
-const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth', 'ninth', 'tenth']
-
-function nthText(nth: number) {
-  return `your ${ORDINAL[nth - 1] ?? nth + 'th'} move after the deviation`
-}
+/** The moves that led to the position, from one game. */
+const lineTo = (visit: ReplyVisit) => shortLineText(visit.row.result.moves.slice(0, visit.reply.ply))
+const visitId = (visit: ReplyVisit) => (visit.row.sourceId ?? 'game ' + visit.row.number) + ':' + visit.reply.ply
 
 function noteText(note: Note): string {
   switch (note.kind) {
@@ -159,577 +143,592 @@ function noteText(note: Note): string {
   }
 }
 
-export function OpponentDeviations({ rows, color, window, settings, loading, partial, notices, parts, onAdded }: Props) {
+interface MoveHere {
+  uci: string
+  san: string
+  moveNo: number
+  count: number
+  verdict: MoveVerdict
+}
+
+/** Your moves in a position, most games first, each with Stockfish's verdict. */
+function movesAt(visits: readonly ReplyVisit[], judge: (reply: ReplyMove) => MoveVerdict): MoveHere[] {
+  const moves = new Map<string, MoveHere>()
+  for (const { reply } of visits) {
+    const move = moves.get(reply.uci)
+    if (move) move.count++
+    else moves.set(reply.uci, { uci: reply.uci, san: reply.san, moveNo: reply.moveNo, count: 1, verdict: judge(reply) })
+  }
+  return [...moves.values()].sort((a, b) => b.count - a.count)
+}
+
+type Entry = { before: PNode; played: PlayedMove }
+
+/** Where your opponent left your repertoire on the way to these visits, most games first. */
+function deviationsOf(visits: readonly ReplyVisit[]): Counted<Entry>[] {
+  const entries = new Map<string, Counted<Entry>>()
+  for (const { deviation } of visits) {
+    const key = deviation.before.key + '|' + deviation.played.san
+    const entry = entries.get(key)
+    if (entry) entry.count++
+    else entries.set(key, { value: { before: deviation.before, played: deviation.played }, count: 1 })
+  }
+  return [...entries.values()].sort((a, b) => b.count - a.count)
+}
+
+export function OpponentDeviations({ rows, color, window, settings, loading, partial, notices, parts, onAdded, label }: Props) {
   const engine = useAnalysis()
   const version = engine.getVersion()
+  const scoring = useScoreDepth()
   const groups = useMemo(() => groupDeviations(rows), [rows])
   const counts = useMemo(() => scanCounts(rows), [rows])
+  const positions = useMemo(() => replyPositions(groups, window), [groups, window])
   // The position on screen, and its place in the list for when it has gone (a response was
   // added there): the next one takes its place instead of jumping back to the first.
   const [chosen, setChosen] = useState<{ key: string; at: number }>()
-  const [onlyMistakes, setOnlyMistakes] = useState(false)
-  const [run, setRun] = useState<Target[] | null>(null)
-  const plan = useMemo(() => evaluationPlan(groups, window, chosen?.key), [groups, window, chosen])
+  // A game opened from the list: its move alone on the board.
+  const [pinned, setPinned] = useState<string>()
+  const [paused, setPaused] = useState(false)
+  // A move you play on the board that no game of yours played there: Stockfish checks it.
+  const [trying, setTrying] = useState<{ key: string; uci: string } | null>(null)
+  const plan = useMemo(() => evaluationPlan(groups, window, chosen?.key, scoring.depth),
+    [groups, window, chosen?.key, scoring.depth])
 
-  const verdicts = useMemo(() => {
+  const { judge, ranked } = useMemo(() => {
     const judge = (reply: ReplyMove) => {
       const target = plan.targetOf(reply)
       return assessReply(reply, target, target && engine.get(target), color)
     }
-    const episodes = new Map<OpponentDeviation, EpisodeVerdict>()
-    const stats = new Map<DeviationGroup, GroupCounts>()
-    for (const group of groups) {
-      const list = group.episodes.map(({ deviation }) => {
-        const v = episodeVerdict(deviation, window, judge)
-        episodes.set(deviation, v)
-        return v
-      })
-      stats.set(group, countStatuses(list))
-    }
-    const mistakes = new Map<DeviationGroup, GroupMistakes>()
-    for (const group of groups) mistakes.set(group, groupMistakes(group, episodes))
-    // A game counts once, with its most serious result across its deviations.
-    const games: GroupCounts = { mistake: 0, clean: 0, pending: 0, unscored: 0, none: 0 }
-    for (const row of deviationRows(rows)) games[gameStatus(row.deviation.episodes.map((d) => episodes.get(d)!))]++
-    return { episodes, stats, mistakes, games, judge }
+    return { judge, ranked: rankMistakes(positions, judge) }
     // `version` changes whenever Stockfish reports.
-  }, [rows, groups, plan, window, color, engine, version])
+  }, [plan, positions, color, engine, version])
 
-  // With "Only with mistakes", the view is about your graded mistakes: positions with one,
-  // and in them only your mistakes, not your other replies.
-  const visible = onlyMistakes ? groups.filter((g) => verdicts.mistakes.get(g)!.items.length > 0) : groups
-  const found = visible.findIndex((g) => g.key === chosen?.key)
-  const index = found >= 0 ? found : Math.max(0, Math.min(chosen?.at ?? 0, visible.length - 1))
-  const group = visible[index] as DeviationGroup | undefined
-  const totals = verdicts.games
+  const found = ranked.findIndex((m) => m.position.key === chosen?.key)
+  const index = found >= 0 ? found : Math.max(0, Math.min(chosen?.at ?? 0, ranked.length - 1))
+  const current = ranked[index] as PositionMistakes | undefined
+  const active = useRef<HTMLButtonElement>(null)
+  // Keeps the selected row in view when the list scrolls, as in Last few encounters.
+  useLayoutEffect(() => {
+    const row = active.current
+    const list = row?.parentElement
+    if (!row || !list) return
+    if (row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = row.offsetTop
+  }, [current?.position.key])
+  // The first position found stays on the board while scoring finds and reorders others.
+  useEffect(() => {
+    if (current && (current.position.key !== chosen?.key || index !== chosen.at)) setChosen({ key: current.position.key, at: index })
+  }, [current, chosen, index])
 
-  // What Stockfish works on: the position on screen, then a batch you asked for.
-  const viewing = useMemo(() => {
-    if (!group) return []
-    const seen = new Set<string>()
-    const list: Target[] = []
-    for (const { deviation } of group.episodes) {
-      for (const reply of deviation.replies.slice(0, window)) {
-        const target = plan.targetOf(reply)
-        if (target && !seen.has(target.fen)) {
-          seen.add(target.fen)
-          list.push(target)
-        }
-      }
-    }
-    return list.slice(0, VIEW_LIMIT)
-  }, [group, plan, window])
-  const pending = engine.enabled ? [...new Set([...viewing, ...(run ?? [])])].filter((t) => !done(engine, t)) : []
-  const focusKey = pending.map((t) => t.fen + '|' + t.moves.join(',')).join('\n') + '|' + engine.depth
-  const latest = useRef(pending)
-  latest.current = pending
+  // Your moves on the board are judged like the moves from your games, at the same depth.
+  const main = current && plan.targetOf(current.position.visits[0].reply)
+  const trialOf = (uci: string): Target | undefined => main && { fen: main.fen, moves: [uci], depth: scoring.depth }
+  function verdictOf(uci: string): MoveVerdict {
+    const reply = { ...current!.position.visits[0].reply, uci }
+    if (main?.moves.includes(uci)) return judge(reply)
+    const target = trialOf(uci)
+    return assessReply(reply, target, target && engine.get(target), color)
+  }
+  const trial = trying && trying.key === current?.position.key && !main?.moves.includes(trying.uci)
+    ? trialOf(trying.uci) : undefined
+
+  // Stockfish scores every position in the window, a few at a time, until you stop it. A move
+  // you play goes first, also while scoring is stopped.
+  const left = engine.enabled ? plan.targets.filter((t) => !done(engine, t)) : plan.targets
+  const running = engine.enabled && !paused && left.length > 0 && engine.status !== 'failed'
+  const checking = engine.enabled && trial && !done(engine, trial) ? [trial] : []
+  const work = [...checking, ...(running ? left.slice(0, AHEAD) : [])]
+  const focusKey = work.map(targetKey).join('\n')
+  const latest = useRef(work)
+  latest.current = work
   useEffect(() => {
     engine.focus(latest.current)
   }, [engine, focusKey])
   useEffect(() => () => engine.focus([]), [engine])
-  const runLeft = run ? run.filter((t) => !done(engine, t)).length : 0
-  const unscored = plan.targets.filter((t) => !done(engine, t)).length
-  const running = !!run && runLeft > 0
-  const scoreNext = () => setRun(plan.targets.filter((t) => !done(engine, t)).slice(0, SCORE_BATCH))
+
+  const mistakes = ranked.reduce((n, m) => n + m.mistakes.length, 0)
+  const mistakeGames = new Set(ranked.flatMap((m) => m.mistakes.map((v) => v.row.sourceId ?? 'game ' + v.row.number))).size
+  const status = (
+    <ScoreStatus total={plan.targets.length} left={left.length} paused={paused} depth={scoring.depth}
+      onDepth={scoring.onChange} onPause={() => setPaused(true)} onResume={() => setPaused(false)} />
+  )
 
   function select(next: number) {
-    const target = visible[next]
-    if (target) setChosen({ key: target.key, at: next })
+    const target = ranked[next]
+    if (!target) return
+    setChosen({ key: target.position.key, at: next })
+    setPinned(undefined)
+    setTrying(null)
   }
 
   const summary = (
-    <section className="card game-summary-card deviation-summary" aria-label="Opponent deviations summary">
-      <div className="game-summary">
-        <h2>Opponent deviations</h2>
-        {loading ? <span className="live-label small">{loading}</span>
-          : partial ? <span className="partial-label small" title={partial}>Partial</span> : null}
-      </div>
-      <p>
-        <strong>{plural(counts.opponent, 'game')}</strong> where your opponent left your repertoire first
-        {groups.length ? <> · {plural(counts.episodes, 'deviation')} at {plural(groups.length, 'position')}</> : null}
+    <div className="card study-panel game-summary-card deviation-summary">
+      {label && <div className="game-summary"><strong>{label}</strong></div>}
+      <p role="status" className="game-counts">
+        {loading && <strong>{loading.startsWith('Loading') ? loading : 'Loading ' + loading}… </strong>}
+        Opponent left prep first in {counts.opponent} of {plural(counts.games, 'game')}
       </p>
-      {counts.opponent > 0 && (
-        <p>
-          <strong>{plural(totals.mistake, 'game')}</strong> with a mistake
-          {totals.pending ? <> · {totals.pending} not scored yet</> : null}
-          {totals.unscored ? <> · {totals.unscored} without a usable score</> : null}
-        </p>
-      )}
-      <p className="muted small">
-        Checks your next {plural(window, 'move')} after each deviation against Stockfish. More than {pawns(MISTAKE_CP)} pawn
-        worse is a mistake. Your opponent’s move is not scored.
-      </p>
-      <p className="muted small">
-        Not counted: {plural(counts.own, 'game')} where you left your repertoire first, {counts.end} where your
-        line had ended, {counts.covered} that stayed in it{counts.unrelated ? <>, {counts.unrelated} that never reached it</> : null}.
-      </p>
-      <EngineControls total={plan.targets.length} unscored={unscored} runLeft={runLeft} running={running}
-        onScore={scoreNext} onStop={() => setRun(null)} />
-    </section>
+      {mistakes > 0 && <p>{plural(mistakes, 'mistake')} in {plural(mistakeGames, 'game')}</p>}
+    </div>
   )
 
-  if (!groups.length) {
-    return (
-      <div className="deviation-view">
-        {summary}
-        <p className="muted" role="status">
-          {loading ? 'Looking for opponent deviations…' : 'No games where your opponent left your repertoire first.'}
-        </p>
-        {notices}
-      </div>
+  let board: ReactNode
+  let games: ReactNode = null
+  if (!current) {
+    const empty = !counts.opponent ? loading ? 'Looking for opponent deviations…' : 'No games where your opponent left prep first.'
+      : !plan.targets.length ? 'No moves of yours to check.'
+      : !engine.enabled ? null
+      : left.length ? 'No mistakes found so far.'
+      : `No mistakes in ${plural(plan.targets.length, 'position')}.`
+    board = (
+      <StartingBoard color={color} settings={settings} notices={notices} actions={plan.targets.length > 0 && status}>
+        {empty}
+      </StartingBoard>
+    )
+  } else {
+    const pin = current.position.visits.find((v) => visitId(v) === pinned)
+    board = (
+      <MistakeBoard item={current} index={index} total={ranked.length} color={color}
+        settings={settings} judge={judge} pinned={pin} onPin={(v) => setPinned(v && visitId(v))} parts={parts} onAdded={onAdded}
+        verdictOf={verdictOf} onTry={(uci) => {
+          const key = current.position.key
+          setTrying((was) => uci === null ? null : was?.key === key && was.uci === uci ? was : { key, uci })
+        }}
+        notices={notices} onSelect={select} ranking={(slot) => (
+        <section className="card position-ranking">
+          {/* BoardEngine puts the Evaluation here on wide layouts. */}
+          <div className="engine-slot" ref={slot} />
+          <div className="game-summary">
+            <h2>Mistakes</h2>
+            {loading ? <span className="live-label small">In progress</span> : partial
+              ? <span className="partial-label small" title={partial}>Partial</span>
+              : <span className="muted small">Most mistakes first</span>}
+          </div>
+          <div className="game-rows departure-groups" role="group" aria-label="Ranked positions"
+            aria-description="Use the arrow keys to select a position, or Home and End to jump to the first or last.">
+            {ranked.map(({ position, mistakes }, i) => (
+              <button key={position.key} type="button" className="game-row" aria-pressed={i === index}
+                ref={i === index ? active : null} tabIndex={i === index ? 0 : -1} onClick={() => select(i)}
+                onKeyDown={(e) => {
+                  const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]
+                  const jump = e.key === 'Home' ? 0 : e.key === 'End' ? ranked.length - 1 : step === undefined ? null : i + step
+                  if (jump === null || !ranked[jump]) return
+                  e.preventDefault()
+                  select(jump)
+                  requestAnimationFrame(() => active.current?.focus())
+                }}>
+                <span className="muted">{i + 1}.</span>
+                <span>
+                  <span className="position-label">{lineTo(mistakes[0])}</span>
+                  <span className="position-dates muted small"><span>Last mistake · </span><span>{day(mistakes[0].row)}</span></span>
+                </span>
+                <strong>{mistakes.length} of {position.visits.length}</strong>
+              </button>
+            ))}
+          </div>
+          {status}
+          <p className="muted small mistake-rule">
+            Your next {plural(window, 'move')} after each opponent deviation.{' '}
+            <Tip label="What counts as a mistake">
+              More than {pawns(MISTAKE_CP).replace(/\.00$/, '')} pawn worse than Stockfish’s best move, or a missed or allowed forced mate.
+            </Tip>
+          </p>
+        </section>
+      )} />
+    )
+    games = (
+      <GameList visits={current.position.visits} color={color} judge={judge} pinned={pin}
+        onPin={(v) => setPinned(visitId(v))} />
     )
   }
 
-  // Board first: on a phone the position comes before the summary, details and list.
+  // Saved games fill the stage like the other modes: the board, then the summary and the games.
+  // In a PGN search, the search's own summary is beside these.
+  if (label) {
+    return (
+      <div className="study-panel game-results deviation-results">
+        <div className="analysis-panel">{board}</div>
+        {summary}
+        {games}
+      </div>
+    )
+  }
   return (
-    <div className="deviation-view">
-      <section className="departure-board deviation-board" aria-label="Opponent deviations">
-        {group && (
+    <>
+      {board}
+      {summary}
+      {games}
+    </>
+  )
+}
+
+function MistakeBoard({ item, index, total, color, settings, judge, pinned, onPin, parts, onAdded, verdictOf, onTry, notices, onSelect, ranking }: {
+  item: PositionMistakes
+  index: number
+  total: number
+  color: Color
+  settings?: PracticeSettings
+  judge(reply: ReplyMove): MoveVerdict
+  pinned?: ReplyVisit
+  onPin(visit: ReplyVisit | undefined): void
+  parts: BookPart[]
+  onAdded(message: string): void
+  /** Stockfish's verdict on a move (UCI) played here. */
+  verdictOf(uci: string): MoveVerdict
+  /** A move you played that waits for Stockfish, or null. */
+  onTry(uci: string | null): void
+  notices?: ReactNode
+  onSelect(index: number): void
+  /** The list of positions, with a place at its top for the Evaluation on wide layouts. */
+  ranking(slot: (element: HTMLDivElement | null) => void): ReactNode
+}) {
+  const [arrowsOn, setArrowsOn] = useState(true)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  const { position, mistakes } = item
+  const visits = position.visits
+  const shown = pinned ?? visits[0]
+  const fen = shown.reply.fen
+  const before = shown.row.result.moves[shown.reply.ply - 1]
+  const moves = movesAt(visits, judge)
+  const scored = moves.map((m) => m.verdict).find((v) => v.status === 'scored')
+  const best = scored?.status === 'scored' ? scored.best : null
+  const arrows: BoardArrow[] = []
+  if (arrowsOn) {
+    for (const m of pinned ? moves.filter((m) => m.uci === pinned.reply.uci) : moves) {
+      if (m.uci === best?.uci) continue
+      arrows.push({ key: 'p' + m.uci, from: m.uci.slice(0, 2), to: m.uci.slice(2, 4), tone: m.verdict.mistake ? 'mistake' : 'played' })
+    }
+    if (best) arrows.push({ key: 'e' + best.uci, from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), tone: 'engine' })
+  }
+  const last = index === total - 1
+  const first = visits.filter((v) => v.nth === 1)
+  const sound = () => {
+    if (settings?.sound !== false) unlockAudio(settings?.soundSet)
+  }
+
+  function showGames() {
+    const heading = document.querySelector<HTMLElement>('.deviation-games h2')
+    heading?.focus()
+    heading?.scrollIntoView({ block: 'start' })
+  }
+
+  return (
+    <section className="departure-board deviation-board" aria-label="Your mistakes after opponent deviations">
+      <div className="position-nav">
+        <button className="btn" aria-label="Previous position" aria-disabled={index <= 0} onClick={() => onSelect(index - 1)}>
+          ← Prev
+        </button>
+        <strong aria-live="polite">Position {index + 1} of {total}</strong>
+        <NextButton positionKey={position.key} className={last ? 'btn' : 'btn primary'} aria-label="Next position"
+          aria-disabled={last} onClick={last ? undefined : () => onSelect(index + 1)}>
+          Next →
+        </NextButton>
+      </div>
+      <TryMove key={position.key + '|' + (pinned ? visitId(pinned) : '')} fen={fen} color={color} settings={settings}
+        before={before && { from: before.from, to: before.to }} verdictOf={verdictOf} onTry={onTry}>
+        {({ board, fen: boardFen, busy, done, feedback, play, replay }) => (
           <>
-            <div className="position-nav">
-              <button className="btn" aria-label="Previous position" aria-disabled={index <= 0} onClick={() => select(index - 1)}>
-                ← Prev
-              </button>
-              <strong aria-live="polite">Position {index + 1} of {visible.length}</strong>
-              <NextButton positionKey={group.key} className={index === visible.length - 1 ? 'btn' : 'btn primary'}
-                aria-label="Next position" aria-disabled={index === visible.length - 1}
-                onClick={index === visible.length - 1 ? undefined : () => select(index + 1)}>
-                Next →
-              </NextButton>
+            <div className="position-diagram" onPointerDownCapture={sound} onKeyDownCapture={sound}>
+              <EvalFrame area="analysis" fen={boardFen} orientation={color}>
+                <div role="group" className="analysis-board" aria-label={`Position ${index + 1}, ${sideName(color)} to move · ${lineTo(shown)}`}>
+                  {board}
+                  {!busy && arrows.length > 0 && (
+                    <svg className="analysis-arrows" viewBox="0 0 800 800" aria-hidden="true">
+                      {arrows.map((a) => <Arrow key={a.key} a={a} orientation={color} />)}
+                    </svg>
+                  )}
+                </div>
+              </EvalFrame>
+              <BoardEngine area="analysis" fen={boardFen} slot={slot} />
             </div>
-            <GroupDetail key={group.key} group={group} color={color} settings={settings} window={window}
-              verdicts={verdicts.episodes} judge={verdicts.judge} stat={verdicts.stats.get(group)!}
-              mistakes={onlyMistakes ? verdicts.mistakes.get(group)! : null} parts={parts} onAdded={onAdded}>
-              {summary}
-            </GroupDetail>
+            <section className="card study-panel departure-info deviation-info">
+              <div className="position-tools">
+                <div className="game-summary">
+                  <button className="link" onClick={showGames}>
+                    {plural(mistakes.length, 'mistake')} in {plural(visits.length, 'game')} ↓
+                  </button>
+                </div>
+                {!busy && (
+                  <button className="link arrow-switch" aria-pressed={arrowsOn} onClick={() => setArrowsOn(!arrowsOn)}>
+                    <span aria-hidden="true">↗</span> Arrows
+                  </button>
+                )}
+              </div>
+              <div className="analysis-feedback" aria-live="polite">{feedback}</div>
+              {done ? (
+                <button className="btn" onClick={replay}>Play again</button>
+              ) : (
+                <MoveEntry entry={{ open: keyboardOpen, setOpen: setKeyboardOpen }} fen={fen} busy={busy} onPlay={(move) => {
+                  sound()
+                  play(move)
+                }} />
+              )}
+              {pinned ? (
+                <PinnedGame visit={pinned} verdict={judge(pinned.reply)} onClose={() => onPin(undefined)} />
+              ) : (
+                <>
+                  <p className="muted">{lineTo(visits[0])} · {dates(visits)}</p>
+                  <div className="departure-moves">
+                    <span>You played</span>
+                    {moves.map((m) => (
+                      <strong key={m.uci} className="dev-reply">
+                        {moveText({ san: m.san, color, moveNo: m.moveNo })} <span className="muted">×{m.count}</span>{' '}
+                        <VerdictChip verdict={m.verdict} />
+                      </strong>
+                    ))}
+                  </div>
+                </>
+              )}
+              {best && (
+                <div className="departure-moves prepared">
+                  <span>Stockfish</span>
+                  <strong className="engine-move">{moveText({ san: best.san, color, moveNo: shown.reply.moveNo })}</strong>
+                </div>
+              )}
+              <div className="departure-moves">
+                <span>Deviation</span>
+                {deviationsOf(pinned ? [pinned] : visits).map(({ value, count }) => (
+                  <div key={value.before.key + value.played.san} className="dev-left">
+                    <strong>{moveText(value.played)}</strong>
+                    {!pinned && visits.length > 1 && <span className="muted"> ×{count}</span>}
+                    <span className="muted"> instead of {preparedReplies(value.before).map((m) => moveText(m)).join(', ')}</span>
+                  </div>
+                ))}
+              </div>
+              {first.length > 0 && (
+                <AddResponse key={position.key} fen={position.fen} entries={deviationsOf(first)} color={color} best={best} moves={moves}
+                  parts={parts} onAdded={onAdded} />
+              )}
+            </section>
           </>
         )}
-        {!group && summary}
-        {notices && <div className="board-notices">{notices}</div>}
-        <section className="card position-ranking">
-          <div className="game-summary">
-            <h2>Positions</h2>
-            <label className="check small">
-              <input type="checkbox" checked={onlyMistakes} onChange={(e) => setOnlyMistakes(e.target.checked)} />
-              Only with mistakes
-            </label>
-          </div>
-          <div className="game-rows departure-groups" role="group" aria-label="Deviation positions">
-            {visible.map((g, i) => {
-              const stat = verdicts.stats.get(g)!
-              const mine = verdicts.mistakes.get(g)!
-              return (
-                <button key={g.key} type="button" className="game-row" aria-pressed={i === index}
-                  tabIndex={i === index ? 0 : -1} onClick={() => select(i)}
-                  onKeyDown={(e) => {
-                    const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]
-                    const jump = e.key === 'Home' ? 0 : e.key === 'End' ? visible.length - 1 : step === undefined ? null : i + step
-                    if (jump === null || !visible[jump]) return
-                    e.preventDefault()
-                    select(jump)
-                    const list = e.currentTarget.parentElement
-                    requestAnimationFrame(() => list?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus())
-                  }}>
-                  <span className="muted">{i + 1}.</span>
-                  <span>
-                    <span className="position-label">{shortLineText(g.paths[0].value)}</span>
-                    <span className="position-dates muted small">{rowStatus(stat, mine)}</span>
-                  </span>
-                  <strong>{onlyMistakes ? `${mine.games} of ${plural(g.episodes.length, 'game')}` : plural(g.episodes.length, 'game')}</strong>
-                </button>
-              )
-            })}
-          </div>
-          {onlyMistakes && (
-            <MistakeProgress total={plan.targets.length} unscored={unscored} runLeft={runLeft} running={running}
-              found={!!visible.length} onScore={scoreNext} onStop={() => setRun(null)} />
-          )}
-          <p className="muted small">Most games first.</p>
-        </section>
-      </section>
-    </div>
+      </TryMove>
+      {notices && <div className="board-notices">{notices}</div>}
+      {ranking(setSlot)}
+    </section>
   )
+}
+
+/** A mistake stays on the board this long before it is taken back, as in Last few encounters. */
+const TAKE_BACK_MS = 600
+
+interface Turn {
+  board: ReactNode
+  /** The position for the Evaluation: after your move once it stands. */
+  fen: string
+  /** Your move is on the board: being checked, about to be taken back, or standing. */
+  busy: boolean
+  /** Your move stands: it was good. */
+  done: boolean
+  feedback: ReactNode
+  play(move: Move): void
+  replay(): void
 }
 
 /**
- * With "Only with mistakes": how far the search for your mistakes got, and a way to score the
- * rest. Until every position is scored, more mistakes can appear.
+ * Your move in the position, judged like the moves from your games: a good move (not a mistake)
+ * stays on the board, a mistake is shown and taken back. A move no game played here is checked
+ * by Stockfish first.
  */
-function MistakeProgress({ total, unscored, runLeft, running, found, onScore, onStop }: {
-  total: number; unscored: number; runLeft: number; running: boolean; found: boolean; onScore(): void; onStop(): void
+function TryMove({ fen, color, settings, before, verdictOf, onTry, children }: {
+  fen: string
+  color: Color
+  settings?: PracticeSettings
+  /** The move that led here. */
+  before?: { from: string; to: string }
+  verdictOf(uci: string): MoveVerdict
+  onTry(uci: string | null): void
+  children(turn: Turn): ReactNode
 }) {
   const engine = useAnalysis()
-  const scored = total - unscored
-  const text = !total ? 'Nothing to score.'
-    : !unscored ? `All ${plural(total, 'position')} scored${found ? '' : ': no mistakes'}.`
-    : `${found ? 'Mistakes so far' : 'No mistakes found yet'}: ${scored} of ${plural(total, 'position')} scored. ` +
-      'Unscored moves count as neither good nor bad, so more mistakes may appear.'
+  const [tried, setTried] = useState<Move | null>(null)
+  // The last move taken back, with its verdict.
+  const [missed, setMissed] = useState<{ move: Move; verdict: MoveVerdict } | null>(null)
+  const verdict = tried ? verdictOf(tried.lan) : null
+  const stopped = !engine.enabled || engine.status === 'failed'
+  const good = verdict?.status === 'scored' && !verdict.mistake
+  const wrong = !!verdict && !good && (verdict.status !== 'pending' || stopped)
+  const waiting = !!tried && !good && !wrong
+  const report = useEffectEvent((uci: string | null) => onTry(uci))
+  useEffect(() => {
+    report(waiting ? tried.lan : null)
+  }, [waiting, tried])
+  const latest = useRef(verdict)
+  latest.current = verdict
+  useEffect(() => {
+    if (!wrong || !tried) return
+    const timer = setTimeout(() => {
+      setMissed({ move: tried, verdict: latest.current! })
+      setTried(null)
+    }, TAKE_BACK_MS)
+    return () => clearTimeout(timer)
+  }, [wrong, tried])
+
+  function play(move: Move) {
+    if (tried) return
+    const known = verdictOf(move.lan)
+    if (settings?.sound !== false) void playMove(move.san, settings?.soundSet, known.status === 'scored' && known.mistake, settings?.volume)
+    setMissed(null)
+    setTried(move)
+  }
+
+  const moveNo = Number(fen.split(' ')[5]) || 1
+  const text = (move: Move) => moveText({ san: move.san, color: move.color, moveNo })
+  const why = (move: Move, v: MoveVerdict) => v.status === 'scored' ? <>{text(move)} <VerdictChip verdict={v} /></>
+    : v.status === 'unavailable' ? `Stockfish couldn’t score ${text(move)}.`
+    : engine.status === 'failed' ? 'Stockfish couldn’t start.'
+    : `Turn on Stockfish to check ${text(move)}.`
+  let feedback: ReactNode
+  if (tried && verdict?.status === 'scored' && !verdict.mistake) {
+    feedback = verdict.loss === 0 ? <h2 className="learned-text">Best move · {text(tried)}</h2> : (
+      <>
+        <h2 className="learned-text">Good move · {text(tried)}</h2>
+        <p><VerdictChip verdict={verdict} /></p>
+      </>
+    )
+  } else if (tried && verdict && wrong) {
+    feedback = <><h2>{text(tried)}</h2><p>{verdict.status === 'scored' ? <VerdictChip verdict={verdict} /> : why(tried, verdict)}</p></>
+  } else if (tried) {
+    feedback = <h2>Checking {text(tried)}…</h2>
+  } else if (missed) {
+    feedback = <><h2>Try again</h2><p>{why(missed.move, missed.verdict)}</p></>
+  } else {
+    feedback = <h2>{sideName(color)} to move</h2>
+  }
+
+  const board = (
+    <TrainingBoard color={color} fen={tried ? tried.after : fen} last={tried ? { from: tried.from, to: tried.to } : before}
+      mark={tried && good ? { sq: tried.to, tone: 'right' } : tried && wrong ? { sq: tried.to, tone: 'wrong' } : undefined}
+      coordinates={settings?.coordinates} showLegalMoves={settings?.showLegalMoves} highlightLastMove={settings?.highlightLastMove}
+      enabled={!tried} onPlay={play} />
+  )
+  return children({
+    board,
+    fen: tried && good ? tried.after : fen,
+    busy: !!tried,
+    done: !!tried && good,
+    feedback,
+    play,
+    replay: () => {
+      setTried(null)
+      setMissed(null)
+    },
+  })
+}
+
+/** A game opened from the list: from your opponent's deviation to your move. */
+function PinnedGame({ visit, verdict, onClose }: { visit: ReplyVisit; verdict: MoveVerdict; onClose(): void }) {
+  const link = gameLink(visit.row.sourceId)
+  const moves = visit.row.result.moves.slice(visit.deviation.ply, visit.reply.ply + 1)
   return (
-    <div className="mistake-progress small" data-complete={unscored ? undefined : ''}>
-      <span role="status">{text}</span>
-      {unscored > 0 && (
-        !engine.enabled ? <button className="btn" onClick={() => engine.setEnabled(true)}>Turn on Stockfish</button>
-          : engine.status === 'failed' ? <button className="btn" onClick={() => engine.retry()}>Retry</button>
-          : running ? (
-            <span className="mistake-run">
-              <span className="muted">Scoring… {plural(runLeft, 'position')} left</span>
-              <button className="btn" onClick={onStop}>Stop scoring</button>
-            </span>
-          )
-          : <button className="btn primary" onClick={onScore}>Score {unscored > SCORE_BATCH ? 'next ' + SCORE_BATCH : 'the rest'}</button>
-      )}
-    </div>
+    <section className="selected-game">
+      <div className="game-summary">
+        <button className="link" onClick={onClose}>← All games</button>
+        <span className="muted">{gameLabel(visit.row)}</span>
+      </div>
+      <p className="dev-context" aria-label="Moves from your opponent’s deviation to your move">
+        {moves.map((move, i) => {
+          const text = moveText(move, i === 0 || move.color === 'w')
+          const ply = visit.deviation.ply + i
+          if (i === 0) return <span key={ply} className="ctx-deviation" title="Your opponent left your repertoire">{text}</span>
+          if (ply === visit.reply.ply) {
+            return <span key={ply} className={verdict.mistake ? 'ctx-mistake' : 'ctx-move'}>{text} <VerdictChip verdict={verdict} /></span>
+          }
+          return <span key={ply}>{text}</span>
+        })}
+      </p>
+      {link && <a className="link" href={link.href} target="_blank" rel="noopener noreferrer">Open on {link.site} ↗</a>}
+    </section>
   )
 }
 
-function EngineControls({ total, unscored, runLeft, running, onScore, onStop }: {
-  total: number; unscored: number; runLeft: number; running: boolean; onScore(): void; onStop(): void
+/** The games that reached the position on screen, like Recent encounters. */
+function GameList({ visits, color, judge, pinned, onPin }: {
+  visits: readonly ReplyVisit[]
+  color: Color
+  judge(reply: ReplyMove): MoveVerdict
+  pinned?: ReplyVisit
+  onPin(visit: ReplyVisit): void
+}) {
+  return (
+    <section className="card checked-games deviation-games">
+      <div className="game-summary">
+        <h2 tabIndex={-1}>Games ({visits.length})</h2>
+        <span className="muted small">Newest first</span>
+      </div>
+      <div className="game-rows" role="group" aria-label="Games at this position">
+        {visits.map((v) => (
+          <button key={visitId(v)} type="button" className="game-row" aria-pressed={v === pinned} onClick={() => onPin(v)}>
+            <span>{gameLabel(v.row)}</span>
+            <strong>{moveText({ san: v.reply.san, color, moveNo: v.reply.moveNo })} <VerdictChip verdict={judge(v.reply)} /> →</strong>
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+/** Stockfish's progress through the positions to score, with its depth. */
+function ScoreStatus({ total, left, paused, depth, onDepth, onPause, onResume }: {
+  total: number; left: number; paused: boolean; depth: number
+  onDepth(depth: number): void; onPause(): void; onResume(): void
 }) {
   const engine = useAnalysis()
   const depthId = useId()
-  const status = !engine.enabled ? 'Stockfish is off.'
-    : engine.status === 'failed' ? 'Stockfish couldn’t start in this browser.'
+  const scored = total - left
+  const phase = !engine.enabled ? null
+    : engine.status === 'failed' ? 'Stockfish couldn’t start.'
+    : !left ? 'All scored'
+    : paused ? 'Stopped'
     : engine.status === 'loading' ? 'Loading Stockfish…'
-    : running ? `Scoring… ${plural(runLeft, 'position')} left in this batch.`
-    : !total ? 'Nothing to score.'
-    : unscored ? `${total - unscored} of ${plural(total, 'position')} scored.`
-    : `All ${plural(total, 'position')} scored.`
+    : 'Scoring…'
   return (
     <div className="engine-bar deviation-engine">
-      <span role="status">{status}</span>
+      {phase && <span role="status">{phase}</span>}
+      {engine.enabled && (
+        <span className="score-progress muted small">
+          <progress value={scored} max={total} aria-label="Positions scored" /> {scored} / {total}
+        </span>
+      )}
       {!engine.enabled ? (
-        <button className="btn" onClick={() => engine.setEnabled(true)}>Turn on Stockfish</button>
+        <button className="btn primary" onClick={() => engine.setEnabled(true)}>Turn on Stockfish</button>
       ) : engine.status === 'failed' ? (
         <button className="btn" onClick={() => engine.retry()}>Retry</button>
-      ) : running ? (
-        <button className="btn" onClick={onStop}>Stop</button>
-      ) : unscored > 0 && (
-        <button className="btn primary" onClick={onScore}>
-          Score {unscored > SCORE_BATCH ? 'next ' + SCORE_BATCH : 'all'}
-        </button>
+      ) : left > 0 && (
+        paused ? <button className="btn" onClick={onResume}>Resume</button> : <button className="btn" onClick={onPause}>Stop</button>
       )}
-      {engine.enabled && (
-        <>
-          <label htmlFor={depthId} className="small">
-            Depth{' '}
-            <select id={depthId} value={engine.depth} onChange={(e) => engine.setDepth(Number(e.target.value))}>
-              {DEPTHS.map((d) => <option key={d} value={d}>{d}</option>)}
-            </select>
-          </label>
-          <button className="link small" onClick={() => engine.setEnabled(false)}>Turn off Stockfish</button>
-        </>
-      )}
+      <label htmlFor={depthId} className="small">
+        Depth{' '}
+        <select id={depthId} value={depth} onChange={(e) => onDepth(Number(e.target.value))}>
+          {SCORE_DEPTHS.map((d) => <option key={d} value={d}>{d}</option>)}
+        </select>
+      </label>
     </div>
   )
 }
 
-function GroupDetail({ group, color, settings, window, verdicts, judge, stat, mistakes, parts, onAdded, children }: {
-  group: DeviationGroup
-  color: Color
-  settings?: PracticeSettings
-  window: number
-  verdicts: Map<OpponentDeviation, EpisodeVerdict>
-  judge(reply: ReplyMove): MoveVerdict
-  stat: GroupCounts
-  /** With "Only with mistakes": your mistakes here, shown instead of all your replies. */
-  mistakes: GroupMistakes | null
-  parts: BookPart[]
-  onAdded(message: string): void
-  /** The summary, placed after the board. */
-  children: React.ReactNode
-}) {
-  const [allGames, setAllGames] = useState(false)
-  // The mistake on the board, by key: scoring can add mistakes and reorder them meanwhile.
-  const [pick, setPick] = useState<string>()
-  const entry = group.entries[0].value
-  const firstReplies = group.replies.map(({ value, count }) => {
-    const reply = group.episodes.map(({ deviation: d }) => d.replies[0]).find((r) => r?.uci === value.uci)!
-    return { ...value, count, moveNo: reply.moveNo, verdict: judge(reply) }
-  })
-  const scored = firstReplies.map((r) => r.verdict).find((v) => v.status === 'scored')
-  const best = scored?.status === 'scored' ? scored.best : null
-  const arrows: BoardArrow[] = firstReplies.map((r) => ({ key: 'p' + r.uci, from: r.uci.slice(0, 2), to: r.uci.slice(2, 4), tone: 'played' }))
-  if (best && !firstReplies.some((r) => r.uci === best.uci)) {
-    arrows.push({ key: 'e' + best.uci, from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), tone: 'engine' })
-  }
-  const episodes = allGames ? group.episodes : group.episodes.slice(0, GAME_LIMIT)
-  const path = group.paths[0].value
-  const item = mistakes?.items.find((i) => i.key === pick) ?? mistakes?.items[0]
-  // Among your mistakes, a reply graded as one is named and not offered first.
-  const avoid = mistakes ? new Set(firstReplies.filter((r) => r.verdict.status === 'scored' && r.verdict.mistake).map((r) => r.uci)) : undefined
-  const addResponse = (
-    <AddResponse group={group} color={color} best={best} replies={firstReplies} avoid={avoid} parts={parts} onAdded={onAdded} />
-  )
-
-  if (mistakes && item) {
-    return (
-      <MistakeFocus group={group} color={color} settings={settings} window={window} verdicts={verdicts} stat={stat}
-        mistakes={mistakes} item={item} onPick={setPick} addResponse={addResponse}>
-        {children}
-      </MistakeFocus>
-    )
-  }
-
-  return (
-    <>
-      <div className="position-diagram">
-        <EvalFrame area="analysis" fen={group.fen} orientation={color}>
-          <Board fen={group.fen} orientation={color} coordinates={settings?.coordinates}
-            lastMove={{ from: entry.played.from, to: entry.played.to }} arrows={arrows}
-            label={`After ${moveText(entry.played)}, ${sideName(color)} to move · ${shortLineText(path)}`} />
-        </EvalFrame>
-        <p className="muted small dev-legend">
-          <span className="legend-played">Dashed: your replies</span>
-          {best && !firstReplies.some((r) => r.uci === best.uci) && <span className="legend-engine"> · Solid: Stockfish</span>}
-        </p>
-      </div>
-      {/* One column beside the board: the board's height never opens a gap between these. */}
-      <div className="deviation-side">
-        <section className="card engine-card">
-          <EngineArea area="analysis" fen={group.fen} place="top" />
-        </section>
-        {children}
-        <section className="card study-panel departure-info deviation-info">
-          <h3>{shortLineText(path)}</h3>
-          {group.paths.length > 1 && (
-            <details>
-              <summary className="small">{plural(group.paths.length, 'move order')} reach this position</summary>
-              <ul className="small dev-paths">
-                {group.paths.map(({ value, count }) => <li key={value.map((m) => m.san).join(' ')}>{lineText(value)} <span className="muted">×{count}</span></li>)}
-              </ul>
-            </details>
-          )}
-          <dl className="dev-facts">
-            <OpponentFacts group={group} />
-            <div>
-              <dt>You</dt>
-              <dd className="dev-replies">
-                {firstReplies.map((r) => (
-                  <span key={r.uci} className="dev-reply">
-                    <strong>{moveText({ san: r.san, color, moveNo: r.moveNo })}</strong>
-                    <span className="muted">×{r.count}</span> <VerdictChip verdict={r.verdict} />
-                  </span>
-                ))}
-              </dd>
-            </div>
-            {best && (
-              <div>
-                <dt>Stockfish</dt>
-                <dd>{best.san} <span className="muted small">{formatScore(best.score)} for you</span></dd>
-              </div>
-            )}
-          </dl>
-
-          <h3 className="dev-games-title">{plural(group.episodes.length, 'game')}</h3>
-          <ol className="dev-games">
-            {episodes.map(({ row, deviation }) => {
-              const v = verdicts.get(deviation)!
-              const link = gameLink(row.sourceId)
-              const site = row.provider ? providers[row.provider] : link?.site
-              const label = `${day(row)} · vs ${opponentOf(row, color)}${site ? ' · ' + site : ''}`
-              return (
-                <li key={(row.sourceId ?? row.number) + ':' + deviation.episode} className={'dev-game status-' + v.status}>
-                  <div className="dev-game-head">
-                    {link ? <a className="link" href={link.href} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>}
-                    <span className="small">
-                      {v.status === 'mistake' ? <strong className="dev-mistake">Mistake on move {v.replies[v.first].reply.moveNo}</strong>
-                        : STATUS_TEXT[v.status]}
-                      {stopText(v)}
-                    </span>
-                  </div>
-                  {deviation.episode > 0 && (
-                    <span className="muted small">Deviation {deviation.episode + 1} in this game, after {moveText(deviation.played)}</span>
-                  )}
-                  {v.replies.length > 0 && (
-                    <div className="dev-game-moves">
-                      {v.replies.map(({ reply, verdict }, i) => (
-                        <span key={reply.ply} className={i === v.first ? 'dev-move first-mistake' : 'dev-move'}>
-                          {moveText({ san: reply.san, color, moveNo: reply.moveNo })}
-                          {reply.inBook && <span className="muted small" title="The game was back in your repertoire"> (prep)</span>}
-                          {' '}<VerdictChip verdict={verdict} />
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-          {group.episodes.length > GAME_LIMIT && (
-            <button className="link" onClick={() => setAllGames(!allGames)}>
-              {allGames ? 'Show fewer games' : 'Show all ' + plural(group.episodes.length, 'game')}
-            </button>
-          )}
-          {addResponse}
-        </section>
-      </div>
-    </>
-  )
-}
-
-/** Where your opponent left your repertoire, with its prepared replies: rows of a `dev-facts` list. Never judged. */
-function OpponentFacts({ group }: { group: DeviationGroup }) {
-  return group.entries.map(({ value, count }) => (
-    <div key={value.before.key + value.played.san}>
-      <dt>Opponent</dt>
-      <dd>
-        <strong>{moveText(value.played)}</strong>
-        {group.entries.length > 1 && <span className="muted"> ×{count}</span>}
-        <span className="muted small"> · not scored</span>
-        <span className="dev-prep">
-          Prep {preparedReplies(value.before).map((m) => <strong key={m.id} className="prepared-move">{moveText(m)}</strong>)}
-        </span>
-      </dd>
-    </div>
-  ))
-}
-
-/** The moves from the deviation to your mistake in one game, each side's role marked. */
-function MistakeContext({ game, color, verdict }: { game: MistakeGame; color: Color; verdict: EpisodeVerdict | undefined }) {
-  const own = new Map(verdict?.replies.map(({ reply, verdict: v }) => [reply.ply, v]) ?? [])
-  const moves = game.row.result.moves.slice(game.deviation.ply, game.reply.ply + 1)
-  return (
-    <p className="dev-context" aria-label="Moves from your opponent’s deviation to your mistake">
-      {moves.map((move, i) => {
-        const ply = game.deviation.ply + i
-        const text = moveText(move, i === 0 || move.color === 'w')
-        if (i === 0) return <span key={ply} className="ctx-deviation" title="Your opponent left your repertoire">{text}</span>
-        if (ply === game.reply.ply) return <span key={ply} className="ctx-mistake">{text}</span>
-        const v = move.color === color ? own.get(ply) : undefined
-        return <span key={ply}>{text}{v && <> <VerdictChip verdict={v} /></>}</span>
-      })}
-    </p>
-  )
-}
-
-/**
- * "Only with mistakes": the position where your opponent left your repertoire, and only your
- * significant mistakes after it (within your move window), each on its own board with your move
- * and Stockfish's. Replies that weren't mistakes, and unscored ones, are not shown here.
- */
-function MistakeFocus({ group, color, settings, window, verdicts, stat, mistakes, item, onPick, addResponse, children }: {
-  group: DeviationGroup
-  color: Color
-  settings?: PracticeSettings
-  window: number
-  verdicts: Map<OpponentDeviation, EpisodeVerdict>
-  stat: GroupCounts
-  mistakes: GroupMistakes
-  item: MistakeItem
-  onPick(key: string): void
-  addResponse: React.ReactNode
-  children: React.ReactNode
-}) {
-  const path = group.paths[0].value
-  const game = item.games[0]
-  const before = game.row.result.moves[game.reply.ply - 1]
-  const best = item.verdict.best
-  const yours = moveText({ san: item.san, color, moveNo: item.moveNo })
-  const bestText = moveText({ san: best.san, color, moveNo: item.moveNo })
-  const arrows: BoardArrow[] = [{ key: 'm' + item.uci, from: item.uci.slice(0, 2), to: item.uci.slice(2, 4), tone: 'mistake' }]
-  if (best.uci !== item.uci) arrows.push({ key: 'e' + best.uci, from: best.uci.slice(0, 2), to: best.uci.slice(2, 4), tone: 'engine' })
-  const others = group.episodes.length - mistakes.games
-  const rest = [
-    stat.pending ? `${stat.pending} not scored yet` : '',
-    stat.unscored ? `${stat.unscored} without a usable score` : '',
-    others - stat.pending - stat.unscored > 0 ? `${others - stat.pending - stat.unscored} without a mistake` : '',
-  ].filter(Boolean)
-  return (
-    <>
-      <div className="position-diagram">
-        <EvalFrame area="analysis" fen={item.fen} orientation={color}>
-          <Board fen={item.fen} orientation={color} coordinates={settings?.coordinates}
-            lastMove={before ? { from: before.from, to: before.to } : null} arrows={arrows}
-            label={`Your mistake ${yours}, ${nthText(game.nth)} ${moveText(group.entries[0].value.played)} · ${shortLineText(path)}`} />
-        </EvalFrame>
-        <p className="muted small dev-legend">
-          <span className="legend-mistake">Red: your move</span>
-          <span className="legend-engine"> · Blue: Stockfish’s {best.san}</span>
-        </p>
-      </div>
-      <div className="deviation-side">
-        <section className="card engine-card">
-          <EngineArea area="analysis" fen={item.fen} place="top" />
-        </section>
-        {children}
-        <section className="card study-panel departure-info deviation-info mistake-focus">
-          <h3>{shortLineText(path)}</h3>
-          <dl className="dev-facts">
-            <OpponentFacts group={group} />
-          </dl>
-          <h3 className="dev-games-title">Your mistakes after it</h3>
-          <p className="small">
-            {plural(mistakes.moves, 'mistake')} in {mistakes.games} of {plural(group.episodes.length, 'game')}, in
-            your next {plural(window, 'move')} after the deviation{rest.length ? <>. Other games: {rest.join(', ')}</> : null}.
-          </p>
-          <div className="mistake-list" role="group" aria-label="Your mistakes after this deviation">
-            {mistakes.items.map((m) => {
-              const first = Math.min(...m.games.map((g) => g.nth))
-              return (
-                <button key={m.key} type="button" className="mistake-row" aria-pressed={m === item} onClick={() => onPick(m.key)}>
-                  <span className="mistake-move">
-                    <strong>{moveText({ san: m.san, color, moveNo: m.moveNo })}</strong> <VerdictChip verdict={m.verdict} />
-                  </span>
-                  <span className="small muted">{nthText(first)}</span>
-                  <span className="small">{plural(m.games.length, 'game')}</span>
-                </button>
-              )
-            })}
-          </div>
-          <div className="mistake-detail">
-            <MistakeContext game={game} color={color} verdict={verdicts.get(game.deviation)} />
-            <p className="small">
-              <strong className="dev-mistake">{yours}</strong>{' '}
-              {item.verdict.mate ? MATE_LABEL[item.verdict.mate].label.toLowerCase() : `loses ${pawns(item.verdict.loss ?? 0)} pawns`}:{' '}
-              {formatScore(item.verdict.played)} for you, Stockfish’s <strong>{bestText}</strong> {formatScore(best.score)} · depth {item.verdict.depth}
-            </p>
-          </div>
-          <h3 className="dev-games-title">{plural(item.games.length, 'game')} with {yours}</h3>
-          <ol className="dev-games">
-            {item.games.map((g) => {
-              const link = gameLink(g.row.sourceId)
-              const site = g.row.provider ? providers[g.row.provider] : link?.site
-              const label = `${day(g.row)} · vs ${opponentOf(g.row, color)}${site ? ' · ' + site : ''}`
-              return (
-                <li key={(g.row.sourceId ?? g.row.number) + ':' + g.deviation.episode} className="dev-game status-mistake">
-                  <div className="dev-game-head">
-                    {link ? <a className="link" href={link.href} target="_blank" rel="noopener noreferrer">{label}</a> : <span>{label}</span>}
-                    <span className="small"><strong className="dev-mistake">Mistake on move {g.reply.moveNo}</strong> · {nthText(g.nth)}</span>
-                  </div>
-                  {g.deviation.episode > 0 && (
-                    <span className="muted small">Deviation {g.deviation.episode + 1} in this game, after {moveText(g.deviation.played)}</span>
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-          {addResponse}
-        </section>
-      </div>
-    </>
-  )
-}
-
-function AddResponse({ group, color, best, replies, avoid, parts, onAdded }: {
-  group: DeviationGroup
+function AddResponse({ fen, entries, color, best, moves, parts, onAdded }: {
+  /** The position right after the deviation. */
+  fen: string
+  entries: Counted<Entry>[]
   color: Color
   best: { uci: string; san: string } | null
-  replies: { san: string; uci: string; count: number }[]
-  /** Your replies graded as mistakes: labelled, and not the first choice. */
-  avoid?: ReadonlySet<string>
+  /** Your moves here; those graded as mistakes are labelled and not the first choice. */
+  moves: MoveHere[]
   parts: BookPart[]
   onAdded(message: string): void
 }) {
   const formId = useId()
   const [entryIndex, setEntryIndex] = useState(0)
-  const entry = group.entries[entryIndex]?.value ?? group.entries[0].value
+  const entry = entries[entryIndex]?.value ?? entries[0].value
   const live = useMemo(() => parts.map((p) => new Set(getLive(p.rep).order.map((x) => x.key))), [parts])
   const targets = parts.filter((_, i) => live[i].has(entry.before.key))
   const [partIndex, setPartIndex] = useState(0)
   const part = targets[partIndex] ?? targets[0]
   const choices = [
-    ...replies.map((r) => ({ san: r.san, label: avoid?.has(r.uci) ? 'Your move · mistake' : 'Your move', mistake: !!avoid?.has(r.uci) })),
-    ...(best && !replies.some((r) => r.uci === best.uci) ? [{ san: best.san, label: 'Stockfish', mistake: false }] : []),
+    ...moves.map((m) => ({ san: m.san, label: m.verdict.mistake ? 'Your move · mistake' : 'Your move', mistake: m.verdict.mistake })),
+    ...(best && !moves.some((m) => m.uci === best.uci) ? [{ san: best.san, label: 'Stockfish', mistake: false }] : []),
   ]
   const [pick, setPick] = useState((choices.find((c) => !c.mistake) ?? choices[0])?.san ?? '')
   const [typed, setTyped] = useState('')
@@ -741,7 +740,7 @@ function AddResponse({ group, color, best, replies, avoid, parts, onAdded }: {
     try {
       const text = typed.trim()
       if (!text || text === '--') return null
-      return new Chess(group.fen).move(text).san
+      return new Chess(fen).move(text).san
     } catch {
       return null
     }
@@ -792,23 +791,23 @@ function AddResponse({ group, color, best, replies, avoid, parts, onAdded }: {
   }
 
   return (
-    <section className="add-response" aria-labelledby={formId + '-title'}>
-      <h3 id={formId + '-title'}>Add a response</h3>
+    <details className="add-response">
+      <summary id={formId + '-title'}>Add a response</summary>
       {!targets.length ? (
-        <p className="muted small">No selected repertoire reaches this position on its own, so nothing can be added here.</p>
+        <p className="muted small">No selected repertoire reaches this position.</p>
       ) : (
-        <form onSubmit={(e) => {
+        <form aria-labelledby={formId + '-title'} onSubmit={(e) => {
           e.preventDefault()
           void add()
         }}>
-          {group.entries.length > 1 && (
+          {entries.length > 1 && (
             <label className="training-option small">
               After
               <select value={entryIndex} disabled={busy} onChange={(e) => {
                 setEntryIndex(Number(e.target.value))
                 setPartIndex(0)
               }}>
-                {group.entries.map(({ value }, i) => (
+                {entries.map(({ value }, i) => (
                   <option key={i} value={i}>{moveText(value.played)}</option>
                 ))}
               </select>
@@ -844,6 +843,6 @@ function AddResponse({ group, color, best, replies, avoid, parts, onAdded }: {
         </form>
       )}
       {message && <p className={message.error ? 'error' : 'muted'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}
-    </section>
+    </details>
   )
 }

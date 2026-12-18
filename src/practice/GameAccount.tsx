@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { readGameUsername, saveGameUsername } from '../storage/gameUsernames'
+import { extraAccount, readGameUsername, saveExtraAccount, saveGameUsername, type ExtraAccount } from '../storage/gameUsernames'
 import { StaleDataError } from '../storage/kv'
 import { preference, readWindow, remember, rememberWindow, windowKey } from '../storage/reviewPrefs'
 import { store } from '../storage/slots'
 import { confirm } from '../ui/dialogs'
-import { plural } from '../ui/format'
+import { localStamp, plural } from '../ui/format'
 import { PartialSyncError, readAccount, removeAccount, syncAccount, type AccountHistory } from './accountHistory'
 import { replacedElsewhere, SavedGamesChangedError } from './gameHistory'
 import { GameDateRange } from './GameDateRange'
@@ -53,14 +53,22 @@ function update(run: Run, patch: Partial<Run>) {
   run.show?.(run)
 }
 
-export function useAccount(provider: Provider) {
+/**
+ * One account row. Row 0 of each site is the one account shown by default, stored as before.
+ * Rows 1 and up exist with Advanced → Several accounts per site; inactive ones (hidden or not
+ * listed) read nothing and show no load, but a load they started goes on and saves.
+ */
+export function useAccount(provider: Provider, slot = 0, active = true) {
   const site = providers[provider]
-  const [username, setUsername] = useState(() => readGameUsername(provider))
+  const extra = slot > 0
+  const [username, setUsername] = useState(() => extra ? extraAccount(provider, slot - 1)?.username ?? '' : readGameUsername(provider))
   const [unsaved, setUnsaved] = useState(false)
-  const [included, setIncluded] = useState(() => !!username && preference(provider) !== 'off')
+  const [included, setIncluded] = useState(() => !!username &&
+    (extra ? extraAccount(provider, slot - 1)?.included ?? true : preference(provider) !== 'off'))
+  const row = useRef<ExtraAccount>({ username, included })
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const saved = useRef<Loaded | null>(null)
-  const [reading, setReading] = useState(() => /^[a-z0-9_-]+$/i.test(username.trim()))
+  const [reading, setReading] = useState(() => active && /^[a-z0-9_-]+$/i.test(username.trim()))
   const [progress, setProgress] = useState('')
   const [issueVersion, setIssueVersion] = useState(0)
   const [message, setMessage] = useState('')
@@ -84,20 +92,31 @@ export function useAccount(provider: Provider) {
     setIssueVersion((version) => version + 1)
   }).current
 
+  function keep(patch: Partial<ExtraAccount>) {
+    row.current = { ...row.current, ...patch }
+    void saveExtraAccount(provider, slot - 1, row.current, setUnsaved)
+  }
+
   function include(on: boolean) {
     setIncluded(on)
-    remember(provider, on ? null : 'off')
+    if (extra) keep({ included: on })
+    else remember(provider, on ? null : 'off')
   }
 
   function edit(value: string) {
     const next = value.trim()
-    if (!next || /^[a-z0-9_-]+$/i.test(next)) void saveGameUsername(provider, next, setUnsaved)
+    if (!next || /^[a-z0-9_-]+$/i.test(next)) {
+      if (extra) keep({ username: next })
+      else void saveGameUsername(provider, next, setUnsaved)
+    }
     if (next !== name) {
       const run = runs.get(key)
-      if (run && !run.outcome) {
+      // Only the row showing a load stops it: another row may list the same account.
+      if (run && !run.outcome && run.show === show) {
         runs.delete(key)
         run.show = undefined
         run.controller.abort()
+        setProgress('')
       }
       saved.current = null
       setLoaded(null)
@@ -117,9 +136,12 @@ export function useAccount(provider: Provider) {
 
   // Changing the username reads only the corresponding local cache.
   useEffect(() => {
-    if (!valid) return
+    if (!valid || !active) return
     const run = runs.get(key)
     if (run && !run.outcome) {
+      setReading(false)
+      // Another row lists the same account and shows this load.
+      if (run.show && run.show !== show) return
       // Started before this page opened: show it as it goes. Leaving again doesn't stop it.
       run.show = show
       setReading(false)
@@ -128,6 +150,8 @@ export function useAccount(provider: Provider) {
         if (run.show === show) run.show = undefined
       }
     }
+    // A load this row stopped showing (Advanced turned off) may have ended meanwhile.
+    setProgress('')
     if (run?.outcome) {
       // It ended while the page was closed: say how, over the saved games read below.
       runs.delete(key)
@@ -136,27 +160,28 @@ export function useAccount(provider: Provider) {
       setStale(run.outcome.stale)
       setIssueVersion((version) => version + 1)
     }
-    let active = true
+    let current = true
+    setReading(true)
     const timer = setTimeout(() => {
       void readAccount(store(), { provider, username: name }).then((history) => {
-        if (active) {
+        if (current) {
           saved.current = view(history)
           setLoaded(saved.current)
         }
       }).catch((err: Error) => {
-        if (active) setError(err.message)
+        if (current) setError(err.message)
       }).finally(() => {
-        if (active) setReading(false)
+        if (current) setReading(false)
       })
     }, 120)
     return () => {
-      active = false
+      current = false
       clearTimeout(timer)
     }
-  }, [name, provider, valid])
+  }, [name, provider, valid, active])
 
   async function load(recheckAll = false) {
-    if (runs.has(key) || reading || !valid) return
+    if (runs.has(key) || reading || !valid || !active) return
     setError('')
     setStale(false)
     setMessage('')
@@ -287,36 +312,51 @@ export function useAccount(provider: Provider) {
     return { query, ...interval, source }
   }, [loaded])
   return {
-    site, provider, included, username, edit, include, valid, unsaved, reading, busy, progress,
+    site, provider, slot, included, username, edit, include, valid, unsaved, reading, busy, progress,
     loaded, selection, change, load, remove, error, stale, message, issueVersion, cancel: () => runs.get(key)?.controller.abort(),
   }
 }
 
-export function GameAccount({ state }: { state: ReturnType<typeof useAccount> }) {
-  const { site, provider, username, included, loaded, selection, busy, reading, valid, progress } = state
-  const history = loaded?.history
+/** number: the row's place among its site's rows, when there are several (from 1). duplicate: an
+ * earlier row lists the same account and decides for it. onRemove: takes the row off the list. */
+export function GameAccount({ state, number, duplicate = false, onRemove, autoFocus }: {
+  state: ReturnType<typeof useAccount>; number?: number; duplicate?: boolean; onRemove?(): void; autoFocus?: boolean
+}) {
+  const { site, provider, username, included, loaded, busy, reading, valid, progress } = state
+  const history = duplicate ? undefined : loaded?.history
   const saved = !!history?.savedAt
   const dates = loaded?.window.dates
   const times = loaded?.window.times
   const fullDays = times?.from === '00:00' && times?.to === '23:59'
+  // The first row keeps the plain names it has with one account per site.
+  const which = number && number > 1 ? ', account ' + number : ''
   return (
-    <section className="card account-card" data-provider={provider} aria-label={site + ' games'}>
+    <section className="card account-card" data-provider={provider} data-slot={state.slot || undefined}
+      aria-label={site + ' games' + which}>
       <div className="game-summary">
         <label className="check">
-          <input type="checkbox" checked={included} onChange={(e) => state.include(e.target.checked)} />
-          {site}
+          <input type="checkbox" checked={included && !duplicate} disabled={duplicate}
+            onChange={(e) => state.include(e.target.checked)} />
+          {site}{number ? <span className="muted account-number"> {number}</span> : null}
         </label>
         {history ? <span className="small muted">{plural(history.games.length, 'game')}{saved ? ' saved' : busy ? ' so far' : ' unsaved'}</span>
-          : included && valid && !reading && !busy && !state.message && !state.error &&
+          : included && valid && !duplicate && !reading && !busy && !state.message && !state.error &&
             <span className="small muted">Not loaded</span>}
+        {onRemove && (
+          <button type="button" className="btn small account-remove" disabled={busy}
+            aria-label={'Remove ' + site + ' account ' + number + ' from the list'} onClick={onRemove}>
+            Remove
+          </button>
+        )}
       </div>
-      <form className="account-name" onSubmit={(e) => { e.preventDefault(); if (!busy) void state.load() }}>
+      <form className="account-name" data-single={duplicate || undefined}
+        onSubmit={(e) => { e.preventDefault(); if (!busy && !duplicate) void state.load() }}>
         <input
-          aria-label={site + ' username'} placeholder="Username" value={username}
-          spellCheck={false} autoCapitalize="none" autoComplete="off" disabled={busy}
+          aria-label={site + ' username' + which} placeholder="Username" value={username}
+          spellCheck={false} autoCapitalize="none" autoComplete="off" disabled={busy} autoFocus={autoFocus}
           onChange={(e) => state.edit(e.target.value)}
         />
-        {busy ? (
+        {duplicate ? null : busy ? (
           <button key="cancel" className="btn small" type="button" disabled={progress === 'Saving games…'}
             onClick={(e) => {
               // Cancelling can finish synchronously. Never submit the newly restored form.
@@ -333,6 +373,19 @@ export function GameAccount({ state }: { state: ReturnType<typeof useAccount> })
       </form>
       {state.unsaved && <span className="warn small">Username change only lasts in this tab.</span>}
       {!!username.trim() && !valid && <span role="alert" className="error">Use letters, digits, underscores or hyphens.</span>}
+      {duplicate && <span className="small muted">Already listed above. That row’s checkbox counts it once.</span>}
+      {!duplicate && <AccountDetails state={state} saved={saved} dates={dates} times={times} fullDays={fullDays} />}
+    </section>
+  )
+}
+
+function AccountDetails({ state, saved, dates, times, fullDays }: {
+  state: ReturnType<typeof useAccount>; saved: boolean; dates?: ReviewWindow['dates']; times?: ReviewWindow['times']; fullDays: boolean
+}) {
+  const { provider, included, loaded, selection, busy, reading, valid, progress } = state
+  const history = loaded?.history
+  return (
+    <>
       {(reading || progress || state.message) && (
         <span role="status" className="small">{reading ? 'Reading saved games…' : progress || state.message}</span>
       )}
@@ -354,7 +407,7 @@ export function GameAccount({ state }: { state: ReturnType<typeof useAccount> })
             onChange={({ from, to }) => state.change({ dates: { from, to } })}
             onTime={(times) => state.change({ times })}
           />
-          {saved && <p className="muted small">Saved {new Date(history.savedAt).toLocaleString()}</p>}
+          {saved && history && <p className="muted small">Saved {localStamp(history.savedAt)}</p>}
         </details>
       )}
       {selection?.error && !selection.range.error && <span role="alert" className="error">{selection.error}</span>}
@@ -374,6 +427,6 @@ export function GameAccount({ state }: { state: ReturnType<typeof useAccount> })
           <button type="button" className="link small" onClick={state.remove}>Remove saved games</button>
         </details>
       )}
-    </section>
+    </>
   )
 }

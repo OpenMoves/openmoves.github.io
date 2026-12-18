@@ -354,7 +354,7 @@ export async function checkGame(text: string, rep: Repertoire, color: Color): Pr
 export type CheckedGame = GameRow & { result: GameCheck }
 
 /** These games cannot be attributed even after the player chooses a name. */
-type Players = Pick<GameRow, 'white' | 'black' | 'error'>
+export type Players = Pick<GameRow, 'white' | 'black' | 'error'>
 
 export function gameIssue({ white, black, error }: Players): string {
   if (error) return error
@@ -362,6 +362,18 @@ export function gameIssue({ white, black, error }: Players): string {
   if (!white || !black) return 'Missing a player name'
   if (white.toLowerCase() === black.toLowerCase()) return 'Same name on both sides'
   return ''
+}
+
+/**
+ * Whose games these are: the one name on every named game of a PGN with two or more of them,
+ * as first written. Empty when no name, or more than one, is on all of them.
+ */
+export function ownerOf(rows: readonly Players[]): string {
+  const named = rows.filter((row) => !gameIssue(row) && (row.white || row.black))
+  if (named.length < 2) return ''
+  const common = [named[0].white, named[0].black].filter((name) =>
+    named.every((row) => [row.white, row.black].some((other) => other.toLowerCase() === name.toLowerCase())))
+  return common.length === 1 ? common[0] : ''
 }
 
 export function playerIssue(game: Players, color: Color, name: string, includeUnnamed = false) {

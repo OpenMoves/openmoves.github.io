@@ -188,7 +188,8 @@
   margin-top: 0.5rem;
   display: block;
 }
-.review-stage:focus, .review-filters:focus {
+/* Focused only to start the keyboard at the board, like the stage. */
+.review-stage:focus, .review-filters:focus, .review-stage .analysis-panel:focus {
   outline: none;
 }
 .review-books .segmented button[aria-pressed=true] {
@@ -236,6 +237,29 @@
 .account-manage summary {
   color: var(--muted);
 }
+/* Several accounts per site (Advanced settings). */
+.account-card .game-summary .account-remove {
+  margin-left: auto;
+}
+.account-remove, .account-add {
+  min-height: 2.75rem;
+  padding-inline: 0.75rem;
+}
+.account-add {
+  justify-self: start;
+}
+.account-number {
+  font-weight: 500;
+}
+.account-name[data-single] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.account-options .check {
+  min-height: 2.75rem;
+}
+.account-options p {
+  margin: 0.25rem 0 0;
+}
 .account-window .game-query {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-block: 0.5rem;
@@ -277,9 +301,9 @@
   .review-workspace .position-ranking {
     order: 1;
   }
+  /* The starting board before a position is sized with the other boards (boardLayout.css). */
   .review-workspace .departure-info,
-  .review-workspace .position-diagram,
-  .review-workspace .review-placeholder {
+  .review-workspace .position-diagram {
     width: min(100%, max(16rem, 100dvh - 16rem - var(--notice)), 29rem);
   }
   .review-workspace .position-nav {
@@ -347,70 +371,46 @@
   border-radius: 0.5rem;
   padding: 0.55rem 0.9rem;
 }
-.deviation-view {
-  display: grid;
-  gap: 0.7rem;
-  min-width: 0;
-}
 .deviation-summary p {
   margin: 0;
-  flex-basis: 100%;
 }
-.deviation-summary .engine-bar {
-  flex-basis: 100%;
-  margin-top: 0;
-}
-.deviation-summary .engine-bar .btn {
-  min-height: 2.25rem;
-}
-.deviation-summary .engine-bar select {
-  min-height: 2.25rem;
-}
-/* The position's facts: a short label, then the moves. */
-.dev-facts {
-  display: grid;
-  gap: 0.45rem;
-  margin: 0;
-}
-.dev-facts > div {
-  display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr);
-  gap: 0.6rem;
-  align-items: baseline;
-}
-.dev-facts dt {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-.dev-facts dd {
-  margin: 0;
+/* Stockfish's progress through the positions, with its depth. */
+.deviation-engine {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.2rem 0.5rem;
+  align-items: center;
+  gap: 0.45rem 0.75rem;
+  margin-top: 0.7rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--border);
 }
-.dev-prep {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  color: var(--muted);
-  font-size: 0.9rem;
-}
-.deviation-board .position-ranking .check {
-  margin: 0;
-  gap: 0.35rem;
+.deviation-engine .btn,
+.deviation-engine select {
   min-height: 2.25rem;
 }
-.deviation-info h3 {
-  margin: 0;
-  font-size: 1rem;
-  overflow-wrap: anywhere;
+.score-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-variant-numeric: tabular-nums;
 }
-.deviation-info .departure-moves > span:first-child {
-  flex-basis: 100%;
+.score-progress progress {
+  width: 5rem;
+  height: 0.45rem;
+  accent-color: var(--accent);
 }
-.deviation-info .prepared-move {
-  color: var(--accent-strong);
+.review-placeholder > .deviation-engine {
+  margin-top: 0;
+}
+.mistake-rule {
+  position: relative;
+  margin: 0.6rem 0 0;
+}
+.deviation-info .engine-move {
+  color: var(--arrow-engine);
+}
+.dev-left {
+  white-space: normal;
 }
 .dev-reply {
   display: inline-flex;
@@ -428,116 +428,11 @@
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-.dev-paths {
-  margin: 0.4rem 0 0;
-  padding-left: 1.2rem;
-}
-.dev-games-title {
-  border-top: 1px solid var(--border);
-  padding-top: 0.7rem;
-}
-.dev-games {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  max-height: min(45dvh, 26rem);
-  overflow: auto;
-  border-block: 1px solid var(--border);
-}
-.dev-game {
-  padding: 0.55rem 0.2rem;
-  display: grid;
-  gap: 0.3rem;
-}
-.dev-game + .dev-game {
-  border-top: 1px solid var(--border);
-}
-.dev-game.status-mistake {
-  box-shadow: inset 3px 0 var(--danger);
-  padding-left: 0.55rem;
-}
-.dev-game-head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.2rem 0.7rem;
-}
-.dev-game-head .link {
-  min-height: 0;
-}
-.dev-mistake {
-  color: var(--danger);
-}
-.dev-game-moves {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 0.8rem;
-  font-size: 0.92rem;
-}
-.dev-move {
-  white-space: nowrap;
-}
-.dev-move.first-mistake {
-  font-weight: 650;
-}
-.dev-legend {
-  margin: 0.35rem 0 0;
-  text-align: center;
-}
-.legend-mistake {
-  color: var(--danger);
-}
-/* "Only with mistakes": your mistakes after the opponent's deviation. */
-.mistake-list {
-  display: grid;
-  gap: 0.35rem;
-}
-.mistake-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: baseline;
-  gap: 0.1rem 0.7rem;
-  width: 100%;
-  min-height: 2.75rem;
-  padding: 0.45rem 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.mistake-row:hover {
-  background: var(--surface-2);
-}
-.mistake-row[aria-pressed='true'] {
-  border-color: var(--danger);
-  box-shadow: inset 3px 0 var(--danger);
-}
-.mistake-row .mistake-move {
+.deviation-games .game-row strong {
   display: inline-flex;
-  flex-wrap: wrap;
   align-items: baseline;
   gap: 0.35rem;
-}
-.mistake-row > span:nth-child(2) {
-  grid-column: 1;
-}
-.mistake-row > span:last-child {
-  grid-column: 2;
-  grid-row: 1;
   white-space: nowrap;
-}
-.mistake-detail {
-  display: grid;
-  gap: 0.35rem;
-  padding: 0.55rem 0.65rem;
-  border-radius: 8px;
-  background: var(--surface-2);
-}
-.mistake-detail p {
-  margin: 0;
 }
 .dev-context {
   display: flex;
@@ -551,43 +446,33 @@
   border: 1px dashed var(--muted);
   border-radius: 4px;
 }
-.ctx-mistake {
+.ctx-mistake,
+.ctx-move {
   padding: 0 0.3rem;
   border-radius: 4px;
-  color: var(--danger);
-  background: var(--danger-soft);
   font-weight: 700;
 }
-.mistake-progress {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem 0.7rem;
-  margin-top: 0.7rem;
-  padding-top: 0.6rem;
-  border-top: 1px solid var(--border);
+.ctx-mistake {
+  color: var(--danger);
+  background: var(--danger-soft);
 }
-.mistake-progress .btn {
-  min-height: 2.5rem;
-}
-.mistake-run {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
+.ctx-move {
+  background: var(--surface-2);
 }
 .add-response {
   border-top: 1px solid var(--border);
   padding-top: 0.7rem;
-  display: grid;
-  gap: 0.5rem;
 }
-.add-response h3 {
-  margin: 0;
+.add-response > summary {
+  width: fit-content;
+  color: var(--accent-strong);
+  font-weight: 550;
+  cursor: pointer;
 }
 .add-response form {
   display: grid;
   gap: 0.55rem;
+  margin-top: 0.55rem;
 }
 .dev-choices {
   border: 0;
@@ -611,61 +496,21 @@
   min-height: 2.5rem;
 }
 .add-response p {
-  margin: 0;
-}
-/* Board first. On wide screens the summary and the position's details share one column
-   beside the board, so the board's height never opens a gap between them; narrow screens
-   follow the document order: board, summary, details, positions. */
-.deviation-side {
-  grid-area: side;
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-  min-width: 0;
-}
-.deviation-board > .deviation-summary {
-  grid-area: side;
-}
-.departure-board.deviation-board {
-  grid-template-areas: "ranking diagram side" "ranking nav side" "ranking notices side";
-  grid-template-rows: auto auto 1fr;
-}
-@media (min-width: 801px) and (max-width: 1040px) {
-  .departure-board.deviation-board {
-    grid-template-areas: "diagram side" "nav side" "notices side" "ranking side";
-    grid-template-rows: auto auto auto 1fr;
-  }
+  margin: 0.45rem 0 0;
 }
 @media (min-width: 801px) {
-  .review-workspace[data-filters] .departure-board.deviation-board {
-    grid-template-areas: "diagram side" "nav side" "notices side" "ranking side";
-    grid-template-rows: auto auto auto 1fr;
+  /* A PGN search: the summary and the games under the board, as wide as its column. */
+  .games-hub > .game-results > .analysis-panel:has(> .deviation-board) {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
   }
-}
-/* A tablet with the filter column: one column (board, summary, details, positions), and the
-   whole board (with its legend) still fits under the page header when the view opens. The
-   board, its side column and the list don't fit side by side in the space the filters leave.
-   Only this view: the other Review boards keep their own container-based layout. */
-@media (min-width: 801px) and (max-width: 1080px) {
-  .review-workspace[data-filters] .departure-board.deviation-board {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .review-workspace[data-filters] .deviation-board .position-ranking {
-    order: 1;
-    position: static;
-  }
-  .review-workspace[data-filters] .deviation-board :is(.position-nav, .position-diagram) {
-    align-self: center;
-    width: min(100%, max(20rem, 100dvh - 19rem - var(--notice)), 36rem);
+  .games-hub > .game-results > .analysis-panel > :is(.deviation-summary, .deviation-games) {
+    width: var(--board-size);
   }
 }
 @media (max-width: 800px) {
   .comparison-mode[data-modes='3'] button {
     font-size: 0.88rem;
-  }
-  .deviation-board .position-ranking .game-summary {
-    flex-wrap: nowrap;
   }
 }

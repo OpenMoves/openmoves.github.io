@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parsePgn, parsePgnAsync } from '../src/pgn/parse'
-import { checkGame } from '../src/practice/gameCheck'
+import { checkGame, ownerOf } from '../src/practice/gameCheck'
 import { buildRepertoire, moveComments, setMove } from '../src/repertoire'
 
 function repertoire(pgn: string) {
@@ -111,5 +111,21 @@ describe('checking one played game', () => {
     ['[FEN "invalid"]\n1.e4 *', /invalid FEN/],
   ] as const)('refuses incomplete or ambiguous input %s', async (text, reason) => {
     await expect(checkGame(text, repertoire(opening), 'w')).rejects.toThrow(reason)
+  })
+})
+
+describe('ownerOf', () => {
+  const row = (white: string, black: string, error = '') => ({ white, black, error })
+  it('names the one player in every named game, as first written', () => {
+    expect(ownerOf([row('SynthUser', 'A'), row('B', 'synthuser'), row('synthUser', 'C')])).toBe('SynthUser')
+  })
+  it('stays empty when nobody, or more than one name, is in every game', () => {
+    expect(ownerOf([row('Me', 'A'), row('B', 'C')])).toBe('')
+    expect(ownerOf([row('Me', 'You'), row('You', 'Me')])).toBe('')
+    expect(ownerOf([row('Me', 'A')])).toBe('')
+  })
+  it('ignores unnamed games and games with an issue', () => {
+    expect(ownerOf([row('Me', 'A'), row('', ''), row('X', 'X'), row('Me', 'B', 'Illegal move')])).toBe('')
+    expect(ownerOf([row('Me', 'A'), row('', ''), row('B', 'Me')])).toBe('Me')
   })
 })

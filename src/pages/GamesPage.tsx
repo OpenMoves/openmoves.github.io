@@ -1,17 +1,19 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
 import { rankedDepartures } from '../practice/departures'
+import { accountId, countRows } from '../practice/accountRows'
 import { GameAccount, useAccount } from '../practice/GameAccount'
 import { GameChecker } from '../practice/GameChecker'
-import { providers } from '../practice/gameSources'
+import { providers, type Provider } from '../practice/gameSources'
 import { GameMode } from '../practice/GameQuiz'
 import { GameResults, StartingBoard, type GameBatch } from '../practice/GameResults'
 import type { CheckedGame } from '../practice/gameCheck'
 import { OpponentDeviations, type BookPart } from '../practice/DeviationReview'
-import { ComparisonMode, EncounterSettings, ReplyWindowSettings, useEncounterSetting, useReplyWindow } from '../practice/ReviewOptions'
+import { AdvancedSettings, ComparisonMode, ReplyWindowSettings, useEncounterSetting, useReplyWindow } from '../practice/ReviewOptions'
 import { combineBooks, createReview, extendsReview, type ReviewSource } from '../practice/reviewGames'
 import type { Repertoire } from '../repertoire'
 import { navigate, routeHref, type Route } from '../router'
+import { EXTRA_ACCOUNTS, readExtraAccounts, saveExtraAccount } from '../storage/gameUsernames'
 import { preference, remember } from '../storage/reviewPrefs'
 import { type PracticeSettings, type SlotInfo } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
@@ -34,7 +36,7 @@ function initialSelection(color: Color, route: Route): string[] | null {
 
 export function GamesPage({ route }: { route: Route }) {
   const { infos, failed, refresh } = useSlotInfos('practice')
-  useTitle('OpenMoves · Review deviations')
+  useTitle('OpenMoves · Review mistakes')
   if (!infos) return (
     <LoadingScreen page="games" title="Opening repertoires" progress={null}
       error={failed ? 'Couldn’t read your repertoires.' : null} retry={refresh} />
@@ -166,7 +168,7 @@ function ReviewHeading({ route, color, children }: { route: Route; color: Color;
   return (
     <header className="setup-head">
       <div className="setup-title">
-        <h1>Review deviations</h1>
+        <h1>Review mistakes</h1>
         {(route.drill || route.search) && <span className="muted">{sideName(color)}</span>}
       </div>
       <div className="setup-actions">
@@ -269,12 +271,65 @@ function PartialNotice({ messages, onDismiss }: { messages: string[]; onDismiss(
   )
 }
 
+type AccountState = ReturnType<typeof useAccount>
+
+/** Every row of one site, always the same hooks: the first row, then EXTRA_ACCOUNTS (4) more. */
+function useSiteAccounts(provider: Provider, several: boolean, shown: boolean[]): AccountState[] {
+  const first = useAccount(provider)
+  const second = useAccount(provider, 1, several && shown[0])
+  const third = useAccount(provider, 2, several && shown[1])
+  const fourth = useAccount(provider, 3, several && shown[2])
+  const fifth = useAccount(provider, 4, several && shown[3])
+  return [first, second, third, fourth, fifth]
+}
+
+const listedRows = (provider: Provider) => readExtraAccounts(provider).map((row) => row !== null)
+
+/** The previous array while it holds the same items, so memos that depend on it hold too. */
+function useSameItems<T>(items: T[]): T[] {
+  const last = useRef(items)
+  if (last.current.length !== items.length || items.some((item, i) => item !== last.current[i])) last.current = items
+  return last.current
+}
+
 function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   book?: Book; color: Color; route: Route; controls: React.ReactNode; hasBooks: boolean; onChanged(): void
 }) {
-  const lichess = useAccount('lichess')
-  const chesscom = useAccount('chesscom')
-  const accounts = [lichess, chesscom]
+  // Advanced settings → Several accounts per site. Off, each site lists only its first row; the
+  // other rows keep their names, checkboxes and saved games for when it is on again.
+  const [several, setSeveral] = useState(() => preference('several') === 'on')
+  const [listedSlots, setListedSlots] = useState(() => ({ lichess: listedRows('lichess'), chesscom: listedRows('chesscom') }))
+  const [focusRow, setFocusRow] = useState('')
+  const rows = [...useSiteAccounts('lichess', several, listedSlots.lichess), ...useSiteAccounts('chesscom', several, listedSlots.chesscom)]
+  const accounts = rows.filter((a) => !a.slot || (several && listedSlots[a.provider][a.slot - 1]))
+  const counted = countRows(accounts)
+  const duplicate = (a: AccountState) => !!counted.find((c) => c.row === a)?.duplicate
+  // A site's first row, even without a name, keeps the default prompts; other rows need one.
+  const included = counted.filter((c) => c.counts || (!c.row.slot && c.row.included)).map((c) => c.row)
+  const siteRows = (provider: Provider) => accounts.filter((a) => a.provider === provider)
+  /** The site, and the username when the site lists several rows. */
+  const siteOf = (a: AccountState) => siteRows(a.provider).length > 1 && a.username.trim() ? a.site + ' (' + a.username.trim() + ')' : a.site
+
+  function switchSeveral(on: boolean) {
+    setSeveral(on)
+    remember('several', on ? 'on' : null)
+  }
+
+  function addRow(provider: Provider) {
+    const index = listedSlots[provider].indexOf(false)
+    if (index < 0) return
+    void saveExtraAccount(provider, index, { username: '', included: true })
+    setListedSlots({ ...listedSlots, [provider]: listedSlots[provider].map((on, i) => on || i === index) })
+    setFocusRow(provider + (index + 1))
+  }
+
+  function removeRow(a: AccountState) {
+    // Takes the row off the list only: its saved games stay, and entering the name again shows them.
+    a.edit('')
+    void saveExtraAccount(a.provider, a.slot - 1, null)
+    setListedSlots({ ...listedSlots, [a.provider]: listedSlots[a.provider].map((on, i) => on && i !== a.slot - 1) })
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`.account-add[data-provider=${a.provider}]`)?.focus())
+  }
   const [mode, setMode] = useState<Mode>(() => {
     const saved = preference('comparison')
     return saved === 'first' || saved === 'opponent' ? saved : 'recent'
@@ -306,17 +361,15 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   }, [])
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
-  const reading = accounts.some((a) => a.included && a.reading)
-  const invalid = accounts.some((a) => a.included && a.selection?.error)
+  const reading = included.some((a) => a.reading)
+  const invalid = included.some((a) => a.selection?.error)
   const busy = accounts.some((a) => a.busy)
-  const included = accounts.filter((a) => a.included)
-  const loading = included.filter(a => a.busy).map(a => a.site).join(' + ')
-  const missing = included.filter((a) => !a.selection && !a.busy && !a.reading).map((a) => a.site).join(', ')
+  const loading = included.filter(a => a.busy).map(siteOf).join(' + ')
+  const missing = included.filter((a) => !a.selection && !a.busy && !a.reading).map(siteOf).join(', ')
 
   // Account snapshots change during a load. A filter change is a new comparison,
   // while another batch for the same choices must keep the user's board mounted.
-  const first = lichess.included ? lichess.selection : null
-  const second = chesscom.included ? chesscom.selection : null
+  const selections = useSameItems(included.flatMap((a) => a.selection ? [a.selection] : []))
   const filterKey = JSON.stringify(included.map(a => [
     a.provider, a.username.trim(), a.selection?.source.start ?? 0, a.selection?.source.end ?? Infinity,
   ]))
@@ -324,11 +377,9 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
     [book, color, recent, limit, opponent, filterKey])
   const job = useMemo(() => {
     if (!compare || invalid) return null
-    const sources: ReviewSource[] = []
-    if (first) sources.push(first.source)
-    if (second) sources.push(second.source)
+    const sources: ReviewSource[] = selections.map((selection) => selection.source)
     return sources.length ? { sources, compare, color, recent } : null
-  }, [first, second, compare, color, recent, invalid])
+  }, [selections, compare, color, recent, invalid])
   // Finish a valid prefix even if more games arrive during a slow comparison.
   // The next pass takes only the newest pending snapshot. Changed filters,
   // withdrawn records and other non-prefix replacements invalidate it at once.
@@ -387,13 +438,15 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
           if (!signal.aborted) setStatus('Comparing saved games… ' + done + ' / ' + total)
         })
         if (signal.aborted) return
-        const label = sideName(color) + ' · ' + sources.map((s) => providers[s.account.provider]).join(' + ')
+        const label = sideName(color) + ' · ' + sources.map(({ account }) =>
+          providers[account.provider] + (sources.filter((s) => s.account.provider === account.provider).length > 1 ? ' ' + account.username : ''),
+        ).join(' + ')
         setResult(prev => {
           let keep = prev?.job.compare === compare ? prev.batch : undefined
           // An unsuccessful update can withdraw an unsaved preview. Keep an
           // active position if it still exists, never a withdrawn game detail.
           if (keep && prev?.job.sources.some(old => {
-            const next = sources.find(s => s.account.provider === old.account.provider)
+            const next = sources.find(s => accountId(s.account) === accountId(old.account))
             return !next || next.games.length < old.games.length
           })) {
             const key = keep.group?.key
@@ -421,31 +474,31 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   // An idle account is setup, and a busy account may still be between
   // monthly archives. Neither is evidence that a comparison failed.
   const warnings = included.flatMap(a => a.loaded?.history.partial
-    ? [{ key: warningKey(a.loaded.history), text: siteMessage(a.site, a.loaded.history.partial) }] : [])
+    ? [{ key: warningKey(a.loaded.history), text: siteMessage(siteOf(a), a.loaded.history.partial) }] : [])
   const shown = warnings.filter(w => !dismissed.keys.includes(w.key))
   const failed = included.filter(a => a.error)
-  const errors = failed.map(a => siteMessage(a.site, a.error))
+  const errors = failed.map(a => siteMessage(siteOf(a), a.error))
   if (error) errors.push(error)
   // Results without a failed account are partial too. Closing a warning never hides that.
   const missed = failed.filter(a => job && !a.loaded)
-  const partial = [...warnings.map(w => w.text), ...missed.map(a => siteMessage(a.site, a.error))].join(' ') || undefined
+  const partial = [...warnings.map(w => w.text), ...missed.map(a => siteMessage(siteOf(a), a.error))].join(' ') || undefined
   const errorTitle = missed.length ? 'Partial results' : 'Review error'
   const errorKey = JSON.stringify([errors, failed.map(a => [a.provider, a.username, a.issueVersion])])
   const announcement = [
     errors.length ? errorTitle + '. ' + errors.join(' ') : '',
     shown.length ? 'Partial results. ' + shown.map(w => w.text).join(' ') : '',
   ].filter(Boolean).join(' ')
-  const progress = showFilters ? [] : accounts.filter(a => a.busy || a.message)
+  const progress = showFilters ? [] : accounts.filter(a => !duplicate(a) && (a.busy || a.message))
   const notices = progress.length || errors.length || shown.length || notice ? (
     // Below the board, so a notice never moves it.
     <div className="review-notices">
       {progress.map((a) => a.busy ? (
-        <div className="game-summary" key={a.provider}>
-          <span role="status">{siteMessage(a.site, a.progress)}</span>
+        <div className="game-summary" key={a.provider + a.slot}>
+          <span role="status">{siteMessage(siteOf(a), a.progress)}</span>
           <button className="btn" disabled={a.progress === 'Saving games…'} onClick={a.cancel}>Cancel</button>
         </div>
       ) : (
-        <p key={a.provider} className="muted" role="status">{siteMessage(a.site, a.message)}</p>
+        <p key={a.provider + a.slot} className="muted" role="status">{siteMessage(siteOf(a), a.message)}</p>
       ))}
       {!!errors.length && <ReviewNotice key={errorKey} title={errorTitle} messages={errors} />}
       {!!shown.length && <PartialNotice messages={shown.map(w => w.text)} onDismiss={() => {
@@ -471,7 +524,23 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   )
   const sources = (
     <div className="review-sources">
-      {accounts.map((a) => <GameAccount key={a.provider} state={a} />)}
+      {(['lichess', 'chesscom'] as const).map((provider) => {
+        const listed = siteRows(provider)
+        return (
+          <Fragment key={provider}>
+            {listed.map((a, i) => (
+              <GameAccount key={a.provider + a.slot} state={a} number={listed.length > 1 ? i + 1 : undefined}
+                duplicate={duplicate(a)} autoFocus={focusRow === a.provider + a.slot}
+                onRemove={a.slot ? () => removeRow(a) : undefined} />
+            ))}
+            {several && listed.length <= EXTRA_ACCOUNTS && (
+              <button type="button" className="btn small account-add" data-provider={provider} onClick={() => addRow(provider)}>
+                + Add {providers[provider]} account
+              </button>
+            )}
+          </Fragment>
+        )
+      })}
       <button className="btn" disabled={!book || busy} onClick={() => {
         window.scrollTo(0, 0)
         navigate({ ...route, search: true })
@@ -535,7 +604,19 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             }}>
             {choices}
             {sources}
-            {opponent ? <ReplyWindowSettings {...replies} /> : recent && <EncounterSettings {...encounters} />}
+            {opponent && <ReplyWindowSettings {...replies} />}
+            <AdvancedSettings encounters={!opponent && recent ? encounters : undefined}>
+              <div className="account-options">
+                <label className="check">
+                  <input type="checkbox" checked={several} onChange={(e) => switchSeveral(e.target.checked)} />
+                  Several accounts per site
+                </label>
+                <p className="muted small">
+                  {several ? 'Only checked rows count. Removing or changing a row, or turning this off, keeps saved games.'
+                    : 'Lists more than one account for a site, each with its own checkbox.'}
+                </p>
+              </div>
+            </AdvancedSettings>
             {narrow && (drawer || (editingSetup && !setup)) && (
               <button className="btn primary view-board" onClick={() => closeDrawer(true)}>View board</button>
             )}
@@ -546,7 +627,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
         {/* Always mounted, so a new warning or error is announced wherever it is shown. */}
         <div className="review-live" aria-live="polite" aria-atomic="true">{announcement}</div>
         {batch?.local && book && opponent ? (
-          <OpponentDeviations rows={batch.rows.filter((row): row is CheckedGame => !!row.result)}
+          <OpponentDeviations rows={batch.rows.filter((row): row is CheckedGame => !!row.result)} label={batch.local.label}
             color={color} window={replies.window} settings={book.settings} loading={batch.loading}
             parts={book.parts} partial={partial} notices={notices}
             onAdded={(message) => {

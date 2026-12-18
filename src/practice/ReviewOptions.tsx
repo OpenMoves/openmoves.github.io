@@ -1,6 +1,6 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { preference, remember } from '../storage/reviewPrefs'
-import { defaultReplyWindow, maxReplyWindow, MISTAKE_CP, replyWindow } from './opponentDeviations'
+import { defaultReplyWindow, defaultScoreDepth, maxReplyWindow, replyWindow, scoreDepth } from './opponentDeviations'
 import { defaultEncounterLimit, encounterLimit, maxEncounterLimit } from './recent'
 
 /** With `onOpponent`, a third choice looks at your opponents' deviations instead. */
@@ -48,24 +48,30 @@ export function ReplyWindowSettings({ window, onChange, disabled, collapsed }: R
   /** Start closed, to keep results compact. */
   collapsed?: boolean
 }) {
-  const help = useId()
   return (
     <details className="encounter-settings reply-settings" open={!collapsed}>
       <summary>Mistake check</summary>
       <label className="training-option">
         Your moves after the deviation
-        <select disabled={disabled} value={window} aria-describedby={help} onChange={e => onChange(Number(e.target.value))}>
+        <select disabled={disabled} value={window} onChange={e => onChange(Number(e.target.value))}>
           {Array.from({ length: maxReplyWindow }, (_, i) => (
             <option key={i + 1} value={i + 1}>{i + 1}{i + 1 === defaultReplyWindow ? ' (default)' : ''}</option>
           ))}
         </select>
       </label>
-      <p className="muted small" id={help}>
-        Only your own moves, not your opponent’s, including any back in your repertoire. A mistake is more
-        than {MISTAKE_CP / 100} pawn worse than Stockfish’s best, or a missed or allowed forced mate.
-      </p>
     </details>
   )
+}
+
+/** Stockfish's depth for scoring your moves after opponent deviations. */
+export function useScoreDepth() {
+  const [depth, setDepth] = useState(() => scoreDepth(Number(preference('scoreDepth'))))
+  function onChange(value: number) {
+    const next = scoreDepth(value)
+    setDepth(next)
+    remember('scoreDepth', next === defaultScoreDepth ? null : String(next))
+  }
+  return { depth, onChange }
 }
 
 export interface EncounterSetting {
@@ -84,17 +90,27 @@ export function useEncounterSetting(): EncounterSetting {
 }
 
 export function EncounterSettings({ limit, onChange, disabled }: EncounterSetting & { disabled?: boolean }) {
-  const help = useId()
+  return <AdvancedSettings encounters={{ limit, onChange }} disabled={disabled} />
+}
+
+/** One Advanced settings: encounters per position (Last few encounters), then the page's own. */
+export function AdvancedSettings({ encounters, disabled, children }: {
+  encounters?: EncounterSetting
+  disabled?: boolean
+  children?: React.ReactNode
+}) {
   return (
     <details className="encounter-settings">
       <summary>Advanced settings</summary>
-      <label className="training-option">
-        Encounters per position
-        <select disabled={disabled} value={limit} aria-describedby={help} onChange={e => onChange(Number(e.target.value))}>
-          {Array.from({ length: maxEncounterLimit }, (_, i) => <option key={i + 1}>{i + 1}</option>)}
-        </select>
-      </label>
-      <p className="muted small" id={help}>Count your latest turns, including moves in prep. If you played fewer, all count.</p>
+      {encounters && (
+        <label className="training-option">
+          Encounters per position
+          <select disabled={disabled} value={encounters.limit} onChange={e => encounters.onChange(Number(e.target.value))}>
+            {Array.from({ length: maxEncounterLimit }, (_, i) => <option key={i + 1}>{i + 1}</option>)}
+          </select>
+        </label>
+      )}
+      {children}
     </details>
   )
 }

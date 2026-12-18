@@ -14,7 +14,8 @@
 //    later deviation in the same game takes over the moves after it, so nothing is counted twice.
 //
 // Evaluation never invents a score. Stockfish's result for a position is used only after
-// both of its searches finished at the selected depth. Scores are taken from your side, and
+// its searches finished at the scoring depth: its best move first, then your move when that
+// differs (see analysis.ts). Scores are taken from your side, and
 // centipawn scores are compared in full, without a cap: a move is a significant mistake when
 // it scores more than one pawn (100 centipawns) below Stockfish's best move there.
 //
@@ -36,16 +37,27 @@ import type { CheckedGame, GameCheck, SavedLine } from './gameCheck'
 
 export type PlayedMove = GameCheck['moves'][number]
 
-export const defaultReplyWindow = 3
+export const defaultReplyWindow = 2
 export const maxReplyWindow = 10
 
-/** How many of your own moves after the opponent's deviation to check (1–10, default 3). */
+/** How many of your own moves after the opponent's deviation to check (1–10, default 2). */
 export function replyWindow(value: number): number {
   return Number.isInteger(value) && value >= 1 && value <= maxReplyWindow ? value : defaultReplyWindow
 }
 
 /** A move must lose more than this (centipawns, your side) to count as a significant mistake. */
 export const MISTAKE_CP = 100
+
+/**
+ * Stockfish's depth for scoring your moves, apart from the depth chosen for Evaluation. Opening
+ * positions are scored much faster at 12 than at 18 and mostly get the same verdict.
+ */
+export const SCORE_DEPTHS = [10, 12, 14, 18] as const
+export const defaultScoreDepth = 12
+
+export function scoreDepth(value: number): number {
+  return (SCORE_DEPTHS as readonly number[]).includes(value) ? value : defaultScoreDepth
+}
 
 export interface ReplyMove {
   /** Index of the move in the game. */
@@ -270,9 +282,13 @@ export interface EvaluationPlan {
   targetOf(reply: ReplyMove): Target | undefined
 }
 
-/** One target per position, with every move you played there in any stored reply, so
- * changing the window never invalidates an earlier evaluation. */
-export function evaluationPlan(groups: readonly DeviationGroup[], window: number, first?: string): EvaluationPlan {
+/**
+ * One target per position, with every move you played there in any stored reply, so changing
+ * the window never invalidates an earlier evaluation. Positions reached in more games come
+ * first; `first` (a position before your move, without move counters) comes before them all.
+ * `depth` scores at that depth (see analysis.ts).
+ */
+export function evaluationPlan(groups: readonly DeviationGroup[], window: number, first?: string, depth?: number): EvaluationPlan {
   const byKey = new Map<string, { fen: string; moves: Set<string> }>()
   for (const group of groups) {
     for (const { deviation } of group.episodes) {
@@ -285,21 +301,25 @@ export function evaluationPlan(groups: readonly DeviationGroup[], window: number
     }
   }
   const targets = new Map<string, Target>()
-  for (const [key, { fen, moves }] of byKey) targets.set(key, { fen, moves: [...moves].sort() })
-  const ordered: Target[] = []
-  const added = new Set<string>()
-  const ranked = first ? [...groups.filter((g) => g.key === first), ...groups.filter((g) => g.key !== first)] : groups
-  for (const group of ranked) {
+  for (const [key, { fen, moves }] of byKey) {
+    const target: Target = { fen, moves: [...moves].sort() }
+    if (depth) target.depth = depth
+    targets.set(key, target)
+  }
+  // Games that reach each position in this window, in the order they are first seen.
+  const reached = new Map<string, number>()
+  for (const group of groups) {
     for (const { deviation } of group.episodes) {
       for (const reply of deviation.replies.slice(0, replyWindow(window))) {
         const key = positionKey(reply.fen)
-        if (added.has(key)) continue
-        added.add(key)
-        ordered.push(targets.get(key)!)
+        reached.set(key, (reached.get(key) ?? 0) + 1)
       }
     }
   }
-  return { targets: ordered, targetOf: (reply) => targets.get(positionKey(reply.fen)) }
+  const order = [...reached.keys()]
+  const place = new Map(order.map((key, i) => [key, i]))
+  order.sort((a, b) => Number(b === first) - Number(a === first) || reached.get(b)! - reached.get(a)! || place.get(a)! - place.get(b)!)
+  return { targets: order.map((key) => targets.get(key)!), targetOf: (reply) => targets.get(positionKey(reply.fen)) }
 }
 
 /** How your move compares with Stockfish's best when either is a forced mate. */
@@ -405,12 +425,12 @@ export function gameStatus(verdicts: readonly EpisodeVerdict[]): GameStatus {
   return 'none'
 }
 
-// ---- your mistakes ------------------------------------------------------------------------
+// ---- your mistakes, by position ---------------------------------------------------------
 
 export type ScoredVerdict = Extract<MoveVerdict, { status: 'scored' }>
 
-/** One significant mistake of yours in one game, within a deviation's window. */
-export interface MistakeGame {
+/** One of your moves in the window after an opponent's deviation, in one game. */
+export interface ReplyVisit {
   row: DeviationRow
   deviation: OpponentDeviation
   reply: ReplyMove
@@ -418,58 +438,61 @@ export interface MistakeGame {
   nth: number
 }
 
-/** The same mistake (your move in the same position) across games. */
-export interface MistakeItem {
-  /** The position before your move (without move counters) and your move. */
+/** A position you had to move in, within the window after an opponent's deviation. */
+export interface ReplyPosition {
+  /** The position before your move, without move counters. */
   key: string
-  /** Position before your move, from the newest game. */
+  /** From the newest game. */
   fen: string
-  uci: string
-  san: string
-  moveNo: number
-  verdict: ScoredVerdict
-  /** Newest game first. */
-  games: MistakeGame[]
+  /** Newest game first, each game once (its earliest move here). */
+  visits: ReplyVisit[]
 }
 
-export interface GroupMistakes {
-  /** Most games first, then earlier moves after the deviation, then larger losses (missed or
-   * allowed mates first). */
-  items: MistakeItem[]
-  /** Your mistakes counted per game: one for each such move in each game. */
-  moves: number
-  /** Games with at least one mistake after this deviation. */
-  games: number
+const time = (row: CheckedGame) => row.time ?? -Infinity
+
+/** Every position you had to move in within the window after an opponent's deviation. */
+export function replyPositions(groups: readonly DeviationGroup[], window: number): ReplyPosition[] {
+  const size = replyWindow(window)
+  const byKey = new Map<string, Map<string, ReplyVisit>>()
+  for (const group of groups) {
+    for (const { row, deviation } of group.episodes) {
+      deviation.replies.slice(0, size).forEach((reply, i) => {
+        const key = positionKey(reply.fen)
+        let visits = byKey.get(key)
+        if (!visits) byKey.set(key, (visits = new Map()))
+        const id = gameId(row)
+        const seen = visits.get(id)
+        if (!seen || reply.ply < seen.reply.ply) visits.set(id, { row, deviation, reply, nth: i + 1 })
+      })
+    }
+  }
+  return [...byKey].map(([key, visits]) => {
+    const sorted = [...visits.values()].sort((a, b) => time(b.row) - time(a.row))
+    return { key, fen: sorted[0].reply.fen, visits: sorted }
+  })
+}
+
+/** A position where you made at least one significant mistake. */
+export interface PositionMistakes {
+  position: ReplyPosition
+  /** Games where your move here was a significant mistake, newest first. */
+  mistakes: ReplyVisit[]
 }
 
 /**
- * Your significant mistakes after one deviation position, in each game's window: every scored
- * mistake, not only the first, with the same mistake in several games counted once per game.
- * Unscored moves are neither: they are left out, and the counts say so elsewhere.
+ * The positions where you made a significant mistake: most mistakes first, then the latest
+ * mistake first, then the earlier move after the deviation. Unscored moves are neither good nor
+ * bad, so they never flag a position.
  */
-export function groupMistakes(group: DeviationGroup, verdicts: ReadonlyMap<OpponentDeviation, EpisodeVerdict>): GroupMistakes {
-  const items = new Map<string, MistakeItem>()
-  let moves = 0
-  let games = 0
-  for (const { row, deviation } of group.episodes) {
-    const v = verdicts.get(deviation)
-    if (!v || v.status !== 'mistake') continue
-    games++
-    v.replies.forEach(({ reply, verdict }, i) => {
-      if (verdict.status !== 'scored' || !verdict.mistake) return
-      moves++
-      const key = positionKey(reply.fen) + ' ' + reply.uci
-      const game: MistakeGame = { row, deviation, reply, nth: i + 1 }
-      const item = items.get(key)
-      if (item) item.games.push(game)
-      else items.set(key, { key, fen: reply.fen, uci: reply.uci, san: reply.san, moveNo: reply.moveNo, verdict, games: [game] })
-    })
+export function rankMistakes(positions: readonly ReplyPosition[], judge: (reply: ReplyMove) => MoveVerdict): PositionMistakes[] {
+  const ranked: PositionMistakes[] = []
+  for (const position of positions) {
+    const mistakes = position.visits.filter((v) => judge(v.reply).mistake)
+    if (mistakes.length) ranked.push({ position, mistakes })
   }
-  const severity = (v: ScoredVerdict) => (v.mate ? 1e9 : v.loss ?? 0)
-  const earliest = (item: MistakeItem) => Math.min(...item.games.map((g) => g.nth))
-  const sorted = [...items.values()].sort((a, b) => b.games.length - a.games.length || earliest(a) - earliest(b) ||
-    severity(b.verdict) - severity(a.verdict) || (a.key < b.key ? -1 : 1))
-  return { items: sorted, moves, games }
+  return ranked.sort((a, b) => b.mistakes.length - a.mistakes.length ||
+    time(b.mistakes[0].row) - time(a.mistakes[0].row) || a.mistakes[0].nth - b.mistakes[0].nth ||
+    (a.position.key < b.position.key ? -1 : 1))
 }
 
 /**

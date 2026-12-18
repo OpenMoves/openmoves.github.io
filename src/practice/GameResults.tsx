@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { START_FEN, type Color } from '../pgn/types'
+import type { Color } from '../pgn/types'
 import type { Repertoire, RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { lineText, moveText, plural, shortLineText, sideName } from '../ui/format'
+import { lineText, localStamp, moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Board } from '../ui/Board'
+import { useWideLayout } from '../ui/boardColumns'
 import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { ExploreLines } from './StudyDialog'
 import { GameMode } from './GameQuiz'
@@ -14,6 +15,7 @@ import { filterGames, gameIssue, type CheckedGame, type GameCheck, type GameRow 
 import { providers, type GameDates } from './gameSources'
 import { EncounterSettings, ReplyWindowSettings, type EncounterSetting, type ReplyWindowSetting } from './ReviewOptions'
 import { recentPgn, type FileOrder } from './recent'
+import { gameLabel, StartingBoard } from './reviewParts'
 import type { PublicSummary } from './publicGames'
 import type { ReviewResult } from './reviewGames'
 
@@ -63,30 +65,7 @@ function outcome(result: GameCheck) {
   }
 }
 
-function gameLabel(row: GameRow) {
-  const players = row.white || row.black ? ' · ' + (row.white || '?') + ' – ' + (row.black || '?') : ''
-  const date = row.date === 'Date unknown' || /\d/.test(row.date) ? ' · ' + row.date : ''
-  return (row.provider ? providers[row.provider] + ' · ' : '') + 'Game ' + row.number + players + date
-}
-
-/** notices: warnings and errors, shown below the board. */
-export function StartingBoard({ color, settings, notices, children }: {
-  color: Color; settings?: PracticeSettings; notices?: ReactNode; children: ReactNode
-}) {
-  return (
-    <div className="review-placeholder">
-      <EvalFrame area="analysis" fen={START_FEN} orientation={color}>
-        <Board fen={START_FEN} orientation={color} coordinates={settings?.coordinates}
-          label={`Starting position · ${sideName(color)} at bottom`} />
-      </EvalFrame>
-      <section className="card engine-card">
-        <EngineArea area="analysis" fen={START_FEN} place="top" />
-      </section>
-      {children && <div className="muted" role="status">{children}</div>}
-      {notices}
-    </div>
-  )
-}
+export { StartingBoard }
 
 interface Props {
   batch: GameBatch
@@ -121,6 +100,9 @@ function quizSequence(groups: DepartureGroup[], order: string[]) {
   }
   return sequence.concat([...remaining.values()])
 }
+
+const summaryControls = (root: Element | null) =>
+  root ? Array.from(root.querySelectorAll<HTMLElement>('button, select, input, textarea, a[href], summary, [tabindex]')) : []
 
 export function GameResults({
   batch, pgnSetting, replySetting, parts, onAdded, rep, color, settings, onChange, onReset, onCancel, practicing, onPractice,
@@ -184,6 +166,7 @@ export function GameResults({
       quizOrder: changed ? sequence.map((group) => group.key) : order,
     })
   }, [batch, selected, onChange, sequence])
+  const wide = useWideLayout()
   const header = useRef<HTMLDivElement>(null)
   const active = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLHeadingElement>(null)
@@ -194,7 +177,7 @@ export function GameResults({
     if (local) return
     if (header.current?.closest('.game-results')?.contains(document.activeElement)) return
     window.scrollTo(0, 0)
-    header.current?.focus({ preventScroll: true })
+    ;(summaryBelow ? panel.current : header.current)?.focus({ preventScroll: true })
     // Fit the first board without scrolling a cancellation warning offscreen.
     const board = panel.current?.querySelector('.analysis-board, .deviation-board .position-diagram')
     const bottom = panel.current?.querySelector('.game-quiz .departure-info')
@@ -253,6 +236,22 @@ export function GameResults({
     </section>
   ) : own ? null : description
   const waiting = !player && !includeUnnamed && (names.length > 0 || unnamed > 0)
+  // Below the widest layout the board comes first and the summary follows it, in the page and
+  // for the keyboard (boardLayout.css).
+  const reviewing = opponent ? !waiting && (count > 0 || !!loading) : !!selected
+  const summaryBelow = local || (!wide && reviewing)
+  // Choosing a position can move the summary after the board, which replaces its controls, such
+  // as the file order a phone user just changed. Give focus back to the same control.
+  const summaryRoot = useRef<HTMLDivElement>(null)
+  const summaryFocus = useRef<number | null>(null)
+  const wasBelow = useRef(summaryBelow)
+  useLayoutEffect(() => {
+    if (wasBelow.current === summaryBelow) return
+    wasBelow.current = summaryBelow
+    const index = summaryFocus.current
+    if (index === null || index < 0 || (document.activeElement && document.activeElement !== document.body)) return
+    summaryControls(summaryRoot.current)[index]?.focus({ preventScroll: true })
+  }, [summaryBelow])
   // Opponent deviations: the board can first appear after a name is chosen or as games
   // arrive. Fit it once, like the first board above, without scrolling past the results.
   const fitted = useRef(false)
@@ -276,7 +275,13 @@ export function GameResults({
       : `No deviations in the latest encounters (up to ${summary.limit} per position).`
     : 'No turns with a prepared move were found in the checked games.'
   const summaryCard = (
-    <div className="card study-panel game-summary-card">
+    <div className="card study-panel game-summary-card" ref={summaryRoot}
+      onFocus={(e) => { summaryFocus.current = summaryControls(e.currentTarget).indexOf(e.target as HTMLElement) }}
+      onBlur={(e) => {
+        // Moving the card removes the control in use; focus going elsewhere leaves it in place.
+        const control = e.target
+        queueMicrotask(() => { if (control.isConnected) summaryFocus.current = null })
+      }}>
       <div className="game-summary" tabIndex={-1} ref={header}>
         <strong>
           {local ? local.label : batch.source ? providers[batch.source.query.provider] + ' · ' + player : plural(rows.length, 'game') + ' in PGN'}
@@ -364,12 +369,12 @@ export function GameResults({
       {batch.source && !loading && !count && <p>{noPosition}</p>}
       {batch.source && !recent && (
         <span className="muted small">
-          {batch.source.query.from} – {batch.source.query.to} · {batch.source.query.provider === 'lichess' ? 'Start' : 'End'} dates (UTC)
+          {batch.source.query.from} – {batch.source.query.to} UTC · {batch.source.query.provider === 'lichess' ? 'Start' : 'End'} dates
         </span>
       )}
       {batch.source?.savedAt && (
-        <span className="muted small" title={new Date(batch.source.savedAt).toLocaleString()}>
-          {batch.source.openedLocally ? 'Saved copy · ' + new Date(batch.source.savedAt).toLocaleString() : 'Saved locally'}
+        <span className="muted small" title={'Saved ' + localStamp(batch.source.savedAt)}>
+          {batch.source.openedLocally ? 'Saved copy · ' + localStamp(batch.source.savedAt) : 'Saved locally'}
         </span>
       )}
       {opponent && replySetting && <ReplyWindowSettings {...replySetting} collapsed />}
@@ -381,15 +386,14 @@ export function GameResults({
       )}
       {opponent ? null : count > 0 && summary ? (
         <details className="game-method">
-          <summary>{summary.limit === 1 ? 'Latest turn' : 'Last ' + summary.limit} · {groups.length} flagged / {plural(summary.positions, 'position')}</summary>
+          <summary>Last {summary.limit} per position · {groups.length} flagged / {plural(summary.positions, 'position')}</summary>
           <p className="muted">
-            Up to {plural(summary.limit, 'encounter')} per position, newest first.
+            Up to {plural(summary.limit, 'encounter')} per position, newest first. Includes repertoire moves.
             {batch.source && (batch.source.query.provider === 'lichess' ? ' Dates use game starts (UTC).' : ' Dates use game ends (UTC).')}
-            {' '}Current prep · No Stockfish evaluation.
+            {' '}Compared with your repertoire, not engine-scored.
           </p>
         </details>
-      ) : count > 0 && <span className="muted small">Current prep · No Stockfish evaluation.</span>}
-      {summary && count > 0 && <span className="muted small">Rare positions may include older games.</span>}
+      ) : count > 0 && <span className="muted small">Compared with your repertoire, not engine-scored.</span>}
       {pgn?.missing && order && <span className="muted small">Using file order for the whole PGN.</span>}
     </div>
   )
@@ -414,7 +418,7 @@ export function GameResults({
   const notices = props.notices && searchNotices ? <>{props.notices}{searchNotices}</> : props.notices ?? searchNotices
   return (
     <div className="study-panel game-results" data-quiz={quiz || undefined}>
-      {!local && summaryCard}
+      {!summaryBelow && summaryCard}
       <div className="analysis-panel" ref={panel} tabIndex={-1}>
         {opponent ? (
           waiting ? <p role="status">Choose your player name to find opponent deviations.</p>
@@ -466,14 +470,14 @@ export function GameResults({
       </div>
       {/* Without a board here, the notices still show, after the results. */}
       {!(opponent ? !waiting && (count > 0 || !!loading) : selected || (!extra && local)) && notices}
-      {local && summaryCard}
+      {summaryBelow && summaryCard}
       {!practicing && !quiz && !opponent && !!displayed.length && !(single && !selected) && (
         <section className="card checked-games">
           <div className="game-summary">
             <h2 ref={list} tabIndex={-1}>
               {recent ? 'Recent encounters' : selected && !batch.allGames ? 'Matching games' : 'All checked games'} ({displayed.length})
             </h2>
-            {recent && <span className="muted small">Newest first · Each turn counts</span>}
+            {recent && <span className="muted small">Newest first</span>}
             {!recent && selected && selected.games.length < checked.length && (
               <button className="link" onClick={() => change({ ...batch, allGames: !batch.allGames, detail: undefined })}>
                 {batch.allGames ? 'Matching games' : 'All checked games'}
