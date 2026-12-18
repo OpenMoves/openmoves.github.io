@@ -6,7 +6,7 @@ import { ReducePage } from './pages/ReducePage'
 import { useRoute } from './router'
 import type { KV } from './storage/kv'
 import { initStorage, currentStore } from './storage/slots'
-import { AppHeader } from './ui/Chrome'
+import { AppHeader, SkipLink } from './ui/Chrome'
 import { DialogHost } from './ui/dialogs'
 import { PieceSprite } from './ui/Logo'
 
@@ -33,6 +33,7 @@ export function App() {
 
   return (
     <>
+      <SkipLink />
       <PieceSprite />
       {!opened || opened === 'failed' || loading ? (
         <>

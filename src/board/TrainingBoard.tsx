@@ -121,7 +121,8 @@ export function TrainingBoard({
   }, [])
 
   useLayoutEffect(() => {
-    api.current!.set({ animation: { duration: Math.round(220 / speed) } })
+    const still = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+    api.current!.set({ animation: { enabled: !still, duration: Math.round(220 / speed) } })
   }, [speed])
 
   useLayoutEffect(() => {

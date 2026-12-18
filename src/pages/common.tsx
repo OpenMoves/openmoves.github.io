@@ -69,7 +69,7 @@ export function StorageNote() {
     <div className={persistent ? 'storage-note' : 'storage-note warn'} role={persistent ? undefined : 'alert'}>
       <p>
         {persistent ? (
-          <>Files and progress stay in this browser only. Before clearing browser data or switching devices, back up in {yourData}.</>
+          <>Saved only in this browser. Back up in {yourData}.</>
         ) : (
           <>
             <strong>Temporary session.</strong> Files and progress disappear on reload or close. Create a backup in{' '}

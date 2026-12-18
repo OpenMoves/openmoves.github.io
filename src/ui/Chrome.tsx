@@ -74,6 +74,32 @@ export function ToolNav({
   )
 }
 
+/**
+ * The first stop for keyboard and screen-reader users, shown only while focused. It moves focus
+ * past the header to the page's content: the question during a Study or Practice session,
+ * otherwise the main area. Focus moves in code, since a #fragment would change the page.
+ */
+export function SkipLink() {
+  const route = useRoute()
+  return (
+    <a
+      className="skip-link"
+      href={routeHref(route)}
+      onClick={(event) => {
+        const main = document.querySelector('main')
+        const target = main?.querySelector<HTMLElement>('.drill-task') ?? main
+        if (!target) return
+        event.preventDefault()
+        if (!target.hasAttribute('tabindex')) target.tabIndex = -1
+        target.classList.add('skip-target')
+        target.focus()
+      }}
+    >
+      Skip to main content
+    </a>
+  )
+}
+
 export function Footer() {
   return (
     <footer className="footer">
@@ -83,32 +109,35 @@ export function Footer() {
           S M A Nahian
         </a>
       </span>
+      <a href="https://github.com/OpenMoves/openmoves.github.io" target="_blank" rel="noreferrer">Source code</a>
       <details>
         <summary>Credits</summary>
-        <div>
-          Analysis by{' '}
-          <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noreferrer">
-            Stockfish
-          </a>{' '}
-          (
-          <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noreferrer">
-            stockfish.js
-          </a>
-          , <a href="./engine/COPYING.txt">GPLv3</a>)
-        </div>
-        <div>
-          Interactive board by{' '}
-          <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noreferrer">
-            Lichess Chessground
-          </a>{' '}
-          (<a href="https://github.com/lichess-org/chessground#license" target="_blank" rel="noreferrer">GPLv3+</a>)
-        </div>
-        <div>
-          Chess pieces by{' '}
-          <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces/Standard" target="_blank" rel="noreferrer">
-            Cburnett
-          </a>
-          , <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>
+        <div className="credits">
+          <div>
+            Analysis by{' '}
+            <a href="https://github.com/official-stockfish/Stockfish" target="_blank" rel="noreferrer">
+              Stockfish
+            </a>{' '}
+            (
+            <a href="https://github.com/nmrugg/stockfish.js" target="_blank" rel="noreferrer">
+              stockfish.js
+            </a>
+            , <a href="./engine/COPYING.txt">GPLv3</a>)
+          </div>
+          <div>
+            Interactive board by{' '}
+            <a href="https://github.com/lichess-org/chessground" target="_blank" rel="noreferrer">
+              Lichess Chessground
+            </a>{' '}
+            (<a href="https://github.com/lichess-org/chessground#license" target="_blank" rel="noreferrer">GPLv3+</a>)
+          </div>
+          <div>
+            Chess pieces by{' '}
+            <a href="https://commons.wikimedia.org/wiki/Category:SVG_chess_pieces/Standard" target="_blank" rel="noreferrer">
+              Cburnett
+            </a>
+            , <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>
+          </div>
         </div>
       </details>
     </footer>

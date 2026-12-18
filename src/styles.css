@@ -129,6 +129,36 @@ kbd {
     border-color 0.12s,
     transform 0.05s;
 }
+/* A link styled as a button reads as a button: no link colour or underline. */
+a.btn {
+  color: inherit;
+  text-decoration: none;
+}
+/* Hidden until focused; see SkipLink. */
+.skip-link {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 1000;
+  padding: 0.55rem 0.9rem;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 650;
+  text-decoration: none;
+}
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A region reached by the skip link: the next Tab goes to its first control. */
+.skip-target:focus {
+  outline: none;
+}
 .btn:hover:not(:disabled) {
   background: var(--surface-2);
 }
@@ -668,6 +698,43 @@ kbd {
 }
 .footer a {
   color: inherit;
+}
+/* Open credits sit under the row, outside its width and height, so the row doesn't move when
+   they open; the page scrolls to them. */
+.footer {
+  position: relative;
+}
+.footer .credits {
+  position: absolute;
+  top: calc(100% - 0.75rem);
+  left: 0;
+  right: 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.2rem;
+  padding: 0 1.25rem 1.25rem;
+  text-align: center;
+}
+/* Phones: bigger targets for the author, Source code and Credits, with the same look. */
+@media (max-width: 800px), (pointer: coarse) {
+  .footer {
+    row-gap: 1.75rem;
+  }
+  .footer > span > a,
+  .footer > a,
+  .footer > details > summary {
+    position: relative;
+  }
+  .footer > span > a::before,
+  .footer > a::before,
+  .footer > details > summary::before {
+    content: '';
+    position: absolute;
+    top: calc(50% - 22px);
+    bottom: calc(50% - 22px);
+    left: -0.5rem;
+    right: -0.5rem;
+  }
 }
 
 /* ---- review page ------------------------------------------------------------------ */
@@ -1635,6 +1702,20 @@ kbd {
 .check input {
   accent-color: var(--accent);
 }
+/* Phones: in Study's settings and Review, each checkbox row is at least 44px tall, so the whole
+   row is an easy target, and its box is bigger. The options and their order stay the same. */
+@media (max-width: 800px), (pointer: coarse) {
+  :is(.practice-setup, .trainer, .games-hub) :is(.check, .chapter-list label):has(> input[type='checkbox']) {
+    align-items: center;
+    min-height: 44px;
+  }
+  :is(.practice-setup, .trainer, .games-hub) :is(.check, .chapter-list label) > input[type='checkbox'] {
+    flex: none;
+    width: 1.2rem;
+    height: 1.2rem;
+    margin: 0;
+  }
+}
 
 .move-start {
   display: flex;
@@ -2450,7 +2531,7 @@ button.game-row[aria-pressed='true'] {
   grid-row: 1 / 5;
   min-width: 0;
 }
-@media (min-width: 811px) and (min-height: 620px) {
+@media (min-width: 801px) and (min-height: 620px) {
   .drill-board {
     position: sticky;
     top: 4.5rem;
@@ -2609,27 +2690,6 @@ button.game-row[aria-pressed='true'] {
 .training-option {
   flex-wrap: wrap;
 }
-.start-options {
-  display: grid;
-  gap: 0.6rem;
-  container-type: inline-size;
-}
-.start-options .training-option {
-  font-size: 0.93rem;
-  font-weight: 550;
-}
-.start-options select {
-  width: 12rem;
-  max-width: 100%;
-}
-@container (width < 21rem) {
-  .start-options .training-option {
-    gap: 0.25rem;
-  }
-  .start-options select {
-    width: 100%;
-  }
-}
 .game-player select, .study-chapter select, .training-option select {
   padding: 0.3rem 0.5rem;
   font: inherit;
@@ -2777,7 +2837,7 @@ button.game-row[aria-pressed='true'] {
     gap: 0.6rem;
   }
 }
-@media (max-width: 810px) {
+@media (max-width: 800px) {
   .trainer .topbar {
     position: static;
     justify-content: space-between;
@@ -2806,6 +2866,15 @@ button.game-row[aria-pressed='true'] {
   .drill-task {
     gap: 0.55rem;
     min-height: 0;
+  }
+  /* Stacked under the board, the task comes first: the prompt and its buttons stay near the
+     board, and the analysis follows them. */
+  .drill-task > .engine-area[data-place='top'] {
+    order: 1;
+    padding-top: 0.8rem;
+    padding-bottom: 0;
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
   }
   .drill-path {
     margin-top: 0.35rem;
@@ -3261,4 +3330,16 @@ button.game-row[aria-pressed='true'] {
 }
 .ask-body p + p {
   margin-top: 0.5rem;
+}
+
+/* Motion: no pulsing or sliding for people who ask their system for less of it. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
