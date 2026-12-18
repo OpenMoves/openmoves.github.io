@@ -1,14 +1,17 @@
 // Pieces shared by Review's result pages: the board shown before there's a position, the label
-// of one game in a list, and the parts of Last few encounters that Opponent deviations reuses.
+// of one game in a list, and the parts that My deviations and Opponent deviations both use: the
+// ranking, its keys and quiz order, the board with the card beside it, and the recent encounters.
 
-import type { ReactNode } from 'react'
+import type { Move } from 'chess.js'
+import { useEffect, useEffectEvent, type ReactNode, type Ref, type RefObject } from 'react'
 import type { EvalArea } from '../engine/evaluation'
 import { START_FEN, type Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
 import { Arrow, Board, type BoardArrow } from '../ui/Board'
 import { BoardEngine, EngineArea, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
-import { NextButton } from '../ui/NextButton'
+import { NextButton, plainKey } from '../ui/NextButton'
+import { MoveEntry, type KeyboardEntry } from './Continuation'
 import type { CheckedGame, GameRow } from './gameCheck'
 import { providers } from './gameSources'
 
@@ -96,7 +99,7 @@ export function PositionDiagram({ area, fen, color, label, board, arrows, slot, 
   )
 }
 
-export function ArrowSwitch({ on, onToggle }: { on: boolean; onToggle(): void }) {
+function ArrowSwitch({ on, onToggle }: { on: boolean; onToggle(): void }) {
   return (
     <button className="link arrow-switch" aria-pressed={on} onClick={onToggle}>
       <span aria-hidden="true">↗</span> Arrows
@@ -104,10 +107,68 @@ export function ArrowSwitch({ on, onToggle }: { on: boolean; onToggle(): void })
   )
 }
 
+/**
+ * The card beside the board: the position's tools with the arrows switch, the feedback on your
+ * move, the move field (Play again once your move stands), then the details (`children`).
+ */
+export function PositionCard({ className, tools, arrows, feedback, done, doneNote, onReplay, entry, fen, busy, onPlay, children }: {
+  className?: string
+  tools: ReactNode
+  /** The arrows switch, shown while your move isn't on the board. */
+  arrows?: { on: boolean; onToggle(): void }
+  feedback: ReactNode
+  /** Your move stands: `doneNote`, then Play again. */
+  done: boolean
+  doneNote?: ReactNode
+  onReplay(): void
+  entry?: KeyboardEntry
+  fen: string
+  busy: boolean
+  onPlay(move: Move): void
+  children?: ReactNode
+}) {
+  return (
+    <section className={'card study-panel departure-info' + (className ? ' ' + className : '')}>
+      <div className="position-tools">
+        {tools}
+        {arrows && !busy && <ArrowSwitch on={arrows.on} onToggle={arrows.onToggle} />}
+      </div>
+      <div className="analysis-feedback" aria-live="polite">{feedback}</div>
+      {done ? (
+        <>
+          {doneNote}
+          <button className="btn" onClick={onReplay}>Play again</button>
+        </>
+      ) : <MoveEntry entry={entry} fen={fen} busy={busy} onPlay={onPlay} />}
+      {children}
+    </section>
+  )
+}
+
+/** A position in a ranking. */
+export interface RankedRow {
+  key: string
+  /** The line to the position. */
+  label: string
+  /** The latest flagged turn: "Last deviation" or "Last mistake", and its day. */
+  last: string
+  day: string
+  /** Flagged turns of those counted, such as "2 of 10". */
+  count: string
+}
+
 /** The ranked positions, with a place at the top for the Evaluation on wide layouts (`slot`). */
-export function RankingCard({ heading, loading, partial, order, slot, rows, children }: {
+export function RankingCard({ heading, loading, partial, order, slot, rows, index, pressed = true, activeRef, onSelect, children }: {
   heading: string; loading: boolean; partial?: string; order: string
-  slot(element: HTMLDivElement | null): void; rows: ReactNode; children: ReactNode
+  slot(element: HTMLDivElement | null): void
+  rows: RankedRow[]
+  /** The position on the board, or -1 when it is no longer ranked. */
+  index: number
+  /** Whether its row shows as pressed: not while something else covers the board. */
+  pressed?: boolean
+  activeRef: RefObject<HTMLButtonElement | null>
+  onSelect(index: number): void
+  children: ReactNode
 }) {
   return (
     <section className="card position-ranking">
@@ -120,9 +181,91 @@ export function RankingCard({ heading, loading, partial, order, slot, rows, chil
       </div>
       <div className="game-rows departure-groups" role="group" aria-label="Ranked positions"
         aria-description="Use the arrow keys to select a position, or Home and End to jump to the first or last.">
-        {rows}
+        {rows.map((row, i) => (
+          <button key={row.key} type="button" className="game-row" ref={i === index ? activeRef : null}
+            aria-pressed={i === index && pressed} tabIndex={i === Math.max(index, 0) ? 0 : -1} onClick={() => onSelect(i)}>
+            <span className="muted">{i + 1}.</span>
+            <span>
+              <span className="position-label">{row.label}</span>
+              <span className="position-dates muted small"><span>{row.last} · </span><span>{row.day}</span></span>
+            </span>
+            <strong>{row.count}</strong>
+          </button>
+        ))}
       </div>
       {children}
+    </section>
+  )
+}
+
+/**
+ * Keys for the ranked positions. In the list, the arrow keys step from the focused row, and Home
+ * and End jump (`keyboard`: focus moves to the new row). Elsewhere in the results, outside fields
+ * and game lists, Up and Left go back and Home and End jump: the Next button takes Right and Down.
+ * Nothing outside the list while something else covers the board (`covered`). Escape leaves practice.
+ */
+export function usePositionKeys({ index, total, covered, practicing, select }: {
+  index: number
+  total: number
+  covered: boolean
+  practicing: boolean
+  select(next: number, keyboard: boolean): void
+}) {
+  const navigate = useEffectEvent((event: KeyboardEvent) => {
+    if (!plainKey(event) || event.repeat) return
+    const target = event.target instanceof HTMLElement ? event.target : null
+    const list = target?.closest('.departure-groups')
+    const inList = !!list
+    if (target?.closest('input, textarea, select, summary, .promote, .context, .game-score, .checked-games, details') || target?.isContentEditable) return
+    if (!inList && (covered || (target && target !== document.body && !target.closest('.game-results')))) return
+    if (practicing && event.key === 'Escape') {
+      window.history.back()
+      return
+    }
+    if (!inList && (event.key === 'ArrowRight' || event.key === 'ArrowDown')) return
+    const row = list ? Array.from(list.children).indexOf(target!.closest('.departure-groups > *')!) : -1
+    const from = row >= 0 ? row : index
+    const positions = {
+      ArrowUp: from - 1, ArrowLeft: from - 1, ArrowDown: from + 1, ArrowRight: from + 1,
+      Home: 0, End: total - 1,
+    }
+    if (!Object.hasOwn(positions, event.key)) return
+    event.preventDefault()
+    select(positions[event.key as keyof typeof positions], inList)
+  })
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => navigate(event)
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [])
+}
+
+/**
+ * The quiz's questions in order. Ranks change while games load and Stockfish scores: questions
+ * keep their place in `order` and new ones follow, so none can jump behind the current one.
+ */
+export function quizSequence<T>(items: readonly T[], order: readonly string[], keyOf: (item: T) => string): T[] {
+  const remaining = new Map(items.map((item) => [keyOf(item), item]))
+  const sequence: T[] = []
+  for (const key of order) {
+    const item = remaining.get(key)
+    if (item) sequence.push(item)
+    remaining.delete(key)
+  }
+  return sequence.concat([...remaining.values()])
+}
+
+/** The latest turns at the position on the board, newest first, one row each (`children`). */
+export function RecentEncounters({ className, count, headingRef, label, children }: {
+  className?: string; count: number; headingRef?: Ref<HTMLHeadingElement>; label: string; children: ReactNode
+}) {
+  return (
+    <section className={'card checked-games' + (className ? ' ' + className : '')}>
+      <div className="game-summary">
+        <h2 ref={headingRef} tabIndex={-1}>Recent encounters ({count})</h2>
+        <span className="muted small">Newest first</span>
+      </div>
+      <div className="game-rows" role="group" aria-label={label}>{children}</div>
     </section>
   )
 }

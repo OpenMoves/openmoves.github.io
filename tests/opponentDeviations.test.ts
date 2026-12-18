@@ -130,7 +130,7 @@ describe('detection', () => {
     const qgd = book('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 *')
     // 1.c4 is not prepared. 2.d4 d5 transposes back, then 3…Be7 is not prepared either.
     const { result, deviation } = await scan(qgd, 'w', 'c4 e6 d4 d5 Nc3 Be7 Nf3')
-    expect(result).toMatchObject({ kind: 'opponent', rejoined: true })
+    expect(result).toMatchObject({ kind: 'opponent' })
     expect(deviation).toEqual({ kind: 'own' })
     const own = await scan(qgd, 'w', 'd4 d5 c4 e6 Nf3 c5 e3')
     expect(own.deviation).toEqual({ kind: 'own' })

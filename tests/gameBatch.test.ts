@@ -104,12 +104,12 @@ it('retains original game numbers and skips entire malformed games without losin
   ])
 })
 
-it('uses the single-game rejoin rule independently for each game and leaves the book untouched', async () => {
+it('uses the single-game transposition rule independently for each game and leaves the book untouched', async () => {
   const book = buildRepertoire(parsePgn('1.Nf3 d5 2.d4 Nf6 3.c4 *').games)
   const text = game('1.d4 d5 2.Nf3 Nf6 3.e3')
   const rows = await checkGames(game('1.d4 d5 2.Nf3') + '\n\n' + text, book, 'w')
-  expect(rows[0].result).toMatchObject({ kind: 'covered', rejoined: true })
-  expect(rows[1].result).toMatchObject({ kind: 'own', rejoined: true, ply: 4, played: { san: 'e3' } })
+  expect(rows[0].result).toMatchObject({ kind: 'covered' })
+  expect(rows[1].result).toMatchObject({ kind: 'own', ply: 4, played: { san: 'e3' } })
   const single = await checkGame(text, book, 'w')
   if (single.kind !== 'own' || rows[1].result?.kind !== 'own') throw new Error('Expected a player departure')
   expect(rows[1].result.position).toBe(single.position)

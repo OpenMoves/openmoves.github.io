@@ -19,8 +19,6 @@ interface Decision {
 
 export type GameCheck = {
   moves: PlayedMove[]
-  /** The game entered a known position after an unfamiliar move order or a different start. */
-  rejoined: boolean
 } & (Decision | { kind: 'covered' } | { kind: 'unrelated' })
 
 /** A validated mainline, independent of the repertoire and the chosen side.
@@ -169,7 +167,6 @@ function matchLine(
 ): GameCheck {
   const moves: PlayedMove[] = []
   const visited = new Set<PNode>()
-  let rejoined = false
   let departure: Decision | undefined
   let moveNo = line.moveNo
   let turn: Color = line.positions[0].includes(' b ') ? 'b' : 'w'
@@ -178,7 +175,6 @@ function matchLine(
     // A transposition can restore coverage, even on the last move. Repeating
     // a position already seen in this game alone doesn't erase the first gap.
     if (position && !(departure && visited.has(position))) {
-      if (departure || (moves.length && !visited.size)) rejoined = true
       visited.add(position)
       departure = undefined
     }
@@ -208,8 +204,8 @@ function matchLine(
     turn = turn === 'w' ? 'b' : 'w'
   }
   return departure
-    ? { ...departure, moves, rejoined }
-    : { kind: visited.size ? 'covered' : 'unrelated', moves, rejoined }
+    ? { ...departure, moves }
+    : { kind: visited.size ? 'covered' : 'unrelated', moves }
 }
 
 export type Encounter = Pick<Decision, 'position' | 'ply'>

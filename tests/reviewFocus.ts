@@ -3,7 +3,7 @@
 // Lichess is a stubbed fetch and Stockfish is a scripted worker that also answers MultiPV
 // searches with whole lines. Nothing here reads or writes real browser data.
 //
-// 1. Last few encounters: the Stockfish area at the top of the panel right of the board: the
+// 1. My deviations: the Stockfish area at the top of the panel right of the board: the
 //    position's details on a wide Review page, the Deviations list below 1000px (under the
 //    board on a phone). Off by default with only its switch; on, the score, the bar and three lines for
 //    the position on the board and never another's, also when a search is stopped mid-way;
@@ -12,7 +12,7 @@
 //    deviation, scored without asking, with the board on screen going first; a missed mate, a later
 //    mistake with the moves that led to it, the same mistake in two games, the move window, and
 //    a way to turn Stockfish on.
-// 3. Both: back to Last few encounters with the lines, then leaving releases the engine.
+// 3. Both: back to My deviations with the lines, then leaving releases the engine.
 
 import { Chess } from 'chess.js'
 import { check, sleep as pause, waitFor as poll } from './pageKit'
@@ -118,7 +118,7 @@ const SCORES: Record<string, { moves: Record<string, Value>; best: [string, Valu
   [after(['e4', 'e5', 'Nf3', 'f6'])]: { moves: { f3e5: 150 }, best: ['f1c4', 'mate 5'] },
 }
 
-// Last few encounters: the top three lines at your departures. Opponent deviations shows the
+// My deviations: the top three lines at your departures. Opponent deviations shows the
 // starting position until a mistake is found.
 const START = new Chess().fen()
 const A = fenAfter(['e4', 'e5'])
@@ -234,7 +234,7 @@ const GAMES: [string, string][] = [
   ['devgame7', 'e4 e5 Nf3 d6 d4 Bg4 dxe5'], // no mistake
   ['devgame8', 'e4 e5 Nf3 d6 d4 exd4 Qxd4 Nc6 Qd1 Be7'], // the same mistake as devgame1
   ['devgame9', 'e4 e5 Nf3 f6 Nxe5 fxe5'], // misses a (scripted) mate
-  // Your own departures, the newest games, for Last few encounters: 2.Bc4 twice, 2.c3, and
+  // Your own departures, the newest games, for My deviations: 2.Bc4 twice, 2.c3, and
   // 3.Bd3 where 3.Qh5 mates.
   ['depgame1', 'e4 e5 Bc4 Nf6'],
   ['depgame2', 'e4 e5 Bc4 Nc6'],
@@ -302,13 +302,13 @@ async function run() {
       if (phone && view && visible(view)) view.click()
       await pause(50)
     }
-    check(modes()[0]?.textContent === 'Last few encounters', 'Missing Last few encounters')
+    check(modes()[0]?.textContent === 'My deviations', 'Missing My deviations')
     if (modes()[0].ariaPressed !== 'true') modes()[0].click()
-    await waitFor(() => modes()[0].ariaPressed === 'true', 'Could not choose Last few encounters')
+    await waitFor(() => modes()[0].ariaPressed === 'true', 'Could not choose My deviations')
     button('Load all games', provider()).click()
 
     step = 'encounters'
-    // ---- 1. Last few encounters: the Stockfish area -------------------------------------
+    // ---- 1. My deviations: the Stockfish area -------------------------------------
     const rows = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.departure-board:not(.deviation-board) .departure-groups .game-row'))
     const labelOf = (r: HTMLElement) => r.querySelector('.position-label')!.textContent!
     await waitFor(() => rows().length === 3, () => 'Wrong departures: ' + rows().map((r) => r.innerText).join(' | '), 8000)
@@ -564,7 +564,7 @@ async function run() {
     const switched = engine.searches.length
     await openFilters()
     button('Opponent deviations', filters()).click()
-    await waitFor(() => modes()[2].ariaPressed === 'true', 'Mode did not switch')
+    await waitFor(() => modes()[1].ariaPressed === 'true', 'Mode did not switch')
     await closeFilters()
     const summary = () => document.querySelector<HTMLElement>('.deviation-summary')!
     const text = () => summary()?.innerText.replace(/\s+/g, ' ') ?? ''
@@ -710,9 +710,9 @@ async function run() {
     }
 
     step = 'both'
-    // ---- 3. Both: back to Last few encounters with the lines, then leave -----------------
+    // ---- 3. Both: back to My deviations with the lines, then leave -----------------
     await openFilters()
-    button('Last few encounters', filters()).click()
+    button('My deviations', filters()).click()
     await waitFor(() => modes()[0].ariaPressed === 'true', 'Did not switch back')
     await closeFilters()
     await waitFor(() => board() && areas().some(visible) && toggle().getAttribute('aria-checked') === 'true', 'The switch was not kept')

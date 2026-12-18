@@ -425,8 +425,9 @@ export interface ReplyPosition {
 
 const time = (row: CheckedGame) => row.time ?? -Infinity
 
-/** Every position you had to move in within the window after an opponent's deviation. */
-export function replyPositions(groups: readonly DeviationGroup[], window: number): ReplyPosition[] {
+/** Every position you had to move in within the window after an opponent's deviation, with its
+ * latest `limit` visits: encounters per position, as in My deviations. */
+export function replyPositions(groups: readonly DeviationGroup[], window: number, limit = Infinity): ReplyPosition[] {
   const size = replyWindow(window)
   const byKey = new Map<string, Map<string, ReplyVisit>>()
   for (const group of groups) {
@@ -442,7 +443,7 @@ export function replyPositions(groups: readonly DeviationGroup[], window: number
     }
   }
   return [...byKey].map(([key, visits]) => {
-    const sorted = [...visits.values()].sort((a, b) => time(b.row) - time(a.row))
+    const sorted = [...visits.values()].sort((a, b) => time(b.row) - time(a.row)).slice(0, limit)
     return { key, fen: sorted[0].reply.fen, visits: sorted }
   })
 }

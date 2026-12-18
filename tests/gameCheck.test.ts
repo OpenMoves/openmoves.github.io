@@ -32,7 +32,6 @@ describe('checking one played game', () => {
     for (const move of ['Nf3', 'Nc3', 'Bc4']) {
       const result = await checkGame('1.e2e4 e5 2.' + move + ' *', rep, 'w')
       expect(result.kind).toBe('covered')
-      expect(result.rejoined).toBe(false)
     }
   })
 
@@ -60,22 +59,22 @@ describe('checking one played game', () => {
   it('matches transpositions and continues at the next decision', async () => {
     const rep = repertoire('1.Nf3 d5 2.d4 Nf6 3.c4 *')
     const text = '1.d4 d5 2.Nf3'
-    expect(await checkGame(text, rep, 'w')).toMatchObject({ kind: 'covered', rejoined: true })
-    expect(await checkGame(text + ' Nf6 3.c4 *', rep, 'b')).toMatchObject({ kind: 'covered', rejoined: true })
+    expect(await checkGame(text, rep, 'w')).toMatchObject({ kind: 'covered' })
+    expect(await checkGame(text + ' Nf6 3.c4 *', rep, 'b')).toMatchObject({ kind: 'covered' })
     const result = await checkGame(text + ' Nf6 3.e3 *', rep, 'w')
-    expect(result).toMatchObject({ kind: 'own', rejoined: true, ply: 4, played: { san: 'e3' } })
+    expect(result).toMatchObject({ kind: 'own', ply: 4, played: { san: 'e3' } })
   })
 
   it('keeps the original departure if play only repeats the same position', async () => {
     const result = await checkGame('1.Nf3 Nf6 2.Ng1 Ng8 *', repertoire(opening), 'w')
-    expect(result).toMatchObject({ kind: 'own', rejoined: false, ply: 0, played: { san: 'Nf3' } })
+    expect(result).toMatchObject({ kind: 'own', ply: 0, played: { san: 'Nf3' } })
   })
 
   it('can enter a FEN-based repertoire in mid-game and uses the game move numbers', async () => {
     const fen = parsePgn('1.e4 *').games[0].root.children[0].fen.replace(/0 1$/, '0 15')
     const rep = repertoire(`[FEN "${fen}"]\n15...e5 16.Nf3 *`)
     const result = await checkGame('1.e4 c5 *', rep, 'b')
-    expect(result).toMatchObject({ kind: 'own', rejoined: true, ply: 1, played: { moveNo: 1, san: 'c5' } })
+    expect(result).toMatchObject({ kind: 'own', ply: 1, played: { moveNo: 1, san: 'c5' } })
     expect((await checkGame('1.d4 d5 *', rep, 'w')).kind).toBe('unrelated')
     const custom = await checkGame(`[FEN "${fen}"]\n15...d5 *`, rep, 'b')
     expect(custom).toMatchObject({ kind: 'own', ply: 0, played: { moveNo: 15, color: 'b' } })

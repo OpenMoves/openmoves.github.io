@@ -827,6 +827,6 @@ export function engineChoice(node: PNode): EngineChoice | null {
 
 /** Re-renders the component whenever engine output or settings change. */
 export function useAnalysis(): Analysis {
-  useSyncExternalStore(analysis.subscribe, analysis.getVersion)
+  useSyncExternalStore(analysis.subscribe, analysis.getVersion, analysis.getVersion)
   return analysis
 }

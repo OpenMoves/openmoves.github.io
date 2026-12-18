@@ -2,20 +2,18 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import type { Color } from '../pgn/types'
 import type { Repertoire, RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { lineText, localStamp, moveText, plural, shortLineText, sideName } from '../ui/format'
-import { Board } from '../ui/Board'
+import { lineText, localStamp, moveText, plural, sideName } from '../ui/format'
 import { useWideLayout } from '../ui/boardColumns'
-import { EngineArea, EvalFrame } from '../ui/Evaluation'
 import { ExploreLines } from './StudyDialog'
 import { GameMode } from './GameQuiz'
 import { DepartureBoard } from './DepartureBoard'
 import { OpponentDeviations, type BookPart } from './DeviationReview'
-import { rankedDepartures, type DepartureGroup } from './departures'
+import type { DepartureGroup } from './departures'
 import { filterGames, gameIssue, type CheckedGame, type GameCheck, type GameRow } from './gameCheck'
 import { providers, type GameDates } from './gameSources'
 import { EncounterSettings, ReplyWindowSettings, type EncounterSetting, type ReplyWindowSetting } from './ReviewOptions'
-import { recentPgn, type FileOrder } from './recent'
-import { gameLabel, LoadingLabel, StartingBoard } from './reviewParts'
+import { defaultEncounterLimit, recentPgn, type FileOrder } from './recent'
+import { gameLabel, LoadingLabel, quizSequence, RecentEncounters, StartingBoard } from './reviewParts'
 import type { PublicSummary } from './publicGames'
 import type { ReviewResult } from './reviewGames'
 
@@ -27,7 +25,6 @@ export interface GameBatch {
   /** Saved accounts have already been filtered by their own usernames. */
   local?: ReviewResult & { label: string }
   history?: GameDates | null
-  recent?: boolean
   /** Opponent deviations instead of your own departures. Rows carry their scans. */
   opponent?: boolean
   /** Opponent deviations: the repertoire the rows were compared with. When it changes (a
@@ -42,27 +39,15 @@ export interface GameBatch {
   // the newest game, the rank changes or more recent turns clear it.
   group?: DepartureGroup
   loading?: string
-  allGames?: boolean
   detail?: CheckedGame
   // Browser Forward must not start a drill after a new import or player change.
   canResume?: boolean
 }
 
+/** An encounter: your move at a position in your repertoire. */
 function outcome(result: GameCheck) {
-  switch (result.kind) {
-    case 'prepared':
-      return 'In prep · ' + moveText(result.played)
-    case 'own':
-      return 'You left prep · ' + moveText(result.played)
-    case 'opponent':
-      return 'Unexpected reply · ' + moveText(result.played)
-    case 'end':
-      return 'Line ended before ' + moveText(result.played)
-    case 'covered':
-      return result.rejoined ? 'Match by transposition' : 'Full match'
-    case 'unrelated':
-      return 'No shared position'
-  }
+  if (result.kind !== 'own' && result.kind !== 'prepared') return ''
+  return (result.kind === 'own' ? 'You left prep · ' : 'In prep · ') + moveText(result.played)
 }
 
 /** Scrolls so a board ends on screen (its bottom at `edge`), never scrolling a warning or the results away. */
@@ -74,7 +59,8 @@ function fitBoard(edge: number, warning: Element | null | undefined, results: El
 
 interface Props {
   batch: GameBatch
-  pgnSetting?: EncounterSetting
+  /** Encounters per position: for a PGN in My deviations, and for Opponent deviations. */
+  encounters?: EncounterSetting
   /** For opponent deviations. */
   replySetting?: ReplyWindowSetting
   parts?: BookPart[]
@@ -93,34 +79,21 @@ interface Props {
   notices?: ReactNode
 }
 
-// Ranks change during a scan. Keep existing questions in sequence and
-// append new questions so they can't jump behind the current one.
-function quizSequence(groups: DepartureGroup[], order: string[]) {
-  const remaining = new Map(groups.map((group) => [group.key, group]))
-  const sequence: DepartureGroup[] = []
-  for (const key of order) {
-    const group = remaining.get(key)
-    if (group) sequence.push(group)
-    remaining.delete(key)
-  }
-  return sequence.concat([...remaining.values()])
-}
-
 const summaryControls = (root: Element | null) =>
   root ? Array.from(root.querySelectorAll<HTMLElement>('button, select, input, textarea, a[href], summary, [tabindex]')) : []
 
 export function GameResults({
-  batch, pgnSetting, replySetting, parts, onAdded, rep, color, settings, onChange, onReset, onCancel, practicing, onPractice,
+  batch, encounters, replySetting, parts, onAdded, rep, color, settings, onChange, onReset, onCancel, practicing, onPractice,
   ...props
 }: Props) {
   const partial = batch.source?.partial ?? props.partial
-  const { rows, player, includeUnnamed, detail, local, recent, order, loading } = batch
+  const { rows, player, includeUnnamed, detail, local, order, loading } = batch
   const source = batch.source ?? local
   const opponent = !!batch.opponent && !local && !!replySetting
   const [line, setLine] = useState<RNode | null>(null)
   // Results compared before an addition are compared again once the repertoire reloads.
   const [added, setAdded] = useState<{ message: string; against?: Repertoire }>()
-  const quiz = !!batch.quiz && !practicing && !opponent
+  const quiz = !!batch.quiz && !practicing
   const single = !source && rows.length === 1
   const { names, unnamed } = useMemo(() => {
     if (source || single) return { names: [], unnamed: 0 }
@@ -150,18 +123,18 @@ export function GameResults({
   )
   const count = source?.checked ?? checked.length
   const pgn = useMemo(
-    () => recent && !source && checked.length ? recentPgn(checked, order, pgnSetting?.limit) : undefined,
-    [recent, source, checked, order, pgnSetting?.limit],
+    () => !opponent && !source && checked.length ? recentPgn(checked, order, encounters?.limit) : undefined,
+    [opponent, source, checked, order, encounters?.limit],
   )
   const summary = source?.recent ?? pgn?.summary
   const groups = useMemo(
-    () => recent ? summary?.groups ?? [] : opponent ? [] : rankedDepartures(checked),
-    [recent, summary, checked, opponent],
+    () => opponent ? [] : summary?.groups ?? [],
+    [summary, opponent],
   )
-  const sequence = quiz && batch.quizOrder ? quizSequence(groups, batch.quizOrder) : groups
+  const sequence = quiz && batch.quizOrder ? quizSequence(groups, batch.quizOrder, (group) => group.key) : groups
   const index = batch.group ? sequence.findIndex((group) => group.key === batch.group?.key) : 0
   const selected = sequence[index] ?? batch.group
-  const displayed = recent ? sequence[index]?.encounters ?? [] : selected && !batch.allGames ? selected.games : checked
+  const displayed = sequence[index]?.encounters ?? []
   useLayoutEffect(() => {
     if (!batch.loading || !selected) return
     const order = batch.quizOrder
@@ -226,17 +199,13 @@ export function GameResults({
 
   // A new batch can renumber games without changing which one is open.
   const openDetail = detail && local ? displayed.find(g => sameVisit(g, detail)) ?? detail : detail
-  const game = quiz ? undefined : openDetail ?? (single && !recent && !selected ? checked[0] : undefined)
-  const own = game && (game.result.kind === 'own' || game.result.kind === 'prepared')
-  const description = game && (
-    <GameDetail game={game} color={color} settings={settings} onView={setLine} onClose={detail && closeGame} />
-  )
-  const extra = practicing || quiz ? null : line ? (
+  const game = quiz ? undefined : openDetail
+  const extra = !practicing && !quiz && line ? (
     <section className="card study-panel game-extra">
       <button className="link" onClick={() => setLine(null)}>← Back to game</button>
       <ExploreLines view={{ node: line, chapter: line.chapters[0] }} rep={rep} color={color} settings={settings} />
     </section>
-  ) : own ? null : description
+  ) : null
   const waiting = !player && !includeUnnamed && (names.length > 0 || unnamed > 0)
   // Below the widest layout the board comes first and the summary follows it, in the page and
   // for the keyboard (boardLayout.css).
@@ -267,8 +236,7 @@ export function GameResults({
   })
   const issues = waiting ? skipped.filter(({ game }) => gameIssue(game)) : skipped
   const excluded = source ? source.received - count : issues.length
-  const noPosition = !count ? `No games could be checked as ${sideName(color)}${!recent ? ' for these dates' : ''}.`
-    : !recent ? 'No deviations by you in the checked games.' + (quiz ? '' : ' Opponent replies and line endings are listed below.')
+  const noPosition = !count ? `No games could be checked as ${sideName(color)}${opponent ? ' for these dates' : ''}.`
     : summary?.encounters ? summary.limit === 1
       ? 'No deviations in the latest encounter at each position.'
       : `No deviations in the latest encounters (up to ${summary.limit} per position).`
@@ -293,9 +261,9 @@ export function GameResults({
           </button>
         )}
       </div>
-      {!practicing && !local && !opponent && (
+      {!practicing && !local && (
         <GameMode quiz={quiz} onChange={(quiz) => change({
-          ...batch, quiz, group: selected, quizOrder: undefined, detail: undefined, allGames: false, canResume: false,
+          ...batch, quiz, group: selected, quizOrder: undefined, detail: undefined, canResume: false,
         })} />
       )}
       {source && (
@@ -307,7 +275,7 @@ export function GameResults({
       {!practicing && names.length > 0 && (
         <label className="game-player">
           Your player name
-          <select value={player} onChange={(e) => change({ rows, recent, opponent: batch.opponent, quiz, player: e.target.value, includeUnnamed })}>
+          <select value={player} onChange={(e) => change({ rows, opponent: batch.opponent, quiz, player: e.target.value, includeUnnamed })}>
             <option value="">Choose your name</option>
             {names.map(({ name }) => (
               <option key={name} value={name}>
@@ -322,7 +290,7 @@ export function GameResults({
           <input
             type="checkbox"
             checked={includeUnnamed}
-            onChange={(e) => change({ rows, recent, opponent: batch.opponent, quiz, player, includeUnnamed: e.target.checked })}
+            onChange={(e) => change({ rows, opponent: batch.opponent, quiz, player, includeUnnamed: e.target.checked })}
           />
           I played {sideName(color)} in {unnamed === 1 ? 'the game' : 'all ' + unnamed + ' games'} without player names
         </label>
@@ -338,7 +306,7 @@ export function GameResults({
           {pgn.missing ? 'Some dates are missing. How is this file ordered?' : 'File order for tied dates'}
           <select
             value={order ?? (pgn.missing ? '' : 'oldest')}
-            onChange={(e) => change({ rows, quiz, player, includeUnnamed, recent, opponent: batch.opponent, order: e.target.value as FileOrder })}
+            onChange={(e) => change({ rows, quiz, player, includeUnnamed, opponent: batch.opponent, order: e.target.value as FileOrder })}
           >
             {pgn.missing && <option value="" disabled>Choose order</option>}
             <option value="oldest">Oldest first</option>
@@ -366,7 +334,7 @@ export function GameResults({
         </details>
       )}
       {batch.source && !loading && !count && <p>{noPosition}</p>}
-      {batch.source && !recent && (
+      {batch.source && opponent && (
         <span className="muted small">
           {batch.source.query.from} – {batch.source.query.to} UTC · {batch.source.query.provider === 'lichess' ? 'Start' : 'End'} dates
         </span>
@@ -376,11 +344,11 @@ export function GameResults({
           {batch.source.openedLocally ? 'Saved copy · ' + localStamp(batch.source.savedAt) : 'Saved locally'}
         </span>
       )}
-      {opponent && replySetting && <ReplyWindowSettings {...replySetting} collapsed />}
-      {pgnSetting && !practicing && !quiz && (
-        <EncounterSettings limit={pgnSetting.limit} onChange={limit => {
-          pgnSetting.onChange(limit)
-          change({ rows, recent, opponent: batch.opponent, quiz, player, includeUnnamed, order })
+      {opponent && replySetting && !quiz && <ReplyWindowSettings {...replySetting} collapsed />}
+      {encounters && (opponent || !source) && !practicing && !quiz && (
+        <EncounterSettings limit={encounters.limit} onChange={limit => {
+          encounters.onChange(limit)
+          change({ rows, opponent: batch.opponent, quiz, player, includeUnnamed, order })
         }} />
       )}
       {opponent ? null : count > 0 && summary ? (
@@ -422,7 +390,8 @@ export function GameResults({
         {opponent ? (
           waiting ? <p role="status">Choose your player name to find opponent deviations.</p>
             : !count && !loading ? null
-            : <OpponentDeviations rows={checked} color={color} window={replySetting!.window} settings={settings}
+            : <OpponentDeviations rows={checked} color={color} window={replySetting!.window} quiz={quiz}
+                limit={encounters?.limit ?? defaultEncounterLimit} settings={settings}
                 loading={loading} partial={partial} notices={notices} parts={parts ?? []} onAdded={(message) => {
                   setAdded({ message, against: batch.comparedWith })
                   onAdded?.()
@@ -440,24 +409,24 @@ export function GameResults({
             anchor={batch.group ?? selected}
             partial={partial}
             notices={notices}
-            detail={own ? game : undefined}
-            score={own && (
+            detail={game}
+            score={game && (
               <>
                 {summary && detail && !displayed.some((visit) => sameVisit(visit, detail)) && (
                   <p className="muted">{summary.limit === 1 ? 'This is no longer the latest turn here.'
                     : `This turn is now outside the last ${summary.limit} encounters.`}</p>
                 )}
-                {description}
+                <GameDetail game={game} onClose={detail && closeGame} />
               </>
             )}
             onMatches={() => {
-              onChange({ ...batch, allGames: false, detail: undefined })
+              onChange({ ...batch, detail: undefined })
               list.current?.focus()
               list.current?.scrollIntoView({ block: 'start' })
             }}
             onPractice={onPractice}
             onView={setLine}
-            onSelect={(group) => change({ ...batch, group, allGames: practicing && batch.allGames, detail: undefined })}
+            onSelect={(group) => change({ ...batch, group, detail: undefined })}
           >
             {extra}
           </DepartureBoard>
@@ -465,39 +434,26 @@ export function GameResults({
           <StartingBoard color={color} settings={settings} notices={notices}>{loading ? 'No deviations found so far. Still checking games…' : noPosition}</StartingBoard>
         ) : loading ? (
           <p role="status">No deviations found so far. Still checking games…</p>
-        ) : count > 0 && (!recent || summary) && <p role="status">{noPosition}</p>)}
+        ) : count > 0 && summary && <p role="status">{noPosition}</p>)}
       </div>
       {/* Without a board here, the notices still show, after the results. */}
       {!(opponent ? !waiting && (count > 0 || !!loading) : selected || (!extra && local)) && notices}
       {summaryBelow && summaryCard}
       {!practicing && !quiz && !opponent && !!displayed.length && !(single && !selected) && (
-        <section className="card checked-games">
-          <div className="game-summary">
-            <h2 ref={list} tabIndex={-1}>
-              {recent ? 'Recent encounters' : selected && !batch.allGames ? 'Matching games' : 'All checked games'} ({displayed.length})
-            </h2>
-            {recent && <span className="muted small">Newest first</span>}
-            {!recent && selected && selected.games.length < checked.length && (
-              <button className="link" onClick={() => change({ ...batch, allGames: !batch.allGames, detail: undefined })}>
-                {batch.allGames ? 'Matching games' : 'All checked games'}
-              </button>
-            )}
-          </div>
-          <div className="game-rows" role="group" aria-label="Game results">
-            {displayed.map((game) => (
-              <button
-                key={(local ? game.sourceId : game.number) + '-' + ('ply' in game.result ? game.result.ply : '')}
-                className="game-row"
-                ref={sameVisit(game, detail) ? active : null}
-                aria-pressed={sameVisit(game, detail)}
-                onClick={() => open(game)}
-              >
-                <span>{gameLabel(game)}</span>
-                <strong>{outcome(game.result)} →</strong>
-              </button>
-            ))}
-          </div>
-        </section>
+        <RecentEncounters count={displayed.length} headingRef={list} label="Game results">
+          {displayed.map((game) => (
+            <button
+              key={(local ? game.sourceId : game.number) + '-' + ('ply' in game.result ? game.result.ply : '')}
+              className="game-row"
+              ref={sameVisit(game, detail) ? active : null}
+              aria-pressed={sameVisit(game, detail)}
+              onClick={() => open(game)}
+            >
+              <span>{gameLabel(game)}</span>
+              <strong>{outcome(game.result)} →</strong>
+            </button>
+          ))}
+        </RecentEncounters>
       )}
     </div>
   )
@@ -510,104 +466,24 @@ function sameVisit(game: CheckedGame, selected?: CheckedGame) {
     ('ply' in selected.result && game.result.ply === selected.result.ply))
 }
 
-function GameDetail({ game, color, settings, onView, onClose }: {
-  game: CheckedGame
-  color: Color
-  settings: PracticeSettings
-  onView(move: RNode): void
-  onClose?: () => void
-}) {
+/** One of your turns at the position on the board, in one game. */
+function GameDetail({ game, onClose }: { game: CheckedGame; onClose?: () => void }) {
   const { result } = game
-  const navigation = (
-    <div className="game-summary">
-      {onClose && <button className="link" onClick={onClose}>← Back to games</button>}
-      <span className="muted">{gameLabel(game)}</span>
-    </div>
-  )
-  if (result.kind === 'covered' || result.kind === 'unrelated') {
-    return (
-      <div className="card study-panel game-extra">
-        {navigation}
-        <p role="status">
-          {result.kind === 'unrelated'
-            ? 'No positions in this game match your repertoire. Try another repertoire.'
-            : result.rejoined
-              ? 'The game reached a position in your repertoire and stayed in it to the end.'
-              : 'Every move in this game is in your repertoire.'}
-        </p>
-        <p className="game-score">{lineText(result.moves)}</p>
-      </div>
-    )
-  }
-
-  const { played, prepared, ply, moves, kind } = result
-  const previous = moves[ply - 1]
-  const description = (
-    <div role="status">
-      <h3>
-        {kind === 'end' ? 'Your line ends here' : kind === 'opponent' ? 'Your opponent played' : 'You played'}
-        {kind !== 'end' && ` ${moveText(played)}`}
-      </h3>
-      <p>
-        {kind === 'end'
-          ? `The game continued with ${moveText(played)}.`
-          : kind === 'prepared' ? 'In your current repertoire.' : 'This move is outside your current repertoire.'}
-      </p>
-      {result.rejoined && <p className="muted">The game reached this line by a different route.</p>}
-    </div>
-  )
-  const score = (
-    <div className="game-score" tabIndex={0}>
-      {lineText(moves.slice(0, ply))} <strong>{moveText(played)}</strong> {lineText(moves.slice(ply + 1))}
-    </div>
-  )
-  if (kind === 'own' || kind === 'prepared') {
-    return (
-      <section className="selected-game">
-        {navigation}
-        {description}
-        {score}
-      </section>
-    )
-  }
+  if (result.kind !== 'own' && result.kind !== 'prepared') return null
+  const { played, ply, moves } = result
   return (
-    <div className="card study-panel game-extra">
-      {navigation}
-      <div className="game-layout">
-        <div>
-          <EvalFrame area="analysis" fen={result.position.fen} orientation={color}>
-            <Board
-              fen={result.position.fen}
-              orientation={color}
-              coordinates={settings.coordinates}
-              lastMove={settings.highlightLastMove === false ? null : previous}
-              check={previous?.san.endsWith('+')}
-              label={`Position before ${moveText(played)}`}
-            />
-          </EvalFrame>
-          <p className="muted">
-            Before {moveText(played)}
-            {ply > 0 && ' · ' + shortLineText(moves.slice(0, ply))}
-          </p>
-        </div>
-        <div className="study-panel">
-          <EngineArea area="analysis" fen={result.position.fen} place="top" />
-          {description}
-          {prepared.length > 0 && (
-            <details>
-              <summary>Repertoire moves ({prepared.length})</summary>
-              <div className="alt-sources">
-                {prepared.map((move) => (
-                  <button key={move.id} className="btn small" onClick={() => onView(move)}>
-                    {moveText({ ...played, san: move.san })} →
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
-          {score}
-        </div>
+    <section className="selected-game">
+      <div className="game-summary">
+        {onClose && <button className="link" onClick={onClose}>← Back to games</button>}
+        <span className="muted">{gameLabel(game)}</span>
       </div>
-    </div>
+      <div role="status">
+        <h3>You played {moveText(played)}</h3>
+        <p>{result.kind === 'prepared' ? 'In your current repertoire.' : 'This move is outside your current repertoire.'}</p>
+      </div>
+      <div className="game-score" tabIndex={0}>
+        {lineText(moves.slice(0, ply))} <strong>{moveText(played)}</strong> {lineText(moves.slice(ply + 1))}
+      </div>
+    </section>
   )
 }

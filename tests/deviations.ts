@@ -34,7 +34,7 @@ function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
 const metrics: Record<string, unknown>[] = []
 ;(window as unknown as { __metrics: unknown }).__metrics = metrics
 
-/** Laid out like Last few encounters: the whole board is visible when the view opens, with its
+/** Laid out like My deviations: the whole board is visible when the view opens, with its
  * position controls right below it and the position's details under those; the ranked positions
  * beside the board (under the details on a phone), then the summary and the games, as wide as the
  * board's column. Controls must not be covered. */
@@ -298,11 +298,11 @@ async function run() {
     const phone = matchMedia('(max-width: 800px)').matches
     const filters = () => document.querySelector<HTMLElement>('.review-filters')!
     const modes = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.review-filters .comparison-mode button'))
-    check(modes().map((b) => b.textContent).join('|') === 'Last few encounters|First departure|Opponent deviations',
+    check(modes().map((b) => b.textContent).join('|') === 'My deviations|Opponent deviations',
       'Missing the opponent deviation mode')
     button('Opponent deviations', filters()).click()
-    await waitFor(() => modes()[2].ariaPressed === 'true', 'Mode did not switch')
-    check(!document.querySelector('.game-mode'), 'Quiz mode offered for opponent deviations')
+    await waitFor(() => modes()[1].ariaPressed === 'true', 'Mode did not switch')
+    check(document.querySelector('.game-mode'), 'Learn and Quiz missing for opponent deviations')
     const windowSelect = () => document.querySelector<HTMLSelectElement>('.reply-settings select')!
     check(windowSelect().value === '2' && windowSelect().selectedOptions[0].textContent === '2 (default)', 'Wrong default window')
     check(flat(document.querySelector('.reply-settings')) === 'Mistake check Your moves after the deviation 1 2 (default) 3 4 5 6 7 8 9 10',
@@ -342,11 +342,11 @@ async function run() {
     const label = (r: HTMLElement) => r.querySelector('.position-label')!.textContent
     await waitFor(() => rows().length === 2, 'Expected two positions with a mistake')
     check(rows().map(label).join(' | ') === '1.e4 e5 2.Nf3 d6 | 1.e4 e5 2.Nf3 d6 3.Bc4 Nf6', 'Wrong ranked positions: ' + rows().map(label).join(' | '))
-    // Phones drop "Last mistake ·" to fit the strip of rows, as Last few encounters does.
+    // Phones drop "Last mistake ·" to fit the strip of rows, as My deviations does.
     check(flat(rows()[0]).endsWith((phone ? '' : 'Last mistake · ') + '2025-06-01 1 of 3') && flat(rows()[1]).endsWith('1 of 1'),
       'Wrong mistake counts: ' + rows().map(flat).join(' | '))
     check(text().includes('2 mistakes in 1 game'), 'Wrong mistake total: ' + text())
-    check(flat(document.querySelector('.position-ranking h2')) === 'Mistakes' && flat(document.querySelector('.mistake-rule')).startsWith('Your next 2 moves after each opponent deviation.'),
+    check(flat(document.querySelector('.position-ranking h2')) === 'Mistakes' && flat(document.querySelector('.mistake-rule')).startsWith('Your next 2 moves after each opponent deviation, in up to 10 encounters per position.'),
       'Missing the list heading or rule')
     await checkLayout('saved', phone)
     const info = () => document.querySelector<HTMLElement>('.deviation-info')!
@@ -360,7 +360,7 @@ async function run() {
     button('↗ Arrows', info()).click()
     await waitFor(() => arrows().length === 2, 'Arrows did not come back')
 
-    // Your turn, as in Last few encounters. A move from your games is judged at once: a mistake
+    // Your turn, as in My deviations. A move from your games is judged at once: a mistake
     // is shown, then taken back.
     const feedback = () => flat(info().querySelector('.analysis-feedback'))
     const pieceOn = (sq: string) => Array.from(document.querySelectorAll<HTMLElement & { cgKey: string }>('.deviation-board cg-board piece'))
@@ -395,13 +395,13 @@ async function run() {
     button('Play again', info()).click()
     await waitFor(() => feedback() === 'White to move', 'Play again did not reset the turn')
 
-    // The games at this position, newest first, like Recent encounters.
+    // The latest games at this position, newest first, as in My deviations.
     const games = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.deviation-games .game-row'))
-    check(flat(document.querySelector('.deviation-games h2')) === 'Games (3)', 'Wrong games heading')
+    check(flat(document.querySelector('.deviation-games h2')) === 'Recent encounters (3)', 'Wrong games heading')
     check(games().map(flat).join(' | ') ===
       'Lichess · Game 1 · Fixture – Opponent7 · 2025-06-01 12:06:00 3.d4 Best → | Lichess · Game 6 · Fixture – Opponent2 · 2025-06-01 12:01:00 3.Bc4 Mistake −1.05 → | Lichess · Game 7 · Fixture – Opponent1 · 2025-06-01 12:00:00 3.d4 Best →',
       'Wrong games: ' + games().map(flat).join(' | '))
-    button('1 mistake in 3 games ↓', info()).click()
+    button('1 mistake in 3 encounters ↓', info()).click()
     await waitFor(() => document.activeElement === document.querySelector('.deviation-games h2'), 'The games link did not move to the games')
     // A game opened from the list: its move alone, the moves since the deviation and its page.
     games()[1].click()
@@ -426,7 +426,50 @@ async function run() {
     await waitFor(() => rows().length === 1 && text().includes('1 mistake in 1 game'), 'Window 1: ' + text())
     choose(windowSelect(), '2')
     await waitFor(() => rows().length === 2 && text().includes('2 mistakes in 1 game'), 'Window 2: ' + text())
+    // Encounters per position count here too. With one, the first position's latest game, a
+    // good move, clears it.
+    const limit = () => document.querySelector<HTMLInputElement>('.encounter-limit input')!
+    limit().closest('details')!.open = true
+    check(limit().value === '10' && flat(limit().closest('.encounter-limit')) === 'Encounters per position (default 10) Use default',
+      'Wrong encounter setting: ' + flat(limit().closest('.encounter-limit')))
+    type(limit(), '1')
+    await sleep(0)
+    limit().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await waitFor(() => rows().length === 1 && label(rows()[0]) === '1.e4 e5 2.Nf3 d6 3.Bc4 Nf6' && text().includes('1 mistake in 1 game'),
+      'Limit 1: ' + rows().map(label).join(' | '))
+    button('Use default', filters()).click()
+    await waitFor(() => rows().length === 2 && limit().value === '10', 'Use default did not count ten encounters again')
     if (phone) button('View board').click()
+
+    // The quiz: the same positions, without the list, the games or arrows. Stockfish judges your
+    // move: right unless it is a mistake.
+    const quizMode = (value: string) => document.querySelector<HTMLInputElement>(`.game-mode input[value="${value}"]`)!
+    // It starts at the position on the board, as in My deviations.
+    rows()[0].click()
+    await waitFor(() => rows()[0].ariaPressed === 'true', 'Could not choose the first position')
+    quizMode('Quiz').click()
+    const quiz = () => document.querySelector<HTMLElement>('.deviation-board.game-quiz')
+    await waitFor(() => quiz(), 'The quiz did not open')
+    const question = () => flat(quiz()?.querySelector('[role=status]'))
+    check(question() === 'White to move' && flat(quiz()!.querySelector('.position-nav strong')) === 'Position 1 of 2',
+      'Wrong first question: ' + question())
+    check(!document.querySelector('.position-ranking, .deviation-games, .analysis-arrows'), 'The quiz shows more than the position')
+    const answer = async (san: string) => {
+      quiz()!.querySelector<HTMLButtonElement>('.move-keyboard-reveal')?.click()
+      await waitFor(() => quiz()!.querySelector('.analysis-move input'), 'Missing the quiz move input')
+      type(quiz()!.querySelector<HTMLInputElement>('.analysis-move input')!, san)
+      quiz()!.querySelector<HTMLFormElement>('.analysis-move')!.requestSubmit()
+    }
+    await answer('Bc4')
+    await waitFor(() => question() === 'Incorrect · Bc4 Mistake −1.05 · Stockfish · d4', 'A mistake was not wrong: ' + question())
+    button('Try again', quiz()!).click()
+    await waitFor(() => question() === 'White to move', 'Try again did not reset the question')
+    await answer('Nc3')
+    await waitFor(() => question() === 'Correct · Nc3 OK −0.40 Next position in 3 seconds.', 'A good move was not right: ' + question())
+    await waitFor(() => flat(quiz()?.querySelector('.position-nav strong')) === 'Position 2 of 2', 'The quiz did not move on')
+    await snap('quiz')
+    quizMode('Learn').click()
+    await waitFor(() => !quiz() && rows().length === 2, 'Learn did not come back')
 
     // Keyboard.
     rows()[0].focus()
@@ -501,7 +544,7 @@ async function run() {
     // Leaving the mode releases the engine.
     if (filters().hidden) button('Filters').click()
     await waitFor(() => !filters().hidden, 'Filters did not open')
-    button('First departure', filters()).click()
+    button('My deviations', filters()).click()
     await waitFor(() => !document.querySelector('.deviation-summary'), 'Deviation view stayed mounted')
     const before = engine.searches.length
     await sleep(100)
@@ -514,10 +557,10 @@ async function run() {
     await waitFor(() => setup()?.querySelector('.import-choices'), 'Missing custom search setup')
     button('PGN', setup()).click()
     const formModes = () => Array.from(setup().querySelectorAll<HTMLButtonElement>('.comparison-mode button'))
-    await waitFor(() => setup().querySelector('textarea') && formModes().length === 3, 'Missing the opponent mode for a PGN')
+    await waitFor(() => setup().querySelector('textarea') && formModes().length === 2, 'Missing the opponent mode for a PGN')
     button('Opponent deviations', setup()).click()
-    await waitFor(() => formModes()[2].ariaPressed === 'true', 'PGN mode did not switch')
-    check(!setup().querySelector('.game-mode'), 'Quiz offered for a PGN in opponent mode')
+    await waitFor(() => formModes()[1].ariaPressed === 'true', 'PGN mode did not switch')
+    check(setup().querySelector('.game-mode'), 'Learn and Quiz missing for a PGN in opponent mode')
     check(setup().querySelector<HTMLSelectElement>('.reply-settings select')!.value === '2', 'Window not shared')
     type(setup().querySelector('textarea')!, PGN)
     button('Check PGN', setup()).click()
@@ -526,7 +569,8 @@ async function run() {
     // Fixture plays in every game, so the PGN's owner is chosen already.
     check(results().querySelector<HTMLSelectElement>('.game-player select')!.value === 'Fixture', 'Owner not preselected')
     await waitFor(() => text().includes('Opponent left prep first in 4 of 4 games'), 'Wrong PGN count: ' + text())
-    check(!results().querySelector('.game-mode') && !results().querySelector('.checked-games:not(.deviation-games)'), 'Departure views shown in opponent mode')
+    check(results().querySelector('.game-mode') && !results().querySelector('.checked-games:not(.deviation-games)'),
+      'Learn and Quiz missing, or My deviations views shown in opponent mode')
     await waitFor(() => flat(status()).startsWith('All scored 9 / 9'), 'PGN positions not all scored: ' + flat(status()))
     // The window runs on through a return to your repertoire (3.Bb5), and a second deviation in
     // the same game (3…Nf6) has its own moves.
@@ -589,7 +633,7 @@ async function run() {
     await waitFor(() => setup(), 'Did not return to the search')
     button('Chess.com', setup()).click()
     await waitFor(() => setup().querySelector<HTMLInputElement>('#game-username')?.value === 'Fixture', 'Username not filled')
-    check(formModes()[2].ariaPressed === 'true', 'Mode not kept')
+    check(formModes()[1].ariaPressed === 'true', 'Mode not kept')
     button('Find dates', setup()).click()
     await waitFor(() => Array.from(setup().querySelectorAll('button')).some((b) => b.textContent === 'Load games'), 'Dates not found')
     button('Load games', setup()).click()

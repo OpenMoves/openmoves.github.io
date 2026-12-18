@@ -186,7 +186,7 @@ describe('what OpenMoves saves', () => {
     analysis.setDepth(22)
     saveGameUsername('lichess', 'Wren')
     saveGameUsername('chesscom', 'Robin_2')
-    remember('comparison', 'first')
+    remember('comparison', 'opponent')
     remember('encounters', '9')
     remember('replyWindow', '5')
     for (const key of ['lichess', 'chesscom', 'books.w', 'books.b', 'side', 'dismissed']) remember(key, 'test')

@@ -42,7 +42,7 @@ function history(provider: Provider, latest: Sample[], earlier: Sample[] = []) {
 function scan(provider: Provider, controller = new AbortController(), onProgress?: (p: LoadProgress) => void) {
   // A range left over from the other view must never constrain a full-history check.
   const query = { provider, username: 'Wren', from: '2024-02-29', to: '2024-02-29' }
-  return loadPublicGames(query, rep, 'w', controller.signal, onProgress, 'recent')
+  return loadPublicGames(query, rep, 'w', controller.signal, onProgress, 'recent', undefined, undefined, 5)
 }
 
 afterEach(() => {
@@ -58,7 +58,7 @@ it.each(['recent', 'first'] as const)('streams immutable %s Lichess results thro
   vi.stubGlobal('fetch', async () => new Response(body))
   const snapshots: PublicSnapshot[] = []
   const query = { provider: 'lichess', username: 'Wren', from: '2024-02-29', to: '2024-02-29' } as const
-  const pending = loadPublicGames(query, rep, 'w', controller.signal, undefined, mode, (s) => snapshots.push(s))
+  const pending = loadPublicGames(query, rep, 'w', controller.signal, undefined, mode, (s) => snapshots.push(s), undefined, 5)
   const send = (...games: Sample[]) => {
     const chunk = games.map((game) => JSON.stringify(game.lichess) + '\n').join('')
     stream.enqueue(new TextEncoder().encode(chunk))
@@ -105,7 +105,7 @@ it('replaces provisional recent departures on successful completion with no late
   history('lichess', [sample(1, 'd4'), ...Array.from({ length: 5 }, (_, i) => sample(2 + i, 'e4'))])
   const query = { provider: 'lichess', username: 'Wren', from: '', to: '' } as const
   const result = await loadPublicGames(query, rep, 'w', new AbortController().signal, undefined, 'recent',
-    (s) => snapshots.push(s))
+    (s) => snapshots.push(s), undefined, 5)
   expect(result).toMatchObject({ partial: '', checked: 6, recent: { encounters: 6, groups: [] } })
   expect(vi.getTimerCount()).toBe(0)
   await vi.advanceTimersByTimeAsync(1000)
@@ -126,7 +126,7 @@ it('shows black positions between Chess.com archives and preserves them through 
     return older
   })
   const query = { provider: 'chesscom', username: 'Wren', from: '', to: '' } as const
-  const pending = loadPublicGames(query, rep, 'b', new AbortController().signal, undefined, 'recent', (s) => snapshots.push(s))
+  const pending = loadPublicGames(query, rep, 'b', new AbortController().signal, undefined, 'recent', (s) => snapshots.push(s), undefined, 5)
   await vi.advanceTimersByTimeAsync(1000)
   expect(snapshots.map((s) => s.checked)).toEqual([1, 2])
   expect(snapshots[1].recent!.groups.map((group) => group.moves[0].san)).toEqual(['c5', 'd6'])

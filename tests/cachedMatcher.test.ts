@@ -47,9 +47,9 @@ it('keeps earlier encounters even when a later transposition changes the first d
   const rep = book('1.Nf3 d5 2.d4 Nf6 3.c4 *')
   const compare = createLineChecker(rep, 'w', true)
   const final = compare(await restore('1.d4 d5 2.Nf3 *'))
-  expect(final.result).toMatchObject({ kind: 'covered', rejoined: true })
+  expect(final.result).toMatchObject({ kind: 'covered' })
   const later = compare(await restore('1.d4 d5 2.Nf3 Nf6 3.e3 *'))
-  expect(later.result).toMatchObject({ kind: 'own', rejoined: true, ply: 4, played: { san: 'e3' } })
+  expect(later.result).toMatchObject({ kind: 'own', ply: 4, played: { san: 'e3' } })
   expect(later.encounters?.map((e) => e.ply)).toEqual([0, 4])
 })
 

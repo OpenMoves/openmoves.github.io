@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
-import { rankedDepartures } from '../practice/departures'
 import { accountId, countRows } from '../practice/accountRows'
 import { GameAccount, useAccount } from '../practice/GameAccount'
 import { GameChecker } from '../practice/GameChecker'
@@ -25,7 +24,6 @@ import { useDismissed, warningKey } from './reviewNotices'
 import './games.css'
 
 type Book = { rep: Repertoire; settings: PracticeSettings; parts: BookPart[] }
-type Mode = 'recent' | 'first' | 'opponent'
 type Selection = Record<Color, string[] | null>
 const slotId = (info: SlotInfo) => info.slot.id ?? 'legacy'
 
@@ -331,18 +329,12 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
     setListedSlots({ ...listedSlots, [a.provider]: listedSlots[a.provider].map((on, i) => on && i !== a.slot - 1) })
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`.account-add[data-provider=${a.provider}]`)?.focus())
   }
-  const [mode, setMode] = useState<Mode>(() => {
-    const saved = preference('comparison')
-    return saved === 'first' || saved === 'opponent' ? saved : 'recent'
-  })
-  const recent = mode === 'recent'
-  // Opponent deviations look at the first departure in each game, from your opponent's side.
-  const opponent = mode === 'opponent'
+  // My deviations, or Opponent deviations: your moves after your opponent left prep first.
+  const [opponent, setOpponent] = useState(() => preference('comparison') === 'opponent')
   const encounters = useEncounterSetting()
   const replies = useReplyWindow()
   const { limit } = encounters
-  const [quizChoice, setQuiz] = useState(false)
-  const quiz = quizChoice && !opponent
+  const [quiz, setQuiz] = useState(false)
   const [notice, setNotice] = useState('')
   const dismissed = useDismissed()
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 800px)').matches)
@@ -374,13 +366,15 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   const filterKey = JSON.stringify(included.map(a => [
     a.provider, a.username.trim(), a.selection?.source.start ?? 0, a.selection?.source.end ?? Infinity,
   ]))
-  const compare = useMemo(() => book && createReview(book.rep, color, recent, limit, opponent),
-    [book, color, recent, limit, opponent, filterKey])
+  // Opponent deviations apply the encounter limit on screen: changing it compares nothing again.
+  const compareLimit = opponent ? undefined : limit
+  const compare = useMemo(() => book && createReview(book.rep, color, !opponent, compareLimit, opponent),
+    [book, color, compareLimit, opponent, filterKey])
   const job = useMemo(() => {
     if (!compare || invalid) return null
     const sources: ReviewSource[] = selections.map((selection) => selection.source)
-    return sources.length ? { sources, compare, color, recent } : null
-  }, [selections, compare, color, recent, invalid])
+    return sources.length ? { sources, compare, color } : null
+  }, [selections, compare, color, invalid])
   // Finish a valid prefix even if more games arrive during a slow comparison.
   // The next pass takes only the newest pending snapshot. Changed filters,
   // withdrawn records and other non-prefix replacements invalidate it at once.
@@ -434,7 +428,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
     }
     const controller = new AbortController()
     const { signal } = controller
-    const { sources, compare, color, recent } = active
+    const { sources, compare, color } = active
     const timer = setTimeout(async () => {
       setRunning(active)
       try {
@@ -454,11 +448,11 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             return !next || next.games.length < old.games.length
           })) {
             const key = keep.group?.key
-            const group = (local.recent?.groups ?? rankedDepartures(local.rows)).find(g => g.key === key)
+            const group = local.recent?.groups.find(g => g.key === key)
             keep = group ? { ...keep, group, detail: undefined } : undefined
           }
           return { job: active, batch: {
-            ...keep, rows: local.rows, local: { ...local, label }, player: '', includeUnnamed: false, recent,
+            ...keep, rows: local.rows, local: { ...local, label }, player: '', includeUnnamed: false,
           } }
         })
       } catch (err) {
@@ -517,13 +511,10 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
     </div>
   ) : null
   const comparison = (
-    <ComparisonMode recent={recent} opponent={opponent} onChange={next => {
-      setMode(next ? 'recent' : 'first')
-      remember('comparison', next ? null : 'first')
-    }} onOpponent={() => {
-      if (batch) change({ ...batch, detail: undefined, allGames: false, canResume: false })
-      setMode('opponent')
-      remember('comparison', 'opponent')
+    <ComparisonMode opponent={opponent} onChange={(next) => {
+      if (next && batch) change({ ...batch, detail: undefined, canResume: false })
+      setOpponent(next)
+      remember('comparison', next ? 'opponent' : null)
     }} />
   )
   const sources = (
@@ -560,9 +551,9 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
       {/* The left column: the heading, its mode switches and the filters. */}
       <div className="review-side">
         <ReviewHeading route={route} color={color}>
-          {!drill.practicing && !opponent && (
+          {!drill.practicing && (
             <GameMode quiz={quiz} onChange={(next) => {
-              if (batch) change({ ...batch, detail: undefined, allGames: false, canResume: false })
+              if (batch) change({ ...batch, detail: undefined, canResume: false })
               setDrawer(false)
               setQuiz(next)
             }} />
@@ -609,7 +600,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             {choices}
             {sources}
             {opponent && <ReplyWindowSettings {...replies} />}
-            <AdvancedSettings encounters={!opponent && recent ? encounters : undefined}>
+            <AdvancedSettings encounters={encounters}>
               <div className="account-options">
                 <label className="check">
                   <input type="checkbox" checked={several} onChange={(e) => switchSeveral(e.target.checked)} />
@@ -631,8 +622,8 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
         {/* Always mounted, so a new warning or error is announced wherever it is shown. */}
         <div className="review-live" aria-live="polite" aria-atomic="true">{announcement}</div>
         {batch?.local && book && opponent ? (
-          <OpponentDeviations rows={checked} label={batch.local.label}
-            color={color} window={replies.window} settings={book.settings} loading={batch.loading}
+          <OpponentDeviations rows={checked} label={batch.local.label} quiz={quiz}
+            color={color} window={replies.window} limit={limit} settings={book.settings} loading={batch.loading}
             parts={book.parts} partial={partial} notices={notices}
             onAdded={(message) => {
               setNotice(message + ' Games through this position now count as prepared.')

@@ -226,16 +226,27 @@ async function run() {
   const sources = Array.from(analysis()!.querySelectorAll('[aria-label="Game source"] button'), (b) => b.textContent)
   check(sources.join('|') === 'Lichess|Chess.com|PGN', 'Wrong source order')
   check(button('Lichess').getAttribute('aria-pressed') === 'true', 'Lichess was not selected by default')
-  check(button('Last few encounters').getAttribute('aria-pressed') === 'true', 'Missing default last-five comparison')
-  const recentLimit = () => document.querySelector<HTMLSelectElement>('.encounter-settings select')!
-  check(recentLimit().value === '5' && recentLimit().options.length === 20, 'Wrong default encounter limit')
+  // Study's own search is My deviations only: Opponent deviations are in Review.
+  check(!analysis()!.querySelector('.comparison-mode') && !visible().includes('Find dates'), 'Study offered another comparison')
+  const recentLimit = () => document.querySelector<HTMLInputElement>('.encounter-limit input')!
+  check(recentLimit().value === '10' && !!recentLimit().closest('.encounter-limit')?.textContent?.includes('(default 10)'),
+    'Wrong default encounter limit')
+  // Types a number of encounters per position and applies it with Enter.
+  async function setLimit(value: string) {
+    const field = recentLimit()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await new Promise(requestAnimationFrame)
+    recentLimit().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+  }
+  function choose(select: HTMLSelectElement, value: string) {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  }
   check(button('Load all games').disabled && !analysis()?.querySelector('textarea'), 'Should wait for a username')
-  async function choosePgn(recent = false) {
+  async function choosePgn() {
     button('PGN').click()
     await waitFor(() => analysis()?.querySelector('textarea'), 'Missing PGN input')
-    if (!recent) button('First departure').click()
-    await waitFor(() => button(recent ? 'Last few encounters' : 'First departure').getAttribute('aria-pressed') === 'true',
-      'Wrong PGN comparison mode')
   }
   async function leaveGames() {
     button('← Back to Study').click()
@@ -262,8 +273,8 @@ async function run() {
   pasteGame('1.e4 c5')
   check(!gameError(), 'Stale game error after editing the PGN')
   button('Check PGN').click()
-  await waitFor(() => visible().includes('Your opponent played 1…c5'), 'Missing opponent departure')
-  check(!visible().includes('Practice this position'), 'Offered a drill for the wrong side')
+  await waitFor(() => visible().includes('No deviations in the latest encounters'), 'Missing clean single game')
+  check(!visible().includes('Practice this position'), 'Offered a drill without a deviation')
   button('Check another PGN').click()
   await waitFor(() => analysis()?.querySelector('textarea'), 'Could not check another game')
   await checkInvalidGame()
@@ -385,6 +396,7 @@ async function run() {
     '1.e4 *',
     '[Site "https://lichess.org/ab234567"]\n' + tagged('1.Nf3 d5 2.d4 Nf6 3.g3'),
     '[Site "https://lichess.org/ab234567/white"]\n' + tagged('1.Nf3 d5 2.d4 Nf6 3.g3'),
+    tagged('1.Nf3 d5 2.d4 Nf6 3.Bf4'),
   ].join('\n\n')
   const results = () => Array.from(analysis()!.querySelectorAll<HTMLButtonElement>('[aria-label="Game results"] button'))
   const groups = () => analysis()!.querySelectorAll<HTMLButtonElement>('.departure-groups button')
@@ -417,24 +429,30 @@ async function run() {
     const player = analysis()!.querySelector('select')!
     player.value = 'Robin'
     player.dispatchEvent(new Event('change', { bubbles: true }))
-    await waitFor(() => results().length === 2, 'Incorrect number of PGN departures')
-    check(groups().length === 2 && selected() === groups()[0], 'Expected highest frequency position first')
-    check(visible().includes('3.e3') && visible().includes('3.g3') && visible().includes('3.c4'), 'Missing moves')
-    check(visible().includes('not engine-scored'), 'Unclear comparison type')
-    check(results().every((row) => row.innerText.includes('3.')), 'Matching games included other positions')
+    // Without dates, the file order decides which encounters are the latest.
+    const fileOrder = () => analysis()!.querySelectorAll<HTMLSelectElement>('.game-player select')[1]
+    await waitFor(() => fileOrder(), 'Missing file order')
+    check(!results().length, 'Guessed the order of undated games')
+    choose(fileOrder(), 'newest')
+    await waitFor(() => results().length === 3, 'Incorrect number of PGN deviations')
+    check(groups().length === 2 && selected() === groups()[0], 'Expected the position with most deviations first')
+    check(groups()[0].innerText.includes('3 of 3') && groups()[1].innerText.includes('2 of 7'), 'Wrong deviation counts')
+    check(['3.e3', '3.g3', '3.Bf4', '3.c4'].every((move) => visible().includes(move)), 'Missing moves')
+    check(!!analysis()!.querySelector('.game-method')?.textContent?.includes('not engine-scored'), 'Unclear comparison type')
+    check(results().every((row) => row.innerText.includes('3.')), 'Encounters included other positions')
     const board = () => analysis()!.querySelector('.analysis-board')!
     check(board().getAttribute('aria-label')?.includes('2.Nf3 Nf6'), 'Missing transposed line')
-    check(board().querySelectorAll('.arrow-played').length === 2 && board().querySelectorAll('.arrow-keep').length === 1,
+    check(board().querySelectorAll('.arrow-played').length === 3 && board().querySelectorAll('.arrow-keep').length === 1,
       'Plotted the wrong departures or preparation')
     const pawnSquares = () => Array.from(board().querySelectorAll('cg-board piece.white.pawn'), (p) =>
       (p as Element & { cgKey: string }).cgKey)
     await waitFor(() => pawnSquares().includes('e2') && pawnSquares().includes('g2'), 'Board advanced past the departure')
-    button('2 games ↓').click()
-    await waitFor(() => document.activeElement?.textContent === 'Matching games (2)', 'Could not jump to matching games')
+    button('3 deviations in 3 encounters ↓').click()
+    await waitFor(() => document.activeElement?.textContent === 'Recent encounters (3)', 'Could not jump to the encounters')
     groups()[0].focus()
     press('ArrowDown')
     await waitFor(() => document.activeElement === groups()[1] && selected() === groups()[1], 'Keyboard selection')
-    check(results().length === 1 && board().getAttribute('aria-label')?.includes('Starting position'), 'Missing singleton')
+    check(results().length === 7 && board().getAttribute('aria-label')?.includes('Starting position'), 'Missing start encounters')
     press('Home')
     // Home moves focus on the next animation frame. Wait for it before typing.
     await waitFor(() => selected() === groups()[0] && document.activeElement === selected(), 'Could not return to first position')
@@ -475,10 +493,6 @@ async function run() {
       groups()[0].click()
       await waitFor(() => selected() === groups()[0], 'Could not return after auto-advance')
     }
-    button('All checked games').click()
-    await waitFor(() => results().length === 6, 'Incorrect number of games as White')
-    const moves = ['1.d4', '1…c5', 'Line ended before 2.Nf3', 'Full match', '3.e3', '3.g3']
-    check(results().every((r, i) => r.innerText.includes(moves[i])), 'Wrong game order or departure')
     // By its summary: on a phone, the open "Type a move" disclosure comes first.
     const skipped = Array.from(analysis()!.querySelectorAll('details'))
       .find((details) => /\bskipped\b/.test(details.querySelector('summary')?.textContent ?? ''))!
@@ -489,9 +503,13 @@ async function run() {
     }
     checkWidth()
     analysis()!.querySelector<HTMLInputElement>('input[type=checkbox]')!.click()
-    await waitFor(() => visible().includes('7 checked'), 'Opt-in included the wrong games')
-    button('All checked games').click()
-    await waitFor(() => results().length === 7, 'Missing result after changing filter')
+    await waitFor(() => visible().includes('8 checked'), 'Opt-in included the wrong games')
+    // Other games: the file order is asked again.
+    await waitFor(() => fileOrder(), 'Missing file order after the opt-in')
+    choose(fileOrder(), 'newest')
+    await waitFor(() => groups()[1]?.innerText.includes('2 of 8'), 'Missing the unnamed game')
+    groups()[1].click()
+    await waitFor(() => selected() === groups()[1] && results().length === 8, 'Missing encounters at the start')
     results()[0].click()
     await waitFor(() => visible().includes('You played 1.d4'), 'Could not inspect a game')
     button('Practice this position').click()
@@ -501,7 +519,7 @@ async function run() {
     button('Show move').click()
     await waitFor(() => document.querySelector('.analysis-feedback h2')?.textContent === 'Play 1.e4', 'Wrong practice move')
     button('Return to results').click()
-    await waitFor(() => analysis() && results().length === 7 && document.activeElement === results()[0], 'Lost the game list or filters after practice')
+    await waitFor(() => analysis() && results().length === 8 && document.activeElement === results()[0], 'Lost the game list or filters after practice')
     check(visible().includes('You played 1.d4') && selected() === groups()[1], 'Lost open game after practice')
     button('Check another PGN').click()
     await waitFor(() => analysis()?.querySelector('textarea'), 'Missing new search')
@@ -511,24 +529,22 @@ async function run() {
     const select = analysis()!.querySelector('select')!
     select.value = 'Robin'
     select.dispatchEvent(new Event('change', { bubbles: true }))
-    await waitFor(() => visible().includes('No deviations by you'), 'Missing no-departure state')
-    check(!groups().length && results().length === 3 && !analysis()?.querySelector('.board'), 'Incorrect empty analysis')
+    await waitFor(() => fileOrder(), 'Missing file order for clean games')
+    choose(fileOrder(), 'oldest')
+    await waitFor(() => visible().includes('No deviations in the latest encounters'), 'Missing no-departure state')
+    check(!groups().length && !results().length && !analysis()?.querySelector('.board'), 'Incorrect empty analysis')
     button('Check another PGN').click()
     await waitFor(() => analysis()?.querySelector('textarea'), 'Cannot reset PGN')
     await leaveGames()
   }
-  // Missing dates require an explicit file order. Only the last five
-  // encounters count, even when the earliest game is the only departure.
+  // Missing dates require an explicit file order. Only the latest encounters count (10 by
+  // default), even when the earliest game is the only departure.
   location.hash += '/games'
   await waitFor(() => analysis(), 'Missing recent game checker')
-  await choosePgn(true)
-  pasteGame(['1.d4', ...Array(5).fill('1.e4')].map(tagged).join('\n\n'))
+  await choosePgn()
+  pasteGame(['1.d4', ...Array(10).fill('1.e4')].map(tagged).join('\n\n'))
   button('Check PGN').click()
   await waitFor(() => analysis()?.querySelector('.game-player select'), 'Missing recent player')
-  function choose(select: HTMLSelectElement, value: string) {
-    select.value = value
-    select.dispatchEvent(new Event('change', { bubbles: true }))
-  }
   choose(analysis()!.querySelector('select')!, 'Robin')
   await waitFor(() => visible().includes('Some dates are missing'), 'Missing chronology warning')
   check(!groups().length, 'Guessed order of undated games')
@@ -536,18 +552,19 @@ async function run() {
   // these controls after the board, which replaces them.
   const order = () => analysis()!.querySelectorAll<HTMLSelectElement>('.game-player select')[1]
   choose(order(), 'oldest')
-  await waitFor(() => visible().includes('No deviations in the latest'), 'Five matches did not clear departure')
-  choose(recentLimit(), '6')
-  await waitFor(() => results().length === 6 && visible().includes('1 deviation in 6 encounters'), 'Lost the sixth encounter')
-  choose(recentLimit(), '1')
+  await waitFor(() => visible().includes('No deviations in the latest'), 'Ten matches did not clear departure')
+  await setLimit('11')
+  await waitFor(() => results().length === 11 && visible().includes('1 deviation in 11 encounters'), 'Lost the eleventh encounter')
+  check(recentLimit().value === '11', 'The typed limit did not stay')
+  await setLimit('1')
   await waitFor(() => !groups().length && visible().includes('No deviations in the latest encounter'), 'Old PGN result persisted')
   order().focus()
   choose(order(), 'newest')
   await waitFor(() => results().length === 1 && visible().includes('1 deviation in 1 encounter'), 'Wrong latest encounter')
   check(document.activeElement === order(), 'Changing the file order lost focus')
-  choose(recentLimit(), '5')
-  await waitFor(() => results().length === 5, 'Could not reverse file order')
-  check(visible().includes('1 deviation in 5 encounters') && visible().includes('Date unknown'), 'Incorrect undated visits')
+  button('Use default').click()
+  await waitFor(() => results().length === 10 && recentLimit().value === '10', 'Could not restore the default limit')
+  check(visible().includes('1 deviation in 10 encounters') && visible().includes('Date unknown'), 'Incorrect undated visits')
   checkWidth()
   button('Check another PGN').click()
   await waitFor(() => analysis()?.querySelector('textarea'), 'Cannot reset recent PGN')
@@ -585,6 +602,10 @@ async function run() {
   button('Check another PGN').click()
   await waitFor(() => analysis()?.querySelector('textarea'), 'Missing new PGN after navigation')
   await leaveGames()
+  // This harness lives under /tests/, away from the app's bundled engine. Opponent deviations
+  // are searched here, never scored, and the checks after them never need an evaluation.
+  const { analysis: engine } = await import('../src/engine/analysis')
+  engine.setEnabled(false)
   // The test page must never send account or game data over the network.
   const fetchBefore = window.fetch
   const requests: string[] = []
@@ -653,9 +674,7 @@ async function run() {
   }
   try {
     location.hash += '/games'
-    await waitFor(() => analysis(), 'Missing game history')
-    button('First departure').click()
-    await waitFor(() => visible().includes('Find dates'), 'Missing username and date lookup')
+    await waitFor(() => analysis()?.querySelector('.game-query input'), 'Missing game history')
     const finished = () => analysis()?.querySelector('.game-results') && !visible().includes('Cancel')
     const fields = () => analysis()!.querySelectorAll<HTMLInputElement>('.game-query input')
     const sliders = () => analysis()!.querySelectorAll<HTMLInputElement>('input[type=range]')
@@ -670,12 +689,11 @@ async function run() {
       button('Find dates').click()
       await waitFor(() => fields().length === 3, 'No dates or recovery for ' + name)
     }
+    // My deviations arrive while Lichess streams your whole history, and practice goes on.
     async function checkCancelledAnalysis() {
       location.hash += '/games'
-      await waitFor(() => analysis(), 'Missing checker for cancelled import')
-      button('First departure').click()
-      await waitFor(() => visible().includes('Find dates'), 'Missing Lichess lookup')
-      await lookup('Robin')
+      await waitFor(() => analysis()?.querySelector('.game-query input'), 'Missing checker for cancelled import')
+      fill(0, 'Robin')
       const before = requests.length
       const mock = window.fetch
       let send!: (...indices: number[]) => void
@@ -690,19 +708,22 @@ async function run() {
               const chunk = indices.map((i) => records[i]).join('\n') + '\n'
               controller.enqueue(new TextEncoder().encode(chunk))
             }
-            // First d4 and the third-move departure tie, with the latter first.
+            // A deviation at the third move, then 1.d4 at the start.
             send(7, 0)
           },
           cancel() { cancelled = true },
         }))
       }
-      button('Load games').click()
+      button('Load all games').click()
       await waitFor(() => groups().length === 2 && visible().includes('2 checked'), 'No live Lichess positions')
-      check(groups()[1].innerText.includes('Starting position'), 'Unexpected live ranking')
+      check(groups()[0].innerText.includes('Starting position') && groups()[0].innerText.includes('1 of 2'),
+        'Unexpected live ranking')
       check(Array.from(analysis()!.querySelectorAll('[role=status]')).some((el) => el.textContent?.includes('Loading')),
         'Missing live loading status')
       groups()[1].click()
       await waitFor(() => selected() === groups()[1], 'Could not switch live positions')
+      groups()[0].click()
+      await waitFor(() => selected() === groups()[0], 'Could not return to the start')
       function checkContext(position: number, partial = false) {
         if (partial) {
           check(analysis()?.querySelector('.warn[role=alert]')?.textContent?.includes('Loading cancelled'), 'Lost partial warning')
@@ -717,15 +738,15 @@ async function run() {
       }
       button('Practice this position').click()
       await waitFor(() => visible().includes('Show move'), 'Practice did not start in analysis')
-      checkContext(1)
+      checkContext(0)
       const board = analysis()!.querySelector('cg-board')!
       const move = analysis()!.querySelector<HTMLInputElement>('[aria-label="Your move"]')!
       move.focus()
       input(move, 'Nf3')
       send(1, 2)
-      await waitFor(() => groups()[0].innerText.includes('3 games'), 'Live Lichess ranking never changed')
+      await waitFor(() => groups()[0].innerText.includes('3 of 4'), 'Live Lichess counts never changed')
       checkContext(0)
-      check(board.isConnected && document.activeElement === move && move.value === 'Nf3', 'Reorder reset board or typed move')
+      check(board.isConnected && document.activeElement === move && move.value === 'Nf3', 'New games reset the board or typed move')
       move.form!.requestSubmit()
       const reply = () => analysis()?.querySelector('.continuation')?.textContent?.includes('1…d5')
       await waitFor(() => visible().includes('In prep · 1.Nf3') && reply(), 'Missing continuation while loading')
@@ -788,7 +809,13 @@ async function run() {
     fill(0, '')
     await selectSite('Chess.com', '')
     await selectSite('Lichess', '')
-    button('First departure').click()
+    // Dates are for Opponent deviations, in Review's own search.
+    await leaveGames()
+    location.hash = '#/games/white/' + slot.id + '/search'
+    await waitFor(() => analysis()?.querySelector('.game-input .comparison-mode'), 'Missing Review search')
+    check(button('My deviations').getAttribute('aria-pressed') === 'true' && visible().includes('Load all games'),
+      'Review search should start with My deviations')
+    button('Opponent deviations').click()
     await waitFor(() => visible().includes('Find dates'), 'Missing date lookup after clearing usernames')
     check(button('Find dates').disabled && requests.length === 0, 'Remembering names triggered a lookup or import')
 
@@ -882,78 +909,39 @@ async function run() {
       importing = true
       button('Load games').click()
       if (site === 'Chess.com') {
-        await waitFor(() => groups().length === 2 && visible().includes('8 checked'), 'No live Chess.com positions')
-        check(visible().includes('In progress') && !button('Cancel').disabled, 'Missing live Chess.com status')
-        groups()[0].click()
-        await waitFor(() => selected() === groups()[0] && results().length === 3, 'Cannot inspect live Chess.com games')
-        button('Practice this position').click()
-        await waitFor(() => visible().includes('Show move'), 'Cannot practice during Chess.com import')
-        play('Nf3')
-        await waitFor(() => analysis()?.querySelector('.continuation')?.textContent?.includes('1…d5'),
-          'No Chess.com continuation during load')
-        checkWidth()
+        // January is rate limited after February's games arrive.
+        await waitFor(() => visible().includes('8 checked') && visible().includes('Cancel'), 'No live Chess.com results')
         releaseRateLimit()
-        await waitFor(() => finished() && visible().includes('rate limit'), 'Missing 429 warning during practice')
-        check(selected() === groups()[0] && visible().includes('In prep · 1.Nf3'), 'Rate limit cleared active move')
-        check(!visible().includes('In progress') && !document.querySelector('dialog[open], .trainer'), 'Stale or modal results')
-        button('Return to results').click()
       }
-      await waitFor(() => finished() && visible().includes('Practice this position'), 'Unfinished search on ' + site)
-      await waitFor(() => results().length === 3, 'Missing games from ' + site)
+      await waitFor(() => finished() && visible().includes('8 checked'), 'Unfinished search on ' + site)
       check(visible().includes('Partial results') === (site === 'Chess.com'), 'Incorrect partial status')
-      check(groups().length === 2 && groups()[0].innerText.includes('3 games'), 'Wrong position count')
-      check(visible().includes('1.d4 ×2') && visible().includes('1.c4 ×1'), 'Wrong move totals')
-      check(results().every((r) => r.innerText.includes('You left prep')), 'Mixed in other results')
+      check(site === 'Lichess' || visible().includes('rate limit'), 'Missing 429 warning')
+      check(visible().includes('2024-01-07 – 2024-02-29 UTC'), 'Missing the searched dates')
       checkWidth()
-      button('Next →').click()
-      await waitFor(() => selected() === groups()[1] && results().length === 1, 'Could not advance position')
-      check(results()[0].innerText.includes('3.e3'), 'Game is for the wrong position')
-      button('Practice this position').click()
-      await waitFor(() => analysis()?.querySelector('cg-board') && visible().includes('Return to results'), 'Missing unscored position practice')
-      button('Return to results').click()
-      await waitFor(() => results().length === 1 && selected() === groups()[1], 'Lost position after practice')
-      button('← Prev').click()
-      await waitFor(() => selected() === groups()[0] && results().length === 3, 'Could not go back one position')
-      // Chess.com monthly archives are read in reverse order.
-      const gameIndex = results().findIndex((row) => row.innerText.includes('1.d4'))
-      check(gameIndex >= 0, 'Missing 1.d4 game')
-      results()[gameIndex].click()
-      await waitFor(() => visible().includes('You played 1.d4'), 'Could not inspect public game')
-      check(analysis()?.querySelector('.game-score')?.textContent?.includes('d4'), 'No game moves')
-      button('← Back to games').click()
-      await waitFor(() => analysis() && results()[gameIndex] === document.activeElement, 'Lost game focus')
-      results()[gameIndex].click()
-      await waitFor(() => visible().includes('You played 1.d4'), 'Could not reopen public game')
-      button('Practice this position').click()
-      await waitFor(() => analysis()?.querySelector('cg-board') && visible().includes('Return to results'), 'Missing public game practice')
-      button('Show move').click()
-      button('Return to results').click()
-      await waitFor(() => analysis() && results()[gameIndex] === document.activeElement, 'Lost game focus after practice')
-      check(results().length === 3, 'Lost departure filter after practice')
-      button('All checked games').click()
-      await waitFor(() => results().length === games.length, 'Could not display all games')
       button('Change search').click()
       await waitFor(() => analysis()?.querySelector('.game-query input') === document.activeElement, 'Lost search focus')
       check((document.activeElement as HTMLInputElement).value === 'Robin', 'Lost the search')
-      check(dates() === '2024-01-07/2024-02-29', 'Lost selection after practice')
+      check(dates() === '2024-01-07/2024-02-29', 'Lost the selected dates')
       check(sliders()[1].getAttribute('aria-valuetext') === '2024-02-29 UTC', 'Lost end date')
-      check(sliders()[1].max === end.max && sliders()[0].min === start.min, 'Lost history after practice')
+      check(sliders()[1].max === end.max && sliders()[0].min === start.min, 'Lost history after the search')
       check(Number(requests.length) === preLoad + (site === 'Lichess' ? 1 : 3), 'Unrequested fetch')
 
+      // My deviations load the whole history instead, for the same username.
       const beforeScan = requests.length
-      button('Last few encounters').click()
+      button('My deviations').click()
       await waitFor(() => visible().includes('Load all games'), 'Missing whole history scan')
       check(fields().length === 1 && !sliders().length, 'Old date filter still shown')
       fields()[0].focus()
       press('Enter')
       check(Number(requests.length) === beforeScan, 'Mode or username triggered a scan')
       button('Load all games').click()
-      await waitFor(() => finished() && results().length === 2, 'Missing complete encounters from ' + site)
+      await waitFor(() => finished() && results().length === 9, 'Missing complete encounters from ' + site)
       check(visible().includes('Partial results') === (site === 'Chess.com'), 'Incorrect full-history status')
-      check(visible().includes('9 checked') && visible().includes('1 deviation in 2 encounters'), 'Incorrect full counts')
-      check(groups().length === 1 && groups()[0].innerText.includes('2024-02-29'), 'Clean position or wrong date')
+      check(visible().includes('9 checked') && visible().includes('3 deviations in 9 encounters'), 'Incorrect full counts')
+      check(groups().length === 2 && groups()[0].innerText.includes('2024-02-29') && groups()[1].innerText.includes('1 of 2'),
+        'Wrong positions or date')
       check(results()[0].innerText.includes('In prep') && results()[0].innerText.includes('2024-03-02'), 'Date filter leaked into history')
-      check(results()[1].innerText.includes('You left prep'), 'Missing recent departure')
+      check(results()[6].innerText.includes('You left prep'), 'Missing recent departure')
       checkWidth()
       results()[0].click()
       await waitFor(() => visible().includes('In your current repertoire'), 'Prepared visit mislabeled')
@@ -963,15 +951,16 @@ async function run() {
       await waitFor(() => analysis()?.querySelector('cg-board') && visible().includes('Return to results'), 'Missing recent position practice')
       button('Show move').click()
       button('Return to results').click()
-      await waitFor(() => analysis() && results().length === 2, 'Lost encounters after practice')
+      await waitFor(() => analysis() && results().length === 9, 'Lost encounters after practice')
       button('Change search').click()
       await waitFor(() => visible().includes('Load all games'), 'Lost comparison mode')
-      button('First departure').click()
+      button('Opponent deviations').click()
       await waitFor(() => sliders().length === 2, 'Cannot return to date range')
       check(dates() === '2024-01-07/2024-02-29', 'Dates changed during scan')
       check(Number(requests.length) === beforeScan + (site === 'Lichess' ? 1 : 4), 'Extra requests in whole history mode')
     }
-    await leaveGames()
+    location.hash = '#/practice/white/' + slot.id
+    await waitFor(() => document.querySelector('.session-actions'), 'Could not return to Study')
     await checkCancelledAnalysis()
 
     // Out-of-order records can retire a position while its line is in use.
@@ -1007,7 +996,7 @@ async function run() {
     button('2.Nf3').click()
     await waitFor(() => visible().includes('2…d6'), 'Missing next Black decision')
     const originalBoard = analysis()!.querySelector('cg-board')
-    for (let i = 0; i < 5; i++) sendGame('e4 e5')
+    for (let i = 0; i < 10; i++) sendGame('e4 e5')
     await waitFor(() => visible().includes('No longer flagged'), 'Stale live flag')
     check(!groups().length && visible().includes('0 flagged'), 'Kept a retired position in the ranking')
     check(originalBoard?.isConnected && visible().includes('2…d6'), 'Lost in-flight line when position retired')
@@ -1050,10 +1039,6 @@ async function run() {
   check((await readText(kv, 'practice', slot)) === source, 'Bulk check replaced the repertoire')
   for (const key of await kv.keys()) check(!JSON.stringify(await kv.get(key)).includes('Robin'), 'Saved game history')
 
-  // This harness lives under /tests/, away from the app's bundled engine.
-  // These checks exercise the repertoire switches and never need an evaluation.
-  const { analysis: engine } = await import('../src/engine/analysis')
-  engine.setEnabled(false)
   const card = document.querySelector('article[aria-label="Batch.pgn"]')!
   check(button('Study →', card).classList.contains('primary'), 'Study lost its primary action')
   check(!button('Practice', card).classList.contains('primary'), 'Practice should be secondary')
@@ -1136,11 +1121,11 @@ async function run() {
         items[1].classList.contains('review-books') && items[2] === provider() &&
         items[3].getAttribute('data-provider') === 'chesscom' && items[4].textContent === 'PGN or custom search' &&
         items[5].classList.contains('encounter-settings'), 'Review filters moved')
-      check(items[0].querySelector('button')?.textContent === 'Last few encounters', 'Recent mode must be first')
+      check(items[0].querySelector('button')?.textContent === 'My deviations', 'My deviations must be first')
       // One Advanced settings: the encounter limit and the switch for several accounts per site.
       const summaries = Array.from(filterPanel().querySelectorAll('summary'), (s) => s.textContent)
       check(items[5].querySelector('summary')?.textContent === 'Advanced settings' &&
-        !!items[5].querySelector('select') && !!items[5].querySelector('.account-options input[type="checkbox"]') &&
+        !!items[5].querySelector('.encounter-limit input') && !!items[5].querySelector('.account-options input[type="checkbox"]') &&
         summaries.filter((s) => s?.startsWith('Advanced')).length === 1, 'Review should have one Advanced settings')
     }
     checkOrder()
@@ -1195,10 +1180,10 @@ async function run() {
     }
     otherBook()!.click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Second repertoire did not cover d4')
-    button('First departure').click()
-    await waitFor(() => document.querySelector('.comparison-mode button[aria-pressed=true]')?.textContent === 'First departure'
-      && groups().length === 1, 'Local first departure filter did not finish')
-    button('Last few encounters').click()
+    button('Opponent deviations').click()
+    await waitFor(() => document.querySelector('.comparison-mode button[aria-pressed=true]')?.textContent === 'Opponent deviations'
+      && !!document.querySelector('.deviation-results') && !groups().length, 'Could not switch to Opponent deviations')
+    button('My deviations').click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Missing local recent encounters')
     const sourceToggle = provider().querySelector<HTMLInputElement>('input[type=checkbox]')!
     sourceToggle.click()
@@ -1208,13 +1193,13 @@ async function run() {
     // The same warning stays closed when its source is selected again; the results stay partial.
     check(!notice() && document.querySelector('.review-stage .partial-label')?.getAttribute('title')?.includes('unreadable'),
       'A reselected source should keep its closed warning closed and its results marked partial')
-    check(recentLimit().value === '5', 'Recent limit missing after changing modes')
-    choose(recentLimit(), '1')
+    check(recentLimit().value === '10', 'Recent limit missing after changing modes')
+    await setLimit('1')
     await waitFor(() => groups()[0]?.innerText.includes('1 of 1'), 'Cached comparison kept older moves')
-    choose(recentLimit(), '20')
+    await setLimit('20')
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Short history used the limit as the denominator')
-    choose(recentLimit(), '5')
-    await waitFor(() => visible().includes('Last 5 per position · 1 flagged'), 'Did not restore five encounters')
+    button('Use default').click()
+    await waitFor(() => visible().includes('Last 10 per position · 1 flagged'), 'Did not restore ten encounters')
     check(downloads === 1, 'Local comparison triggered another download')
     checkWidth()
     button('Update games', provider()).click()

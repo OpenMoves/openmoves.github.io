@@ -1,16 +1,16 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import type { Move } from 'chess.js'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { START_FEN, type Color } from '../pgn/types'
-import { positionKey, type RNode } from '../repertoire'
+import { positionKey, uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import type { BoardArrow } from '../ui/Board'
-import { plainKey } from '../ui/NextButton'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
-import { Continuation, MoveEntry } from './Continuation'
-import { QuizTurn } from './GameQuiz'
+import { Continuation } from './Continuation'
+import { QuizTurn, type QuizVerdict } from './GameQuiz'
 import { AnalysisTurn } from './Trainer'
 import type { DepartureGroup } from './departures'
 import type { CheckedGame, GameCheck } from './gameCheck'
-import { ArrowSwitch, dateRange, gameDay, PositionDiagram, PositionNav, RankingCard, showRow } from './reviewParts'
+import { dateRange, gameDay, PositionCard, PositionDiagram, PositionNav, RankingCard, showRow, usePositionKeys } from './reviewParts'
 import { unlockFor } from './sound'
 
 interface Props {
@@ -42,6 +42,7 @@ function positionLabel(result: GameCheck, hideLine = false) {
   return result.position.key === positionKey(START_FEN) ? 'Starting position' : 'Game start · move ' + result.played.moveNo
 }
 
+/** My deviations: the positions where you left your repertoire, judged by your repertoire. */
 export function DepartureBoard({
   groups, encounterLimit, index, anchor, loading, color, settings, practicing, quiz, partial, detail, score, children,
   notices, onSelect, onMatches, onView, onPractice,
@@ -78,32 +79,7 @@ export function DepartureBoard({
     })
   }
 
-  const navigate = useEffectEvent((event: KeyboardEvent) => {
-    if (!plainKey(event) || event.repeat) return
-    const target = event.target instanceof HTMLElement ? event.target : null
-    const inList = !!target?.closest('.departure-groups')
-    if (target?.closest('input, textarea, select, summary, .promote, .context, .game-score, .checked-games, details') || target?.isContentEditable) return
-    if (!inList && (children || (target && target !== document.body && !target.closest('.game-results')))) return
-    if (practicing && event.key === 'Escape' && !event.repeat) {
-      window.history.back()
-      return
-    }
-    // Only ranked rows use arrows to move focus. Elsewhere the visible
-    // position Next button owns forward navigation.
-    if (!inList && (event.key === 'ArrowRight' || event.key === 'ArrowDown')) return
-    const positions = {
-      ArrowUp: index - 1, ArrowLeft: index - 1, ArrowDown: index + 1, ArrowRight: index + 1,
-      Home: 0, End: groups.length - 1,
-    }
-    if (!Object.hasOwn(positions, event.key)) return
-    event.preventDefault()
-    select(positions[event.key as keyof typeof positions], inList)
-  })
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => navigate(event)
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [])
+  usePositionKeys({ index, total: groups.length, covered: !!children, practicing, select })
 
   if (result.kind !== 'own' && result.kind !== 'prepared') return null
   const { played, prepared, moves, ply } = result
@@ -119,6 +95,9 @@ export function DepartureBoard({
   }
 
   const sound = () => unlockFor(settings)
+  // In the quiz, your repertoire's moves are right.
+  const judge = (move: Move): QuizVerdict => prepared.some((reply) => uciOf(reply) === move.lan) ? { status: 'right' }
+    : { status: 'wrong', note: <>In your repertoire · <strong>{prepared.map((reply) => reply.san).join(' or ')}</strong></> }
 
   const toolbar = (
     <>
@@ -130,13 +109,9 @@ export function DepartureBoard({
           <button
             className="link"
             onClick={onMatches}
-            aria-label={visits
-              ? 'Show ' + plural(visits.length, 'encounter') + ', ' + plural(group.games.length, 'deviation')
-              : 'Show ' + plural(group.games.length, 'matching game')}
+            aria-label={'Show ' + plural(visits.length, 'encounter') + ', ' + plural(group.games.length, 'deviation')}
           >
-            {visits
-              ? plural(group.games.length, 'deviation') + ' in ' + plural(visits.length, 'encounter')
-              : plural(group.games.length, 'game')} ↓
+            {plural(group.games.length, 'deviation') + ' in ' + plural(visits.length, 'encounter')} ↓
           </button>
         )}
       </div>
@@ -166,7 +141,8 @@ export function DepartureBoard({
               key={group.key + '/' + attempt}
               fen={result.position.fen}
               color={color}
-              prepared={prepared}
+              judge={judge}
+              unscored
               settings={settings}
               loading={loading}
               last={last}
@@ -213,36 +189,21 @@ export function DepartureBoard({
                   board={board} arrows={!practicing && !busy && arrowsVisible ? [...arrows.values()] : null}>
                   {practicing && path}
                 </PositionDiagram>
-                <section className="card study-panel departure-info">
-                  <div className="position-tools">
-                    {toolbar}
-                    {!practicing && !busy && <ArrowSwitch on={arrowsVisible} onToggle={() => setArrowsVisible(!arrowsVisible)} />}
-                  </div>
-                  <div className="analysis-feedback" aria-live="polite">{feedback}</div>
-                  {done ? (
-                    <>
-                      <p className="muted">End of saved line.</p>
-                      <button className="btn" onClick={replay}>Play again</button>
-                    </>
-                  ) : (
-                    <MoveEntry
-                      entry={entry}
-                      fen={result.position.fen}
-                      busy={busy}
-                      onPlay={(move) => {
-                        sound()
-                        setTyped(true)
-                        play(move)
-                      }}
-                    />
-                  )}
+                <PositionCard tools={toolbar} feedback={feedback} done={done} doneNote={<p className="muted">End of saved line.</p>}
+                  onReplay={replay} entry={entry} fen={result.position.fen} busy={busy}
+                  arrows={practicing ? undefined : { on: arrowsVisible, onToggle: () => setArrowsVisible(!arrowsVisible) }}
+                  onPlay={(move) => {
+                    sound()
+                    setTyped(true)
+                    play(move)
+                  }}>
                   {!practicing && (
                     <>
                       {score || (!retired && (
                         <>
-                          <p className="muted">{positionLabel(result)}{visits && ' · ' + dateRange(visits)}</p>
+                          <p className="muted">{positionLabel(result)} · {dateRange(visits)}</p>
                           <div className="departure-moves">
-                            <span>{visits ? 'Off prep' : 'You played'}</span>
+                            <span>Off prep</span>
                             {group.moves.map(({ san, count }) => (
                               <strong key={san}>{moveText({ ...played, san })} <span className="muted">×{count}</span></strong>
                             ))}
@@ -260,7 +221,7 @@ export function DepartureBoard({
                       <button className="btn practice-position" onClick={onPractice}>Practice this position</button>
                     </>
                   )}
-                </section>
+                </PositionCard>
               </>
             )}
           </AnalysisTurn>}
@@ -269,33 +230,14 @@ export function DepartureBoard({
       {notices && <div className="board-notices">{notices}</div>}
 
       {!quiz && (
-        <RankingCard heading="Deviations" loading={loading} partial={partial} slot={setEngineSlot}
-          order={visits ? 'Most deviations first' : 'Most games first'}
-          rows={groups.map(({ key, games, encounters }, i) => (
-            <button
-              key={key}
-              className="game-row"
-              ref={i === index ? active : null}
-              aria-pressed={i === index && !children}
-              tabIndex={i === Math.max(index, 0) ? 0 : -1}
-              onClick={() => select(i)}
-            >
-              <span className="muted">{i + 1}.</span>
-              <span>
-                <span className="position-label">{positionLabel(games[0].result, practicing)}</span>
-                {encounters && (
-                  <span className="position-dates muted small">
-                    <span>Last deviation · </span><span>{gameDay(games[0])}</span>
-                  </span>
-                )}
-              </span>
-              <strong>{encounters ? games.length + ' of ' + encounters.length : plural(games.length, 'game')}</strong>
-            </button>
-          ))}>
+        <RankingCard heading="Deviations" loading={loading} partial={partial} slot={setEngineSlot} order="Most deviations first"
+          rows={groups.map(({ key, games, encounters }) => ({
+            key, label: positionLabel(games[0].result, practicing), last: 'Last deviation', day: gameDay(games[0]),
+            count: games.length + ' of ' + encounters.length,
+          }))}
+          index={index} pressed={!children} activeRef={active} onSelect={(i) => select(i)}>
           {!groups.length && <p>No positions are currently flagged.</p>}
-          <p className="muted small">
-            {encounterLimit ? `Deviations in up to ${plural(encounterLimit, 'encounter')} per position.` : 'First deviations from your prep.'}
-          </p>
+          {encounterLimit && <p className="muted small">Deviations in up to {plural(encounterLimit, 'encounter')} per position.</p>}
         </RankingCard>
       )}
     </section>

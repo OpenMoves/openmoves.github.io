@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
-import { rankedDepartures } from '../src/practice/departures'
 import { readGameLine } from '../src/practice/gameCheck'
 import type { HistoryGame } from '../src/practice/gameHistory'
 import { combineBooks, createReview, reviewGames, type ReviewSource } from '../src/practice/reviewGames'
@@ -53,11 +52,12 @@ it('merges transpositions and continues past a line ending when another selected
   expect(first.rows[0].result.kind).toBe('end')
   const both = await reviewGames(games, combineBooks([a, b]), 'w', false, signal)
   expect(both.rows[0].result.kind).toBe('covered')
-  const departures = rankedDepartures(both.rows)
+  // My deviations: the transposed games meet at one position.
+  const departures = (await reviewGames(games, combineBooks([a, b]), 'w', true, signal)).recent!.groups
   expect(departures).toHaveLength(1)
   expect(departures[0].moves).toEqual([{ san: 'g3', count: 1 }, { san: 'e3', count: 1 }])
   const rejoin = await reviewGames(games, b, 'w', false, signal)
-  expect(rejoin.rows[0].result).toMatchObject({ kind: 'covered', rejoined: true })
+  expect(rejoin.rows[0].result).toMatchObject({ kind: 'covered' })
 })
 
 it('keeps disabled continuations out unless another selected book independently allows them', async () => {
@@ -96,7 +96,7 @@ it('filters each source by its own UTC window and username, with independent gam
     [1, 'chesscom', '2024-03-01 00:00:00'], [2, 'lichess', '2024-02-29 23:59:59'],
     [3, 'lichess', '2024-02-29 00:00:00'],
   ])
-  expect(rankedDepartures(result.rows)[0].moves).toEqual([{ san: 'd4', count: 2 }])
+  expect(result.rows.map(r => r.result.kind === 'own' ? r.result.played.san : r.result.kind)).toEqual(['d4', 'covered', 'd4'])
   expect((await reviewGames([a], rep, 'w', false, signal)).checked).toBe(2)
   expect((await reviewGames([b], rep, 'w', false, signal)).checked).toBe(1)
   const black = await reviewGames([a, b], rep, 'b', false, signal)
@@ -112,14 +112,14 @@ it('uses the latest five encounters across providers, with on-prep alternatives 
     games: [game('4', 'd4', start + 3, 'Robin'), game('2', 'd4', start + 1, 'Robin'), game('6', 'd4', start + 5, 'Robin')],
   }
   const prep = combineBooks([book('1.e4 *'), book('1.d4 *')])
-  const all = await reviewGames([a, b], prep, 'w', true, signal)
+  const all = await reviewGames([a, b], prep, 'w', true, signal, undefined, 5)
   expect(all).toMatchObject({ checked: 6, recent: { positions: 1, encounters: 6, groups: [] } })
   const wide = await reviewGames([a, b], prep, 'w', true, signal, undefined, 6)
   expect(wide.recent!.groups[0].encounters).toHaveLength(6)
   expect(wide.recent!.groups[0].games[0].provider).toBe('lichess')
   const short = await reviewGames([a, { ...b, end: start + 5 }], prep, 'w', true, signal, undefined, 4)
   expect(short.recent!.groups).toEqual([])
-  const narrowed = await reviewGames([a, { ...b, end: start + 5 }], prep, 'w', true, signal)
+  const narrowed = await reviewGames([a, { ...b, end: start + 5 }], prep, 'w', true, signal, undefined, 5)
   const group = narrowed.recent!.groups[0]
   expect(group.moves).toEqual([{ san: 'g3', count: 1 }])
   expect(group.encounters!.map(g => g.provider)).toEqual(['lichess', 'chesscom', 'lichess', 'chesscom', 'lichess'])

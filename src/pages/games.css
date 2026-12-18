@@ -159,6 +159,25 @@
   font-size: 0.93rem;
   margin-bottom: 0.4rem;
 }
+.encounter-input {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.encounter-input input {
+  width: 5rem;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.5rem;
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.encounter-input .btn {
+  min-height: 2.75rem;
+}
 .review-filters .segmented button {
   padding-inline: 0.6rem;
 }
@@ -317,9 +336,6 @@
 
 /* ---- Opponent deviations ------------------------------------------------------------ */
 
-.comparison-mode[data-modes='3'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
 .review-notice {
   color: var(--accent-strong);
   background: var(--accent-soft);
@@ -462,10 +478,5 @@
   }
   .games-hub > .game-results > .analysis-panel > :is(.deviation-summary, .deviation-games) {
     width: var(--board-size);
-  }
-}
-@media (max-width: 800px) {
-  .comparison-mode[data-modes='3'] button {
-    font-size: 0.88rem;
   }
 }

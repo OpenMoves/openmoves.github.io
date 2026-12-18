@@ -1,11 +1,11 @@
 import { moveCounts, type DepartureGroup } from './departures'
 import type { CheckedGame, Encounter } from './gameCheck'
 
-export const defaultEncounterLimit = 5
-export const maxEncounterLimit = 20
+export const defaultEncounterLimit = 10
 
+/** How many of the latest encounters of a position count: any whole number from 1. */
 export function encounterLimit(value: number) {
-  return Number.isInteger(value) && value >= 1 && value <= maxEncounterLimit ? value : defaultEncounterLimit
+  return Number.isSafeInteger(value) && value >= 1 ? value : defaultEncounterLimit
 }
 
 export interface RecentSummary {
@@ -32,7 +32,7 @@ function asGame({ game, position, ply }: Visit): CheckedGame {
   const played = moves[ply]
   const prepared = position.moves.filter((move) => move.enabled && move.from)
   const kind = prepared.some((move) => move.san === played.san) ? 'prepared' : 'own'
-  return { ...game, result: { moves, played, prepared, position, ply, kind, rejoined: false } }
+  return { ...game, result: { moves, played, prepared, position, ply, kind } }
 }
 
 function groupFor(key: string, visits: Visit[]): DepartureGroup | null {

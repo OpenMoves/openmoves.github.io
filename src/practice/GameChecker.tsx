@@ -52,12 +52,10 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
   const [history, setHistory] = useState<GameDates | null | undefined>(
     batch?.history,
   )
-  // Opponent deviations load like First departure: a date range of up to 500 games.
-  const [mode, setMode] = useState<'recent' | 'first' | 'opponent'>(
-    batch?.opponent ? 'opponent' : (batch?.recent ?? true) ? 'recent' : 'first',
-  )
-  const recent = mode === 'recent'
-  const opponent = mode === 'opponent' && !!parts
+  const [opponentChoice, setOpponent] = useState(!!batch?.opponent)
+  const opponent = opponentChoice && !!parts
+  // My deviations load your whole history, Opponent deviations a date range of up to 500 games.
+  const recent = !opponent
   const encounters = useEncounterSetting()
   const replies = useReplyWindow()
   const [finding, setFinding] = useState(false)
@@ -131,7 +129,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
     reading.current = controller
     setError('')
     setNotice('')
-    const quiz = !opponent && wantsQuiz(username.current?.form)
+    const quiz = wantsQuiz(username.current?.form)
     let stage = ''
     let showing = false
     // The player can switch positions, enter practice or open a game between
@@ -140,7 +138,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
       if (reading.current !== controller) return
       showing = true
       setBatch((current) => ({
-        ...current, rows, source, recent, opponent, history, loading, quiz: current?.quiz ?? quiz,
+        ...current, rows, source, opponent, history, loading, quiz: current?.quiz ?? quiz,
         player: source.query.username, includeUnnamed: false, comparedWith: opponent ? rep : undefined,
       }))
     }
@@ -181,7 +179,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
   }
 
   async function check(source: File | string) {
-    const quiz = !opponent && wantsQuiz(paste.current?.form)
+    const quiz = wantsQuiz(paste.current?.form)
     const controller = new AbortController()
     reading.current = controller
     setProgress(0)
@@ -197,7 +195,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
       controller.signal.throwIfAborted()
       if (rows.length === 1) singleGame(rows) // Surface an invalid single game before opening results.
       setBatch({
-        rows, recent, opponent, quiz, player: ownerOf(rows), includeUnnamed: false,
+        rows, opponent, quiz, player: ownerOf(rows), includeUnnamed: false,
         ...opponent && { comparedWith: rep, pgn },
       })
       // Kept, so another comparison mode can check the same games without a new upload.
@@ -245,7 +243,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
     return (
       <GameResults
         batch={batch}
-        pgnSetting={manual && recent ? encounters : undefined}
+        encounters={encounters}
         replySetting={parts && replies}
         parts={parts}
         onAdded={onChanged}
@@ -304,16 +302,12 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
             PGN
           </button>
         </div>
-        <ComparisonMode recent={recent} opponent={opponent} disabled={busy || finding} onChange={next => {
-          setMode(next ? 'recent' : 'first')
+        {parts && <ComparisonMode opponent={opponent} disabled={busy || finding} onChange={(next) => {
+          setOpponent(next)
           setNotice('')
           setError('')
-        }} onOpponent={parts && (() => {
-          setMode('opponent')
-          setNotice('')
-          setError('')
-        })} />
-        {recent && <EncounterSettings {...encounters} disabled={busy} />}
+        }} />}
+        <EncounterSettings {...encounters} disabled={busy} />
         {opponent && <ReplyWindowSettings {...replies} disabled={busy} />}
         {manual ? (
           <>
@@ -353,7 +347,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
                 Game not checked. {error}
               </p>
             )}
-            {!opponent && <GameMode disabled={busy} />}
+            <GameMode disabled={busy} />
             <div className="alt-sources">
               <button className="btn primary" disabled={busy || !text.trim()}>
                 Check PGN
@@ -402,7 +396,7 @@ export function GameChecker({ rep, color, settings, batch, setBatch, practicing,
                 </button>
               )}
             </div>
-            {!!query.username.trim() && !opponent && <GameMode disabled={busy} />}
+            {!!query.username.trim() && <GameMode disabled={busy} />}
             {finding && <p role="status">Finding first and last public games…</p>}
             {error && <p className="error" role="alert">{error}</p>}
             {notice && <p role="status">{notice}</p>}

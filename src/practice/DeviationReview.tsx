@@ -1,8 +1,9 @@
-// Review: your mistakes after your opponent left your repertoire first. Laid out like Last few
-// encounters: the positions where you made a mistake, most mistakes first, with the board, your
-// moves and Stockfish's, and the games that reached each position. You can play a move on the
-// board: Stockfish judges it like the moves from your games. Viewing, playing and scoring never
-// change a repertoire. Adding a response is a separate, confirmed step (see addResponse.ts).
+// Review: your mistakes after your opponent left your repertoire first. The same review as My
+// deviations, of other positions, judged by Stockfish: the positions where your latest encounters
+// include a mistake, most mistakes first, with the board, your moves and Stockfish's, and those
+// encounters. You can play a move on the board, or take the quiz: Stockfish judges your move like
+// the moves from your games. Viewing, playing and scoring never change a repertoire. Adding a
+// response is a separate, confirmed step (see addResponse.ts).
 
 import { Chess, type Move } from 'chess.js'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -18,8 +19,8 @@ import { ask } from '../ui/dialogs'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Tip } from '../ui/Tip'
 import { AdditionError, applyAddition, planAddition, type AdditionPlan, type Note } from './addResponse'
-import { MoveEntry } from './Continuation'
 import type { CheckedGame } from './gameCheck'
+import { QuizTurn, type QuizVerdict } from './GameQuiz'
 import {
   assessReply,
   byCount,
@@ -44,7 +45,8 @@ import {
 } from './opponentDeviations'
 import { useScoreDepth } from './ReviewOptions'
 import {
-  ArrowSwitch, dateRange, gameDay, gameLabel, LoadingLabel, PositionDiagram, PositionNav, RankingCard, showRow, StartingBoard,
+  dateRange, gameDay, gameLabel, LoadingLabel, PositionCard, PositionDiagram, PositionNav, quizSequence, RankingCard,
+  RecentEncounters, showRow, StartingBoard, usePositionKeys,
 } from './reviewParts'
 import { playFor, unlockFor } from './sound'
 
@@ -59,7 +61,10 @@ interface Props {
   color: Color
   /** Your moves after the deviation to check. */
   window: number
-  settings?: PracticeSettings
+  /** Encounters per position: the latest visits that count, as in My deviations. */
+  limit: number
+  quiz?: boolean
+  settings: PracticeSettings
   /** Set while games are still being read or compared. */
   loading?: string
   partial?: string
@@ -85,6 +90,13 @@ const targetKey = (t: Target) => t.depth + '|' + t.fen + '|' + t.moves.join(',')
 
 function pawns(cp: number) {
   return (cp / 100).toFixed(cp < 1000 ? 2 : 1)
+}
+
+/** Why a move (`text`) has no verdict: Stockfish couldn't score it, couldn't start, or is off. */
+function noVerdict(text: string, v: MoveVerdict, engine: ReturnType<typeof useAnalysis>) {
+  return v.status === 'unavailable' ? `Stockfish couldn’t score ${text}.`
+    : engine.status === 'failed' ? 'Stockfish couldn’t start.'
+    : `Turn on Stockfish to check ${text}.`
 }
 
 function verdictText(v: MoveVerdict): string {
@@ -168,13 +180,13 @@ function deviationsOf(visits: readonly ReplyVisit[]): Counted<Entry>[] {
   return byCount(entries)
 }
 
-export function OpponentDeviations({ rows, color, window, settings, loading, partial, notices, parts, onAdded, label }: Props) {
+export function OpponentDeviations({ rows, color, window, limit, quiz = false, settings, loading, partial, notices, parts, onAdded, label }: Props) {
   const engine = useAnalysis()
   const version = engine.getVersion()
   const scoring = useScoreDepth()
   const groups = useMemo(() => groupDeviations(rows), [rows])
   const counts = useMemo(() => scanCounts(rows), [rows])
-  const positions = useMemo(() => replyPositions(groups, window), [groups, window])
+  const positions = useMemo(() => replyPositions(groups, window, limit), [groups, window, limit])
   // The position on screen, and its place in the list for when it has gone (a response was
   // added there): the next one takes its place instead of jumping back to the first.
   const [chosen, setChosen] = useState<{ key: string; at: number }>()
@@ -194,13 +206,21 @@ export function OpponentDeviations({ rows, color, window, settings, loading, par
     return { judge, ranked: rankMistakes(positions, judge) }
     // `version` changes whenever Stockfish reports.
   }, [plan, positions, color, engine, version])
+  // The quiz keeps its questions in order while Stockfish finds and reorders mistakes.
+  const [quizOrder, setQuizOrder] = useState<string[]>([])
+  const sequence = useMemo(() => quiz ? quizSequence(ranked, quizOrder, (m) => m.position.key) : ranked,
+    [quiz, ranked, quizOrder])
+  useLayoutEffect(() => {
+    const keys = quiz ? sequence.map((m) => m.position.key) : []
+    if (keys.length !== quizOrder.length || keys.some((key, i) => key !== quizOrder[i])) setQuizOrder(keys)
+  }, [quiz, sequence, quizOrder])
 
-  const found = ranked.findIndex((m) => m.position.key === chosen?.key)
-  const index = found >= 0 ? found : Math.max(0, Math.min(chosen?.at ?? 0, ranked.length - 1))
-  const current = ranked[index] as PositionMistakes | undefined
+  const found = sequence.findIndex((m) => m.position.key === chosen?.key)
+  const index = found >= 0 ? found : Math.max(0, Math.min(chosen?.at ?? 0, sequence.length - 1))
+  const current = sequence[index] as PositionMistakes | undefined
   const active = useRef<HTMLButtonElement>(null)
-  // Keeps the selected row in view when the list scrolls, as in Last few encounters.
-  useLayoutEffect(() => showRow(active.current), [current?.position.key])
+  // Keeps the selected row in view when the list scrolls, as in My deviations.
+  useLayoutEffect(() => showRow(active.current, true), [current?.position.key])
   // The first position found stays on the board while scoring finds and reorders others.
   useEffect(() => {
     if (current && (current.position.key !== chosen?.key || index !== chosen.at)) setChosen({ key: current.position.key, at: index })
@@ -239,13 +259,15 @@ export function OpponentDeviations({ rows, color, window, settings, loading, par
       onDepth={scoring.onChange} onPause={() => setPaused(true)} onResume={() => setPaused(false)} />
   )
 
-  function select(next: number) {
-    const target = ranked[next]
+  function select(next: number, keyboard = false) {
+    const target = sequence[next]
     if (!target) return
     setChosen({ key: target.position.key, at: next })
     setPinned(undefined)
     setTrying(null)
+    if (keyboard) requestAnimationFrame(() => active.current?.focus())
   }
+  usePositionKeys({ index: current ? index : -1, total: sequence.length, covered: false, practicing: false, select })
 
   const summary = (
     <div className="card study-panel game-summary-card deviation-summary">
@@ -274,7 +296,7 @@ export function OpponentDeviations({ rows, color, window, settings, loading, par
   } else {
     const pin = current.position.visits.find((v) => visitId(v) === pinned)
     board = (
-      <MistakeBoard item={current} index={index} total={ranked.length} color={color}
+      <MistakeBoard item={current} index={index} total={sequence.length} color={color} quiz={quiz} loading={!!loading}
         settings={settings} judge={judge} pinned={pin} onPin={(v) => setPinned(v && visitId(v))} parts={parts} onAdded={onAdded}
         verdictOf={verdictOf} onTry={(uci) => {
           const key = current.position.key
@@ -282,28 +304,14 @@ export function OpponentDeviations({ rows, color, window, settings, loading, par
         }}
         notices={notices} onSelect={select} ranking={(slot) => (
         <RankingCard heading="Mistakes" loading={!!loading} partial={partial} order="Most mistakes first" slot={slot}
-          rows={ranked.map(({ position, mistakes }, i) => (
-              <button key={position.key} type="button" className="game-row" aria-pressed={i === index}
-                ref={i === index ? active : null} tabIndex={i === index ? 0 : -1} onClick={() => select(i)}
-                onKeyDown={(e) => {
-                  const step = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]
-                  const jump = e.key === 'Home' ? 0 : e.key === 'End' ? ranked.length - 1 : step === undefined ? null : i + step
-                  if (jump === null || !ranked[jump]) return
-                  e.preventDefault()
-                  select(jump)
-                  requestAnimationFrame(() => active.current?.focus())
-                }}>
-                <span className="muted">{i + 1}.</span>
-                <span>
-                  <span className="position-label">{lineTo(mistakes[0])}</span>
-                  <span className="position-dates muted small"><span>Last mistake · </span><span>{gameDay(mistakes[0].row)}</span></span>
-                </span>
-                <strong>{mistakes.length} of {position.visits.length}</strong>
-              </button>
-            ))}>
+          rows={sequence.map(({ position, mistakes }) => ({
+            key: position.key, label: lineTo(mistakes[0]), last: 'Last mistake', day: gameDay(mistakes[0].row),
+            count: mistakes.length + ' of ' + position.visits.length,
+          }))}
+          index={index} activeRef={active} onSelect={(i) => select(i)}>
           {status}
           <p className="muted small mistake-rule">
-            Your next {plural(window, 'move')} after each opponent deviation.{' '}
+            Your next {plural(window, 'move')} after each opponent deviation, in up to {plural(limit, 'encounter')} per position.{' '}
             <Tip label="What counts as a mistake">
               More than {pawns(MISTAKE_CP).replace(/\.00$/, '')} pawn worse than Stockfish’s best move, or a missed or allowed forced mate.
             </Tip>
@@ -311,7 +319,7 @@ export function OpponentDeviations({ rows, color, window, settings, loading, par
         </RankingCard>
       )} />
     )
-    games = (
+    games = !quiz && (
       <GameList visits={current.position.visits} color={color} judge={judge} pinned={pin}
         onPin={(v) => setPinned(visitId(v))} />
     )
@@ -321,7 +329,7 @@ export function OpponentDeviations({ rows, color, window, settings, loading, par
   // In a PGN search, the search's own summary is beside these.
   if (label) {
     return (
-      <div className="study-panel game-results deviation-results">
+      <div className="study-panel game-results deviation-results" data-quiz={quiz || undefined}>
         <div className="analysis-panel">{board}</div>
         {summary}
         {games}
@@ -337,12 +345,16 @@ export function OpponentDeviations({ rows, color, window, settings, loading, par
   )
 }
 
-function MistakeBoard({ item, index, total, color, settings, judge, pinned, onPin, parts, onAdded, verdictOf, onTry, notices, onSelect, ranking }: {
+function MistakeBoard({
+  item, index, total, color, quiz, loading, settings, judge, pinned, onPin, parts, onAdded, verdictOf, onTry, notices, onSelect, ranking,
+}: {
   item: PositionMistakes
   index: number
   total: number
   color: Color
-  settings?: PracticeSettings
+  quiz: boolean
+  loading: boolean
+  settings: PracticeSettings
   judge(reply: ReplyMove): MoveVerdict
   pinned?: ReplyVisit
   onPin(visit: ReplyVisit | undefined): void
@@ -357,9 +369,12 @@ function MistakeBoard({ item, index, total, color, settings, judge, pinned, onPi
   /** The list of positions, with a place at its top for the Evaluation on wide layouts. */
   ranking(slot: (element: HTMLDivElement | null) => void): ReactNode
 }) {
+  const engine = useAnalysis()
   const [arrowsOn, setArrowsOn] = useState(true)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
+  const entry = { open: keyboardOpen, setOpen: setKeyboardOpen }
   const { position, mistakes } = item
   const visits = position.visits
   const shown = pinned ?? visits[0]
@@ -386,10 +401,40 @@ function MistakeBoard({ item, index, total, color, settings, judge, pinned, onPi
     heading?.scrollIntoView({ block: 'start' })
   }
 
+  const nav = (
+    <PositionNav label={<>Position {index + 1} of {total}</>} positionKey={position.key} index={index} last={last}
+      onSelect={onSelect} />
+  )
+
+  if (quiz) {
+    // Stockfish judges your move: right unless it is a mistake.
+    const judgeMove = (move: Move): QuizVerdict => {
+      const verdict = verdictOf(move.lan)
+      if (verdict.status === 'scored') {
+        return verdict.mistake
+          ? { status: 'wrong', note: <><VerdictChip verdict={verdict} /> · Stockfish · <strong>{verdict.best.san}</strong></> }
+          : { status: 'right', note: <VerdictChip verdict={verdict} /> }
+      }
+      if (verdict.status === 'pending' && engine.enabled && engine.status !== 'failed') return { status: 'pending' }
+      return { status: 'unknown', note: noVerdict(move.san, verdict, engine) }
+    }
+    return (
+      <section className="departure-board deviation-board game-quiz" aria-label="Quiz: your moves after opponent deviations">
+        {nav}
+        <QuizTurn key={position.key + '/' + attempt} fen={visits[0].reply.fen} color={color} judge={judgeMove} onPending={onTry}
+          settings={settings} loading={loading} last={last} entry={entry} onNext={() => onSelect(index + 1)}
+          onRestart={() => {
+            setAttempt(attempt + 1)
+            onSelect(0)
+          }} />
+        {notices && <div className="board-notices">{notices}</div>}
+      </section>
+    )
+  }
+
   return (
     <section className="departure-board deviation-board" aria-label="Your mistakes after opponent deviations">
-      <PositionNav label={<>Position {index + 1} of {total}</>} positionKey={position.key} index={index} last={last}
-        onSelect={onSelect} />
+      {nav}
       <TryMove key={position.key + '|' + (pinned ? visitId(pinned) : '')} fen={fen} color={color} settings={settings}
         before={before && { from: before.from, to: before.to }} verdictOf={verdictOf} onTry={onTry}>
         {({ board, fen: boardFen, busy, done, feedback, play, replay }) => (
@@ -397,24 +442,19 @@ function MistakeBoard({ item, index, total, color, settings, judge, pinned, onPi
             <PositionDiagram area="analysis" fen={boardFen} color={color} slot={slot} onSound={sound}
               label={`Position ${index + 1}, ${sideName(color)} to move · ${lineTo(shown)}`}
               board={board} arrows={!busy && arrows.length > 0 ? arrows : null} />
-            <section className="card study-panel departure-info deviation-info">
-              <div className="position-tools">
+            <PositionCard className="deviation-info" feedback={feedback} done={done} onReplay={replay} entry={entry} fen={fen}
+              busy={busy} arrows={{ on: arrowsOn, onToggle: () => setArrowsOn(!arrowsOn) }}
+              tools={(
                 <div className="game-summary">
                   <button className="link" onClick={showGames}>
-                    {plural(mistakes.length, 'mistake')} in {plural(visits.length, 'game')} ↓
+                    {plural(mistakes.length, 'mistake')} in {plural(visits.length, 'encounter')} ↓
                   </button>
                 </div>
-                {!busy && <ArrowSwitch on={arrowsOn} onToggle={() => setArrowsOn(!arrowsOn)} />}
-              </div>
-              <div className="analysis-feedback" aria-live="polite">{feedback}</div>
-              {done ? (
-                <button className="btn" onClick={replay}>Play again</button>
-              ) : (
-                <MoveEntry entry={{ open: keyboardOpen, setOpen: setKeyboardOpen }} fen={fen} busy={busy} onPlay={(move) => {
-                  sound()
-                  play(move)
-                }} />
               )}
+              onPlay={(move) => {
+                sound()
+                play(move)
+              }}>
               {pinned ? (
                 <PinnedGame visit={pinned} verdict={judge(pinned.reply)} onClose={() => onPin(undefined)} />
               ) : (
@@ -451,7 +491,7 @@ function MistakeBoard({ item, index, total, color, settings, judge, pinned, onPi
                 <AddResponse key={position.key} fen={position.fen} entries={deviationsOf(first)} color={color} best={best} moves={moves}
                   parts={parts} onAdded={onAdded} />
               )}
-            </section>
+            </PositionCard>
           </>
         )}
       </TryMove>
@@ -461,7 +501,7 @@ function MistakeBoard({ item, index, total, color, settings, judge, pinned, onPi
   )
 }
 
-/** A mistake stays on the board this long before it is taken back, as in Last few encounters. */
+/** A mistake stays on the board this long before it is taken back, as in My deviations. */
 const TAKE_BACK_MS = 600
 
 interface Turn {
@@ -527,9 +567,7 @@ function TryMove({ fen, color, settings, before, verdictOf, onTry, children }: {
   const moveNo = Number(fen.split(' ')[5]) || 1
   const text = (move: Move) => moveText({ san: move.san, color: move.color, moveNo })
   const why = (move: Move, v: MoveVerdict) => v.status === 'scored' ? <>{text(move)} <VerdictChip verdict={v} /></>
-    : v.status === 'unavailable' ? `Stockfish couldn’t score ${text(move)}.`
-    : engine.status === 'failed' ? 'Stockfish couldn’t start.'
-    : `Turn on Stockfish to check ${text(move)}.`
+    : noVerdict(text(move), v, engine)
   let feedback: ReactNode
   if (tried && verdict?.status === 'scored' && !verdict.mistake) {
     feedback = verdict.loss === 0 ? <h2 className="learned-text">Best move · {text(tried)}</h2> : (
@@ -594,7 +632,7 @@ function PinnedGame({ visit, verdict, onClose }: { visit: ReplyVisit; verdict: M
   )
 }
 
-/** The games that reached the position on screen, like Recent encounters. */
+/** The latest games that reached the position on screen, with your move in each. */
 function GameList({ visits, color, judge, pinned, onPin }: {
   visits: readonly ReplyVisit[]
   color: Color
@@ -603,20 +641,14 @@ function GameList({ visits, color, judge, pinned, onPin }: {
   onPin(visit: ReplyVisit): void
 }) {
   return (
-    <section className="card checked-games deviation-games">
-      <div className="game-summary">
-        <h2 tabIndex={-1}>Games ({visits.length})</h2>
-        <span className="muted small">Newest first</span>
-      </div>
-      <div className="game-rows" role="group" aria-label="Games at this position">
-        {visits.map((v) => (
-          <button key={visitId(v)} type="button" className="game-row" aria-pressed={v === pinned} onClick={() => onPin(v)}>
-            <span>{gameLabel(v.row)}</span>
-            <strong>{moveText({ san: v.reply.san, color, moveNo: v.reply.moveNo })} <VerdictChip verdict={judge(v.reply)} /> →</strong>
-          </button>
-        ))}
-      </div>
-    </section>
+    <RecentEncounters className="deviation-games" count={visits.length} label="Games at this position">
+      {visits.map((v) => (
+        <button key={visitId(v)} type="button" className="game-row" aria-pressed={v === pinned} onClick={() => onPin(v)}>
+          <span>{gameLabel(v.row)}</span>
+          <strong>{moveText({ san: v.reply.san, color, moveNo: v.reply.moveNo })} <VerdictChip verdict={judge(v.reply)} /> →</strong>
+        </button>
+      ))}
+    </RecentEncounters>
   )
 }
 

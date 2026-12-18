@@ -3,8 +3,7 @@ import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
 import { buildRepertoire } from '../src/repertoire'
 import { checkGames, filterGames } from '../src/practice/gameCheck'
-import { rankedDepartures } from '../src/practice/departures'
-import { recentPgn } from '../src/practice/recent'
+import { defaultEncounterLimit, recentPgn } from '../src/practice/recent'
 
 const book = '1.e4 e5 2.Nf3 (2.Nc3) Nc6 3.Bb5 *'
 function pgn(moves: string, date: string, tags = '') {
@@ -23,7 +22,7 @@ function dated(moves: string[]) {
 
 it.each([0, 1, 2, 3, 4, 5, 6])('retains a departure followed by %i clean encounters exactly while in the last five', async (clean) => {
   const { checked } = await rows(dated(['1.d4', ...Array(clean).fill('1.e4')]))
-  const { summary } = recentPgn(checked)
+  const { summary } = recentPgn(checked, undefined, 5)
   expect(summary?.positions).toBe(1)
   expect(summary?.encounters).toBe(1 + clean)
   expect(summary?.groups).toHaveLength(clean < 5 ? 1 : 0)
@@ -31,7 +30,6 @@ it.each([0, 1, 2, 3, 4, 5, 6])('retains a departure followed by %i clean encount
     expect(summary?.groups[0].games).toHaveLength(1)
     expect(summary?.groups[0].encounters).toHaveLength(clean + 1)
   }
-  expect(rankedDepartures(checked)[0].games).toHaveLength(1)
 })
 
 it('retains an old rare decision through unrelated games and counts every prepared alternative', async () => {
@@ -61,7 +59,6 @@ it('uses every eligible own turn across transpositions, including a departure la
   const narrow = recentPgn(checked, undefined, 2).summary!.groups.find(g => g.key === transposed.key)!
   expect(narrow.encounters?.map(g => g.result.kind)).toEqual(['prepared', 'own'])
   expect(narrow.moves).toEqual([{ san: 'g3', count: 1 }])
-  expect(rankedDepartures(checked)).toHaveLength(1)
 })
 
 it('counts repeated visits in ply order, including after a departure and return within the same game', async () => {
@@ -88,7 +85,7 @@ it('sorts by UTC dates and clocks before truncation, deduplicates IDs and ignore
   const { checked, skipped } = await rows([entries[5], entries[1], entries[2], entries[3], entries[5], entries[4], entries[0],
     pgn('1.e4 Qz9', '2024.03.01')])
   expect(skipped).toHaveLength(2)
-  const { summary, tied } = recentPgn(checked)
+  const { summary, tied } = recentPgn(checked, undefined, 5)
   expect(tied).toBe(false)
   expect(summary?.groups[0].encounters?.map((g) => g.number)).toEqual([1, 6, 4, 3, 2])
   expect(summary?.groups[0].games[0].date).toBe('2024-02-29 12:03:01')
@@ -97,15 +94,15 @@ it('sorts by UTC dates and clocks before truncation, deduplicates IDs and ignore
 it('requires a file order for mixed missing dates and never invents a date', async () => {
   const { checked } = await rows([pgn('1.d4', '2023.02.29'), ...dated(Array(5).fill('1.e4'))])
   expect(recentPgn(checked)).toMatchObject({ missing: true, summary: null })
-  expect(recentPgn(checked, 'oldest').summary?.groups).toEqual([])
-  expect(recentPgn(checked, 'newest').summary?.groups[0].games[0].date).toBe('Date unknown')
+  expect(recentPgn(checked, 'oldest', 5).summary?.groups).toEqual([])
+  expect(recentPgn(checked, 'newest', 5).summary?.groups[0].games[0].date).toBe('Date unknown')
 })
 
 it('uses selectable file order only within tied dates when timestamps are incomplete', async () => {
   const { checked } = await rows([pgn('1.d4', '2023.01.01'), pgn('1.e4', '2024.01.01'),
     ...Array(4).fill(pgn('1.e4', '2023.01.01', '[UTCTime "02:00:00"]'))])
-  expect(recentPgn(checked)).toMatchObject({ tied: true, missing: false, summary: { groups: [] } })
-  const group = recentPgn(checked, 'newest').summary!.groups[0]
+  expect(recentPgn(checked, undefined, 5)).toMatchObject({ tied: true, missing: false, summary: { groups: [] } })
+  const group = recentPgn(checked, 'newest', 5).summary!.groups[0]
   expect(group.encounters?.map((g) => g.number)).toEqual([2, 1, 3, 4, 5])
 })
 
@@ -122,7 +119,7 @@ it('re-ranks each position on its own window, including the moves and dates of r
     '1.d4', '1.c4', '1.d4', '1.e4 e5 2.Bc4', '1.e4 e5 2.d4', '1.e4 c5', '1.Nf3',
   ]))
   const compare = (limit?: number) => recentPgn(checked, undefined, limit).summary!
-  expect(compare(5)).toEqual(compare())
+  expect(compare(defaultEncounterLimit)).toEqual(compare())
   const narrow = compare(3)
   expect(narrow.groups.map(g => [g.games.length, g.encounters!.length])).toEqual([[2, 2], [1, 3]])
   expect(narrow.groups[0].encounters!.map(g => g.number)).toEqual([5, 4])
@@ -134,10 +131,12 @@ it('re-ranks each position on its own window, including the moves and dates of r
   expect(recentPgn([], 'oldest', 1).summary).toMatchObject({ positions: 0, encounters: 0, groups: [] })
 })
 
-it('uses the default for invalid limits and counts repeated visits in a single game', async () => {
+it('takes any whole number from 1, uses the default for invalid limits and counts repeated visits in a single game', async () => {
   const { checked } = await rows(dated(['1.Nf3 Nf6 2.Ng1 Ng8 3.e4']))
   expect(recentPgn(checked, undefined, 1).summary!.groups).toEqual([])
   expect(recentPgn(checked, undefined, 2).summary!.groups[0].encounters).toHaveLength(2)
-  for (const limit of [0, -1, 2.5, 21, NaN, Infinity])
-    expect(recentPgn(checked, undefined, limit).summary!.limit).toBe(5)
+  for (const limit of [21, 1000]) expect(recentPgn(checked, undefined, limit).summary!.limit).toBe(limit)
+  for (const limit of [0, -1, 2.5, NaN, Infinity])
+    expect(recentPgn(checked, undefined, limit).summary!.limit).toBe(defaultEncounterLimit)
+  expect(defaultEncounterLimit).toBe(10)
 })

@@ -58,7 +58,7 @@ function scan(kv: KV, query: GameQuery, action: 'saved' | 'update' | 'refresh', 
   onProgress?: (progress: LoadProgress) => void
 } = {}) {
   const { color = 'w', book = rep, controller = new AbortController(), onProgress } = options
-  return loadPublicGames(query, book, color, controller.signal, onProgress, 'recent', undefined, { kv, action })
+  return loadPublicGames(query, book, color, controller.signal, onProgress, 'recent', undefined, { kv, action }, 5)
 }
 
 afterEach(() => vi.unstubAllGlobals())

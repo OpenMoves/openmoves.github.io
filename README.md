@@ -15,12 +15,13 @@ White and Black. Each has its own settings, progress and link.
 - **Practice** quizzes you on random positions from the same selection. It is unscored and
   never changes Study progress.
 - **Review mistakes** compares your Lichess or Chess.com games, a custom search or a PGN with
-  your current repertoire. Positions are ranked by how often you deviated: in your last few
-  encounters (1–20, default 5) or at your first departure in each game. Loads keep running
-  if you leave the page.
-  - **Opponent deviations** lists where opponents left your prep. Stockfish checks your next
-    moves (1–10, default 2) and flags a mistake when a move loses more than a pawn or misses
-    or allows a forced mate.
+  your current repertoire, in your latest encounters with each position (default 10). **Learn**
+  shows each position with your moves, and **Quiz** asks for your move. Loads keep running if
+  you leave the page.
+  - **My deviations** ranks positions by how often you left your prep.
+  - **Opponent deviations** ranks positions where you made a mistake after an opponent left your
+    prep. Stockfish checks your next moves (1–10, default 2) and flags a mistake when a move
+    loses more than a pawn or misses or allows a forced mate.
   - **Add a response to your repertoire** appends a new chapter after you confirm.
 - **Reduce** walks through every branch point, by depth or line by line. Switch moves off and
   see Stockfish's score for each candidate. **Similar positions** reminds you what you play in

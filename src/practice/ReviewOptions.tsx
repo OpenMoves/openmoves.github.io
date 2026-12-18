@@ -1,29 +1,21 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { preference, remember } from '../storage/reviewPrefs'
 import { defaultReplyWindow, defaultScoreDepth, maxReplyWindow, replyWindow, scoreDepth } from './opponentDeviations'
-import { defaultEncounterLimit, encounterLimit, maxEncounterLimit } from './recent'
+import { defaultEncounterLimit, encounterLimit } from './recent'
 
-/** With `onOpponent`, a third choice looks at your opponents' deviations instead. */
-export function ComparisonMode({ recent, onChange, disabled, opponent, onOpponent }: {
-  recent: boolean
-  onChange(recent: boolean): void
+/** My deviations or Opponent deviations: the same review, of different positions. */
+export function ComparisonMode({ opponent, onChange, disabled }: {
+  opponent: boolean
+  onChange(opponent: boolean): void
   disabled?: boolean
-  opponent?: boolean
-  onOpponent?(): void
 }) {
   return (
-    <div className="comparison-mode" role="group" aria-label="Comparison" data-modes={onOpponent ? 3 : undefined}>
-      {['Last few encounters', 'First departure'].map((label, i) => (
-        <button type="button" key={label} disabled={disabled}
-          aria-pressed={!opponent && recent === (i === 0)} onClick={() => onChange(i === 0)}>
+    <div className="comparison-mode" role="group" aria-label="Comparison">
+      {['My deviations', 'Opponent deviations'].map((label, i) => (
+        <button type="button" key={label} disabled={disabled} aria-pressed={opponent === (i === 1)} onClick={() => onChange(i === 1)}>
           {label}
         </button>
       ))}
-      {onOpponent && (
-        <button type="button" disabled={disabled} aria-pressed={!!opponent} onClick={onOpponent}>
-          Opponent deviations
-        </button>
-      )}
     </div>
   )
 }
@@ -89,7 +81,43 @@ export function EncounterSettings({ limit, onChange, disabled }: EncounterSettin
   return <AdvancedSettings encounters={{ limit, onChange }} disabled={disabled} />
 }
 
-/** One Advanced settings: encounters per position (Last few encounters), then the page's own. */
+/**
+ * How many of the latest encounters of each position count, in both modes: any whole number.
+ * A typed number applies when you leave the field or press Enter, since it compares the games again.
+ */
+function EncounterLimit({ limit, onChange, disabled }: EncounterSetting & { disabled?: boolean }) {
+  const id = useId()
+  // What you are typing, until it applies.
+  const [draft, setDraft] = useState<string | null>(null)
+  function apply() {
+    if (draft === null) return
+    const value = Number(draft)
+    if (Number.isSafeInteger(value) && value >= 1 && value !== limit) onChange(value)
+    setDraft(null)
+  }
+  return (
+    <div className="training-option encounter-limit">
+      <label htmlFor={id}>Encounters per position <span className="muted">(default {defaultEncounterLimit})</span></label>
+      <span className="encounter-input">
+        <input id={id} type="number" inputMode="numeric" min={1} step={1} disabled={disabled}
+          value={draft ?? limit} onChange={(e) => setDraft(e.target.value)} onBlur={apply}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return
+            e.preventDefault()
+            apply()
+          }} />
+        <button type="button" className="btn small" disabled={disabled} onClick={() => {
+          setDraft(null)
+          onChange(defaultEncounterLimit)
+        }}>
+          Use default
+        </button>
+      </span>
+    </div>
+  )
+}
+
+/** One Advanced settings: encounters per position (both modes), then the page's own. */
 export function AdvancedSettings({ encounters, disabled, children }: {
   encounters?: EncounterSetting
   disabled?: boolean
@@ -98,14 +126,7 @@ export function AdvancedSettings({ encounters, disabled, children }: {
   return (
     <details className="encounter-settings">
       <summary>Advanced settings</summary>
-      {encounters && (
-        <label className="training-option">
-          Encounters per position
-          <select disabled={disabled} value={encounters.limit} onChange={e => encounters.onChange(Number(e.target.value))}>
-            {Array.from({ length: maxEncounterLimit }, (_, i) => <option key={i + 1}>{i + 1}</option>)}
-          </select>
-        </label>
-      )}
+      {encounters && <EncounterLimit {...encounters} disabled={disabled} />}
       {children}
     </details>
   )

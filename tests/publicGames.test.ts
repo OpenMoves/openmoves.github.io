@@ -1,6 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { parsePgn } from '../src/pgn/parse'
-import { rankedDepartures } from '../src/practice/departures'
 import { gameLimit, loadPublicGames } from '../src/practice/publicGames'
 import { buildRepertoire } from '../src/repertoire'
 
@@ -120,7 +119,6 @@ it('checks a single UTC day by Lichess creation time, once per game ID, as the s
   expect(url.searchParams.get('ongoing')).toBe('false')
   expect(result.rows.map((row) => row.result?.kind).sort()).toEqual(['opponent', 'own', 'own'])
   expect(result.rows.map((row) => row.date).sort()).toEqual([day + ' 00:00', day + ' 00:00', day + ' 23:59'])
-  expect(rankedDepartures(result.rows).map((group) => group.games.length)).toEqual([2])
   expect(result.received).toBe(10)
   expect(Object.values(result.skipped).reduce((sum, n) => sum + n, 0)).toBe(7)
   expect(result.partial).toBe('')

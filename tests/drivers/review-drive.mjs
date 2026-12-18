@@ -288,8 +288,6 @@ scenarios.rects = async () => {
   await page.waitFor(`!!document.querySelector('.departure-board .eval-bar')`, 'eval bar')
   await measure(page, rects, 'eval-on')
   await page.click(`[...document.querySelectorAll('.departure-board .eval-toggle')].find((e) => e.getClientRects().length)`, 'evaluation off')
-  await page.click(byText('.comparison-mode button', 'First departure'), 'first departure')
-  await measure(page, rects, 'first-learn')
   await page.click(byText('.game-mode label', 'Quiz'), 'quiz')
   await page.waitFor(`!!document.querySelector('.game-quiz .cg-wrap')`, 'quiz board')
   await measure(page, rects, 'quiz')
@@ -301,6 +299,10 @@ scenarios.rects = async () => {
   rects.devSide = await page.eval(rectOf(q('.deviation-board .position-ranking')))
   await page.click(q('.deviation-board button[aria-label="Next position"]'), 'next deviation')
   await measure(page, rects, 'deviations-next')
+  await page.click(byText('.game-mode label', 'Quiz'), 'deviation quiz')
+  await page.waitFor(`!!document.querySelector('.deviation-board.game-quiz .cg-wrap')`, 'deviation quiz board', 15000)
+  await measure(page, rects, 'deviations-quiz')
+  await page.click(byText('.game-mode label', 'Learn'), 'learn')
   await page.goto(origin + '/tests/reviewApp.html#/reduce/white/aaaa000000000001/practice')
   await page.waitFor(`!!document.querySelector('.review .review-main svg.board')`, 'reduce board', 15000)
   await measure(page, rects, 'reduce')
@@ -804,9 +806,6 @@ scenarios.boardui = async () => {
   expect(await page.eval(`[...document.querySelectorAll('.departure-board .eval-toggle')].filter((e) => e.getClientRects().length).every((e) => e.getAttribute('aria-checked') === 'false')`), 'review practice: switch not off by default')
   await page.click(byText('.departure-board button', 'Return to results'), 'return to results')
   await page.waitFor(`!!document.querySelector('.departure-board .practice-position')`, 'back to results')
-  // First departure (mode name kept): its count wording.
-  await mode('.comparison-mode button', 'First departure')
-  await page.waitFor(`/First deviations from your prep/.test(document.querySelector('.departure-board')?.textContent ?? '')`, 'first deviations wording')
   // Quiz: Evaluation first in the question's card.
   await mode('.game-mode label', 'Quiz')
   await page.waitFor(`!!document.querySelector('.game-quiz .cg-wrap')`, 'quiz board')
@@ -815,7 +814,7 @@ scenarios.boardui = async () => {
   rightOf('review-quiz', quiz, 'engine')
   expect(!(await page.eval(`!!document.querySelector('.game-quiz .position-diagram .eval-line')`)), 'quiz: evaluation still under the board')
   await mode('.game-mode label', 'Learn')
-  // Opponent deviations: laid out like Last few encounters, with the bar too, and the Evaluation
+  // Opponent deviations: laid out like My deviations, with the bar too, and the Evaluation
   // at the top of the list of positions.
   await mode('.comparison-mode button', 'Opponent deviations')
   await page.waitFor(`!!document.querySelector('.deviation-board .eval-frame :is(.cg-wrap, svg.board)')`, 'deviation board', 15000)
