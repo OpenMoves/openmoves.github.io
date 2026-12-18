@@ -25,6 +25,13 @@
 .tip-button:is(:hover, :focus-visible) {
   color: var(--accent);
 }
+.tip-text {
+  max-width: min(18rem, calc(100vw - 2rem));
+  padding: 0.5rem 0.65rem;
+  font-size: 0.82rem;
+  font-weight: 450;
+  line-height: 1.4;
+}
 .training-label {
   display: inline-flex;
   align-items: center;

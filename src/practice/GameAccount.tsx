@@ -268,9 +268,9 @@ export function useAccount(provider: Provider, slot = 0, active = true) {
   async function remove() {
     if (busy || reading || !valid) return
     if (!await confirm({
-      title: 'Remove saved games?',
-      body: <p>Remove {name}’s {site} games from this browser? Repertoires and progress stay intact.</p>,
-      ok: 'Remove',
+      title: 'Erase saved games?',
+      body: <p>Erase {name}’s {site} games from this browser? Repertoires and progress stay intact.</p>,
+      ok: 'Erase',
       danger: true,
     })) return
     try {
@@ -280,10 +280,10 @@ export function useAccount(provider: Provider, slot = 0, active = true) {
       setLoaded(null)
       setError('')
       setStale(false)
-      setMessage('Saved games removed.')
+      setMessage('Saved games erased.')
     } catch (err) {
       const outdated = err instanceof StaleDataError
-      setError(outdated ? replacedElsewhere + ' Nothing was removed here. Reload this page to continue.' : 'Couldn’t remove saved games.')
+      setError(outdated ? replacedElsewhere + ' Nothing was erased here. Reload this page to continue.' : 'Couldn’t erase saved games.')
       setStale(outdated)
     }
   }
@@ -413,7 +413,7 @@ function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>
     'aria-controls': open === which ? panel : undefined,
     onClick: () => setOpen(open === which ? null : which),
   })
-  const remove = <button type="button" className="link small" onClick={state.remove}>Remove saved games</button>
+  const erase = <Button size="sm" color="red" variant="outline" title="Erase saved games" onClick={() => void state.remove()}>Erase</Button>
   return (
     <>
       {(reading || progress || state.message) && (
@@ -424,7 +424,7 @@ function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>
         ? <span className="small error">{state.stale ? 'Not saved · Reload this page' : saved ? 'Update failed · Saved games kept' : 'Load failed'}</span>
         : <details className="small error"><summary>{state.stale ? 'Not saved' : 'Load failed'}</summary>{state.error}</details>)}
       {/* Saved games that can't be read can still be removed. */}
-      {manage && !loaded && remove}
+      {manage && !loaded && erase}
       {loaded && selection && (
         <div className="account-tools">
           <Button size="sm" variant="default" justify="flex-start" className="date-field" title="Choose which dates count"
@@ -453,13 +453,11 @@ function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>
       )}
       {loaded && manage && open === 'manage' && (
         <div className="account-manage" id={panel}>
-          {saved && history && (
-            <>
-              <p className="small muted">Saved {localStamp(history.savedAt)}.</p>
-              <Button size="sm" onClick={() => void state.load(true)}>Recheck all history</Button>
-            </>
-          )}
-          {remove}
+          {saved && history && <p className="small muted">Saved {localStamp(history.savedAt)}.</p>}
+          <div className="account-tools">
+            {saved && history && <Button size="sm" onClick={() => void state.load(true)}>Recheck all history</Button>}
+            {erase}
+          </div>
         </div>
       )}
       {selection?.error && !selection.range.error && <span role="alert" className="error">{selection.error}</span>}

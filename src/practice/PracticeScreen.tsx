@@ -16,6 +16,7 @@ import { Footer } from '../ui/Chrome'
 import { confirm } from '../ui/dialogs'
 import { plural, sideName, timeAgo } from '../ui/format'
 import { LearnBar } from '../ui/SlotCard'
+import { whenLeaving } from '../ui/whenLeaving'
 import { buildDeck, atDepth, type Exercise } from './deck'
 import { DefaultsSeen, TrainingControls } from './TrainingControls'
 import { MoveList } from './MoveList'
@@ -229,14 +230,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
     const t = setTimeout(() => flush(), 400)
     return () => clearTimeout(t)
   }, [progress, deck, flush])
-  useEffect(() => {
-    const onHide = () => document.visibilityState === 'hidden' && flush()
-    document.addEventListener('visibilitychange', onHide)
-    return () => {
-      document.removeEventListener('visibilitychange', onHide)
-      flush()
-    }
-  }, [flush])
+  useEffect(() => whenLeaving(flush), [flush])
 
   const record = (card: string, outcome: Outcome, confusedWith?: string) => {
     const at = Date.now()

@@ -60,17 +60,43 @@
 :is(.mantine-Checkbox-labelWrapper, .mantine-Switch-labelWrapper, .mantine-Radio-labelWrapper) {
   font-size: inherit;
 }
-.mantine-Tooltip-tooltip {
-  padding: 0.5rem 0.65rem;
+/* What opens next to its button: a menu, a tip. A browser that can't place it there centres it. */
+.menu,
+.tip-text {
   border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow);
   color: var(--text);
-  font-size: 0.82rem;
-  line-height: 1.4;
 }
-.mantine-Menu-item {
+@supports (position-area: bottom) {
+  .menu,
+  .tip-text {
+    inset: auto;
+    margin: 0.35rem 0;
+    position-area: bottom span-all;
+    position-try-fallbacks: flip-block;
+  }
+  .menu {
+    position-area: bottom span-left;
+  }
+}
+.menu {
+  width: 10rem;
+  padding: 0.25rem;
+}
+.menu button {
+  width: 100%;
   min-height: 2.5rem;
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+}
+.menu button:hover {
+  background: var(--surface-2);
 }
 
 /* Fingers: bigger targets, and 16px text fields, which iOS doesn't zoom into. */

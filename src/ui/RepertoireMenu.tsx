@@ -1,5 +1,7 @@
-import { Button, Menu } from '@mantine/core'
+import { Button } from '@mantine/core'
+import { useId, type CSSProperties } from 'react'
 
+/** The browser opens it, closes it on Escape or a click elsewhere, and gives the focus back. */
 export function RepertoireMenu({ name, disabled, rename, replace, remove }: {
   name: string
   disabled: boolean
@@ -7,16 +9,17 @@ export function RepertoireMenu({ name, disabled, rename, replace, remove }: {
   replace(): void
   remove(): void
 }) {
+  const id = useId()
   return (
-    <Menu position="bottom-end" width="10rem" radius={10} shadow="var(--shadow)">
-      <Menu.Target>
-        <Button size="sm" className="repertoire-menu" disabled={disabled} aria-label={`Manage ${name}`}>⋯</Button>
-      </Menu.Target>
-      <Menu.Dropdown aria-label={`Manage ${name}`}>
-        <Menu.Item onClick={rename}>Rename</Menu.Item>
-        <Menu.Item onClick={replace}>Replace…</Menu.Item>
-        <Menu.Item color="var(--danger)" onClick={remove}>Remove</Menu.Item>
-      </Menu.Dropdown>
-    </Menu>
+    <>
+      <Button size="sm" className="repertoire-menu" disabled={disabled} popoverTarget={id} style={{ anchorName: '--' + id } as CSSProperties}
+        aria-label={`Manage ${name}`}>⋯</Button>
+      <div id={id} popover="auto" className="menu" style={{ positionAnchor: '--' + id } as CSSProperties}
+        onClick={(e) => e.currentTarget.hidePopover()}>
+        <button onClick={rename}>Rename</button>
+        <button onClick={replace}>Replace…</button>
+        <button className="danger-text" onClick={remove}>Remove</button>
+      </div>
+    </>
   )
 }

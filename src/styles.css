@@ -101,8 +101,6 @@ kbd {
   color: var(--muted);
 }
 
-/* ---- buttons ---------------------------------------------------------------------- */
-/* A link styled as a button reads as a button: no link colour or underline. */
 /* Hidden until focused; see SkipLink. */
 .skip-link {
   position: fixed;
@@ -170,10 +168,8 @@ kbd {
   font-weight: 750;
   font-size: 1.15rem;
   letter-spacing: -0.01em;
-  background: none;
-  border: 0;
-  padding: 0;
-  cursor: pointer;
+  text-decoration: none;
+  color: inherit;
 }
 .logo {
   flex: none;
@@ -203,10 +199,6 @@ kbd {
 }
 
 /* ---- header, start pages ---------------------------------------------------------- */
-.brand {
-  text-decoration: none;
-  color: inherit;
-}
 .tabs {
   display: flex;
   gap: 0.25rem;
@@ -268,7 +260,6 @@ kbd {
   gap: 0.65rem;
 }
 .slot-head h2 {
-  font-size: 1.1rem;
   flex: 1;
 }
 .slot-king {
@@ -322,7 +313,6 @@ kbd {
   text-decoration: none;
 }
 .repertoire-menu {
-  position: relative;
   margin-left: auto;
 }
 .slot .error {
@@ -395,7 +385,6 @@ kbd {
   margin-bottom: 0.6rem;
 }
 .hero p {
-  width: 100%;
   margin: 0;
 }
 .repertoire-heading {
@@ -453,11 +442,9 @@ kbd {
   align-items: center;
   gap: 0.85rem;
 }
-.file-line > div {
+.file-line strong {
   flex: 1;
   min-width: 0;
-}
-.file-line strong {
   overflow-wrap: anywhere;
 }
 .file-icon {
@@ -482,8 +469,6 @@ kbd {
 }
 .warnings strong {
   color: var(--theirs);
-}
-.warnings strong {
   font-size: 1.05rem;
 }
 .warnings p {
@@ -516,6 +501,7 @@ kbd {
 }
 
 .footer {
+  position: relative;
   display: flex;
   justify-content: center;
   flex-wrap: wrap;
@@ -529,9 +515,6 @@ kbd {
 }
 /* Open credits sit under the row, outside its width and height, so the row doesn't move when
    they open; the page scrolls to them. */
-.footer {
-  position: relative;
-}
 .footer .credits {
   position: absolute;
   top: calc(100% - 0.75rem);
@@ -662,23 +645,15 @@ kbd {
 
 /* ---- review page ------------------------------------------------------------------ */
 
-.review-main {
-  display: grid;
-  gap: 1.25rem;
-  width: 100%;
-  margin: 0 auto;
-  align-items: start;
-}
 .board-col {
-  position: sticky;
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.5rem;
+  min-width: 0;
 }
 .board {
   display: block;
   width: 100%;
-  height: auto;
   /* The same corners and shadow as the interactive board (training-board.css). */
   border-radius: 4px;
   box-shadow: var(--shadow);
@@ -702,9 +677,6 @@ kbd {
 }
 .coord-on-dark {
   fill: var(--sq-light);
-}
-.arrow {
-  pointer-events: none;
 }
 .arrow line {
   stroke: currentColor;
@@ -733,8 +705,6 @@ kbd {
 }
 
 .pathbar {
-  width: min(100%, calc(100vh - 12rem));
-  min-width: 280px;
   display: flex;
   flex-wrap: wrap;
   gap: 0.1rem 0.15rem;
@@ -1265,9 +1235,6 @@ kbd {
   gap: 1rem;
   margin-bottom: 0.25rem;
 }
-/* Phones: in Study's settings and Review, each checkbox row is at least 44px tall, so the whole
-   row is an easy target, and its box is bigger. The options and their order stay the same. */
-
 .move-start {
   display: flex;
   align-items: center;
@@ -1393,10 +1360,7 @@ kbd {
   color: var(--text);
   font-size: 1rem;
 }
-.start-main.game-page {
-  max-width: 1140px;
-}
-.game-page .setup-title span {
+.games-hub .setup-title span {
   overflow-wrap: anywhere;
 }
 .analysis-panel, .departure-board {
@@ -1406,39 +1370,16 @@ kbd {
   display: none;
 }
 .departure-board {
-  display: grid;
-  /* Reserve the score/control row above the board. An evaluation bar
-     belongs beside the square, never inside the arrow coordinate system. */
-  --board-limit: clamp(22rem, 100dvh - 14rem, 49rem);
-  grid-template-columns: minmax(0, var(--board-limit)) clamp(16rem, 30%, 20rem);
-  grid-template-areas: "diagram ranking" "nav ranking" "notices ranking" "info ranking";
-  grid-template-rows: auto auto auto 1fr;
-  justify-content: center;
-  gap: 0.7rem 1rem;
-  align-items: start;
+  gap: 0.7rem;
 }
 .departure-board > * {
   min-width: 0;
 }
-.departure-board:has(.game-extra) {
-  grid-template-areas: "detail ranking";
-  grid-template-rows: auto;
-  grid-template-columns: minmax(0, 1fr) clamp(16rem, 30%, 20rem);
-}
 .game-extra {
   grid-area: detail;
 }
-/* Board first, then its controls and notices, wherever the layout is a single column. */
-.departure-board > .position-diagram {
-  order: -1;
-}
 .board-notices {
   grid-area: notices;
-  min-width: 0;
-}
-.analysis-panel {
-  container: review / inline-size;
-  min-width: 0;
 }
 .departure-board > .panel-col {
   grid-area: ranking;
@@ -1501,9 +1442,6 @@ kbd {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-}
-.analysis-feedback .context {
-  flex-basis: 100%;
 }
 .partial-label {
   color: var(--theirs);
@@ -1573,7 +1511,6 @@ kbd {
   padding-block: 0.35rem;
   color: var(--accent-strong);
   font-weight: 550;
-  margin: 0;
 }
 .move-keyboard .analysis-move {
   margin-block: 0.35rem;
@@ -1601,6 +1538,7 @@ kbd {
   flex-wrap: wrap;
 }
 .analysis-feedback .context {
+  flex-basis: 100%;
   max-height: 10rem;
   overflow-y: auto;
 }
@@ -1640,7 +1578,6 @@ kbd {
 }
 .position-ranking .game-row {
   display: grid;
-  overflow-wrap: anywhere;
   grid-template-columns: auto minmax(0, 1fr) auto;
   column-gap: 0.45rem;
   padding-inline: 0.55rem;
@@ -1648,53 +1585,24 @@ kbd {
 .position-ranking p {
   margin-top: 0.6rem;
 }
-.game-page .game-row:focus-visible {
+.games-hub .game-row:focus-visible {
   outline: 2px solid var(--accent);
 }
-.game-page .link {
+.games-hub .link {
   min-height: 1.8rem;
 }
-.game-page .game-row {
+.games-hub .game-row {
   min-height: 2.75rem;
 }
-/* Respond to the space left after the filters, including at browser zoom. */
-@container review (max-width: 42rem) {
-  .departure-board:not(.game-quiz) {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .departure-board :is(.position-nav, .position-diagram, .departure-info) {
-    align-self: center;
-    width: min(100%, var(--board-limit));
-  }
-  .departure-board .study-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-@container review (max-width: 55rem) {
-  .game-extra .study-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 800px) {
-  .start-main.game-page {
-    padding-inline: 0.8rem;
-    max-width: 600px;
-  }
-  .game-page .setup-head {
+  .games-hub .setup-head {
     padding: 0;
     gap: 0.35rem;
   }
-  .game-page .setup-title {
+  .games-hub .setup-title {
     min-width: 9rem;
   }
-  .departure-board {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .game-page .position-ranking {
+  .games-hub .position-ranking {
     padding: 0.5rem 0.7rem;
   }
   .position-ranking .game-summary {
@@ -1733,9 +1641,8 @@ kbd {
   .departure-groups button strong {
     grid-column: 2;
   }
-  .position-diagram, .position-nav {
-    align-self: center;
-    width: min(100%, max(260px, 48dvh));
+  .departure-board .study-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
   .departure-moves > span {
     flex-basis: auto;
@@ -1898,26 +1805,8 @@ button.game-row[aria-pressed='true'] {
 .trainer .footer {
   margin-top: auto;
 }
-.drill-grid {
-  width: 100%;
-  margin: 0 auto;
-  padding: clamp(1rem, 3vh, 2rem) 1.5rem 1rem;
-  display: grid;
-  justify-content: center;
-  align-items: start;
-  gap: 1rem clamp(1rem, 2.5vw, 2.25rem);
-  grid-template-columns: minmax(0, clamp(410px, calc(100svh - 175px), 736px)) minmax(320px, 380px);
-  grid-template-rows: max-content max-content max-content 1fr;
-}
 .drill-board {
-  grid-row: 1 / 5;
   min-width: 0;
-}
-@media (min-width: 801px) and (min-height: 620px) {
-  .drill-board {
-    position: sticky;
-    top: 4.5rem;
-  }
 }
 .comparison-boards {
   display: grid;
@@ -2027,7 +1916,6 @@ button.game-row[aria-pressed='true'] {
   background: var(--theirs-soft);
   color: var(--theirs);
 }
-/* What the board asks, on every page. */
 .drill-task p, .drill-stats p {
   margin: 0;
   overflow-wrap: anywhere;
@@ -2126,15 +2014,6 @@ input[type='range'] {
   color: var(--accent);
 }
 @media (max-width: 800px) {
-  .drill-grid {
-    grid-template-columns: minmax(0, 560px);
-    grid-template-rows: auto;
-    padding: 0.75rem;
-    gap: 0.8rem;
-  }
-  .drill-board {
-    grid-row: auto;
-  }
   .drill-task {
     gap: 0.55rem;
     min-height: 0;
@@ -2377,19 +2256,6 @@ input[type='range'] {
 }
 
 /* ---- small screens ---------------------------------------------------------------- */
-
-@media (max-width: 920px) {
-  .review-main {
-    grid-template-columns: 1fr;
-  }
-  .board-col {
-    position: static;
-  }
-  .pathbar {
-    width: min(100%, 560px);
-    min-width: 0;
-  }
-}
 
 @media (max-width: 600px) {
   .how {

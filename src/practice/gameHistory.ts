@@ -1,5 +1,5 @@
 import type { Color } from '../pgn/types'
-import { ConflictError, StaleDataError, type KV } from '../storage/kv'
+import { type KV } from '../storage/kv'
 import { isSavedLine, type SavedLine } from './gameCheck'
 import { usernameKey, validateQuery, validUsername, type GameQuery, type RecordData, type RequestRange } from './gameSources'
 
@@ -101,11 +101,6 @@ export class SavedGamesChangedError extends Error {
   }
 }
 
-/** Removing is meant for every version of the list, including one another tab saved since. */
-export function removeHistory(kv: KV, key: string) {
-  return kv.put({ [key]: undefined, [key + '/games']: undefined })
-}
-
 /** Build one atomic write, even when a single download fills both side caches. */
 export function historyEntries(key: string, info: HistoryInfo, games: HistoryGame[]) {
   return { [key]: info, [key + '/games']: { ...info, games } }
@@ -136,46 +131,4 @@ export async function readHistory(options: HistoryOptions, range: RequestRange, 
     throw new Error(unreadable)
   }
   if (action === 'saved') throw new Error(missing)
-}
-
-// Bound only the optional copy, never the comparison. Keep validated lines
-// for fast replay, falling back to the original move text for large scans.
-export class HistoryWriter {
-  private games: HistoryGame[] = []
-  private size = 0
-  private warning = ''
-
-  add(game: HistoryGame | null) {
-    if (this.warning) return
-    if (!game || !game.id || !Number.isSafeInteger(game.time)) {
-      this.warning = 'Invalid records prevented saving this scan.'
-    } else {
-      const { line, ...raw } = game
-      const record = line && (!game.pgn || this.size < 32 * 1024 * 1024) ? { ...game, pgn: '' } : raw
-      this.size += JSON.stringify(record).length
-      if (this.size <= 64 * 1024 * 1024) this.games.push(record)
-      else this.warning = 'History too large to save locally. This comparison is still available here.'
-    }
-    if (this.warning) this.games = []
-  }
-
-  /** With `base`, the index entry read before loading (see `infoOf`): saves only while it is
-   * still stored, so that games saved or removed by another tab meanwhile stay as they are. */
-  async save(kv: KV, query: GameQuery, color: Color, recent: boolean, limited: boolean, base?: { value: unknown }) {
-    if (this.warning) return { cacheWarning: this.warning }
-    const key = historyKey(query, color, recent)
-    const info: HistoryInfo = { query, count: this.games.length, savedAt: Date.now(), limited }
-    try {
-      await kv.put(historyEntries(key, info, this.games), base && { match: { [key]: base.value } })
-      return { savedAt: info.savedAt }
-    } catch (error) {
-      if (error instanceof ConflictError) {
-        return { cacheWarning: 'Saved games changed in another tab while these loaded. These results weren’t saved. Update games to save them.' }
-      }
-      if (error instanceof StaleDataError) {
-        return { cacheWarning: replacedElsewhere + ' These results weren’t saved. Reload this page to continue.' }
-      }
-      return { cacheWarning: 'Couldn’t save these games. Check available browser storage. Earlier saves are unchanged.' }
-    }
-  }
 }

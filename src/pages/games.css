@@ -1,10 +1,5 @@
-.games-hub {
-  gap: 1rem;
-}
 .review-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
   gap: 1rem;
 }
 /* The heading, mode switches and filters. On a phone they join the page's single column. */
@@ -28,6 +23,10 @@
 }
 .review-stage > :is(.game-results, .comparison-mode) {
   min-width: 0;
+}
+/* Both names fit the narrowest left column. */
+.comparison-mode .mantine-SegmentedControl-label {
+  padding-inline: 0.35rem;
 }
 .review-stage > p {
   margin: 0;
@@ -84,7 +83,6 @@
 .review-warning div {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
   padding-block: 0.55rem;
 }
 .review-warning p {
@@ -102,7 +100,6 @@
   }
 }
 .review-placeholder {
-  margin-inline: auto;
   text-align: center;
 }
 .review-placeholder > * + * {
@@ -124,10 +121,6 @@
   overflow-wrap: anywhere;
 }
 .review-filters .game-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
   gap: 0.45rem;
 }
 .encounter-input {
@@ -220,17 +213,13 @@
   flex: 0 1 auto;
 }
 @media (max-width: 800px) {
-  .start-main.games-hub:has(.review-workspace) {
-    max-width: 600px;
-    gap: 0.65rem;
-  }
   .review-workspace[data-below] .review-filters {
     order: 1;
   }
   .review-filters {
     scroll-margin-block: 0.7rem;
   }
-  .start-main.games-hub:has(.review-workspace) .setup-actions {
+  .games-hub .setup-actions {
     justify-content: space-between;
     gap: 0.4rem;
   }
@@ -239,13 +228,13 @@
   .games-hub .setup-title {
     flex-basis: 100%;
   }
-  .start-main.games-hub:has(.review-workspace) .setup-title h1 {
+  .games-hub .setup-title h1 {
     font-size: 1.3rem;
   }
-  .start-main.games-hub:has(.review-workspace) .setup-actions {
+  .games-hub .setup-actions {
     flex: 1 0 100%;
   }
-  .start-main.games-hub:has(.review-workspace) .setup-actions > a {
+  .games-hub .setup-actions > a {
     flex-basis: 100%;
   }
 }
@@ -262,9 +251,6 @@
   background: var(--accent-soft);
   border-radius: 0.5rem;
   padding: 0.55rem 0.9rem;
-}
-.deviation-summary p {
-  margin: 0;
 }
 /* Stockfish's progress through the positions, with its depth. */
 .deviation-engine {
@@ -290,9 +276,6 @@
 }
 .deviation-info .engine-move {
   color: var(--arrow-engine);
-}
-.dev-left {
-  white-space: normal;
 }
 .dev-reply {
   display: inline-flex;

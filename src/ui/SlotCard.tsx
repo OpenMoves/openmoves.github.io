@@ -200,14 +200,7 @@ function StudyList({ files, disabled }: { files: SlotInfo[]; disabled: boolean }
         const name = repertoireName(info.meta.fileName)
         return (
           <article key={info.slot.id ?? 'legacy'} className="saved-repertoire" aria-label={info.meta.fileName}>
-            <div className="file-line">
-              <span className="file-icon" aria-hidden="true">
-                ♞
-              </span>
-              <div>
-                <strong title={info.meta.fileName}>{name}</strong>
-              </div>
-            </div>
+            <FileLine name={name} title={info.meta.fileName} />
             <div className="row-actions">
               <Button
                 size="sm" variant="filled"
@@ -222,6 +215,15 @@ function StudyList({ files, disabled }: { files: SlotInfo[]; disabled: boolean }
         )
       })}
     </section>
+  )
+}
+
+function FileLine({ name, title }: { name: string; title: string }) {
+  return (
+    <div className="file-line">
+      <span className="file-icon" aria-hidden="true">♞</span>
+      <strong title={title}>{name}</strong>
+    </div>
   )
 }
 
@@ -258,14 +260,7 @@ function SavedFile({
   return (
     <>
       {name === null ? (
-        <div className="file-line">
-          <span className="file-icon" aria-hidden="true">
-            ♞
-          </span>
-          <div>
-            <strong title={fileDetails.join(' · ')}>{repertoireName(fileName)}</strong>
-          </div>
-        </div>
+        <FileLine name={repertoireName(fileName)} title={fileDetails.join(' · ')} />
       ) : (
         <form
           className="rename-form"

@@ -361,47 +361,6 @@ export function assessReply(reply: ReplyMove, target: Target | undefined, result
   return { ...scored, loss: null, mate: MATE_CHANGE[topTier + '>' + ownTier], mistake: ownTier < topTier }
 }
 
-export type GameStatus = 'mistake' | 'clean' | 'pending' | 'unscored' | 'none'
-
-export interface EpisodeVerdict {
-  replies: { reply: ReplyMove; verdict: MoveVerdict }[]
-  status: GameStatus
-  /** Index of the first significant mistake in `replies`. */
-  first: number
-  /** Why fewer moves than the window were checked: the game ended, or a later deviation took over. */
-  stop: 'window' | 'ended' | 'next'
-}
-
-/** Your moves in one deviation's window. Disjoint from every other deviation in the game. */
-export function episodeVerdict(deviation: OpponentDeviation, window: number, judge: (reply: ReplyMove) => MoveVerdict): EpisodeVerdict {
-  const size = replyWindow(window)
-  const replies = deviation.replies.slice(0, size).map((reply) => ({ reply, verdict: judge(reply) }))
-  const first = replies.findIndex(({ verdict }) => verdict.mistake)
-  const status: GameStatus = !replies.length ? 'none'
-    : first >= 0 ? 'mistake'
-    : replies.some(({ verdict }) => verdict.status === 'pending') ? 'pending'
-    : replies.some(({ verdict }) => verdict.status === 'unavailable') ? 'unscored'
-    : 'clean'
-  const stop = replies.length >= size ? 'window' : deviation.cut === 'next' ? 'next' : 'ended'
-  return { replies, status, first, stop }
-}
-
-export type GroupCounts = Record<GameStatus, number>
-
-export function countStatuses(verdicts: Iterable<EpisodeVerdict>): GroupCounts {
-  const counts: GroupCounts = { mistake: 0, clean: 0, pending: 0, unscored: 0, none: 0 }
-  for (const { status } of verdicts) counts[status]++
-  return counts
-}
-
-/** A game's status across its deviations: a mistake in any of them counts the game once. */
-export function gameStatus(verdicts: readonly EpisodeVerdict[]): GameStatus {
-  for (const status of ['mistake', 'pending', 'unscored', 'clean'] as const) {
-    if (verdicts.some((v) => v.status === status)) return status
-  }
-  return 'none'
-}
-
 // ---- your mistakes, by position ---------------------------------------------------------
 
 /** One of your moves in the window after an opponent's deviation, in one game. */

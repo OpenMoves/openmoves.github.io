@@ -27,6 +27,7 @@ import {
   type RNode,
   type SideFilter,
 } from '../repertoire'
+import { whenLeaving } from './whenLeaving'
 import { RepertoireChangedError, saveReduceState, store, type ReduceState } from '../storage/slots'
 import { BoardPanel, EvalFrame } from './Evaluation'
 import { BranchPanel, PositionNote, SimilarBox } from './BranchPanel'
@@ -210,14 +211,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     const t = setTimeout(() => flush(), 300)
     return () => clearTimeout(t)
   }, [doc, rep, version, color, filter, order, currentId, atEnd])
-  useEffect(() => {
-    const onHide = () => document.visibilityState === 'hidden' && flush()
-    document.addEventListener('visibilitychange', onHide)
-    return () => {
-      document.removeEventListener('visibilitychange', onHide)
-      flush()
-    }
-  }, [])
+  useEffect(() => whenLeaving(() => flush()), [])
 
   /** Sends the reduced repertoire to Practice (for the same side). */
   const practice = async (text?: string, mode?: 'chapters' | 'merged') => {

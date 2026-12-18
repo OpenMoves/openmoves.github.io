@@ -144,7 +144,7 @@ function Workspace({ route, infos, refresh }: { route: Route; infos: SlotInfo[];
   return (
     <div className="start">
       <AppHeader page="games" />
-      <main className="start-main game-page games-hub">
+      <main className="start-main games-hub">
         <SavedReview book={book} route={route} color={color} controls={controls} hasBooks={!!books.length}
           onChanged={() => void refresh()} />
       </main>

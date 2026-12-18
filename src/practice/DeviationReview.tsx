@@ -481,7 +481,7 @@ function MistakeBoard({
               <div className="departure-moves">
                 <span>Deviation</span>
                 {deviationsOf(pinned ? [pinned] : visits).map(({ value, count }) => (
-                  <div key={value.before.key + value.played.san} className="dev-left">
+                  <div key={value.before.key + value.played.san}>
                     <strong>{moveText(value.played)}</strong>
                     {!pinned && visits.length > 1 && <span className="muted"> ×{count}</span>}
                     <span className="muted"> instead of {preparedReplies(value.before).map((m) => moveText(m)).join(', ')}</span>

@@ -1,14 +1,14 @@
-/* Full-board pages: Study, Practice, Review (every mode) and a Reduce view share one board,
-   laid out like Lichess's analysis board. At any window size each page puts a square board of
-   the same size in the same place, under the same header:
+/* Board pages: Study, Practice, Review (every mode) and a Reduce view share one board, laid out
+   like Lichess's analysis board. At any window size each page puts a square board of the same
+   size in the same place, under the same header:
    - from 1000px wide, centred with a column on each side;
    - from 801px, with its panel on the right and the rest of the page below that panel;
    - up to 800px, as wide as the screen, with the board's navigation or question right under it,
      then the Evaluation, then everything else.
-   The column next to the board starts with the same Evaluation (switch, score, depth, best
-   lines), and the evaluation bar sits beside the board (under it on phones), so turning it on
-   never resizes the board. Notices, positions and controls sit beside or below the board, so nothing that
-   appears, closes or changes moves it. This file loads after styles.css and the page styles. */
+   The column next to the board starts with the same Evaluation, and the evaluation bar sits
+   beside the board (under it on phones), so turning it on never resizes the board. Notices,
+   positions and controls sit beside or below the board, so nothing that appears, closes or
+   changes moves it. This file loads after styles.css and the page styles. */
 
 :root {
   --page-head: 3.5rem;
@@ -16,51 +16,25 @@
   --board-gap: 1.25rem;
   /* What the board gives to the panel on its right, where Study and Reduce need the room. */
   --board-trim: 80px;
-  /* The height left under the header with room for a row of controls, and at least
-     250px for each side column, less the trim: 368px at 1024 × 664. */
-  --board-size: clamp(288px, min(100svh - 215px, 100vw - 572px) - var(--board-trim), 896px - var(--board-trim));
-}
-/* Whole pixels per square keep the board's lines sharp. */
-@supports (width: round(down, 10px, 8px)) {
-  :root {
-    --board-size: round(down, clamp(288px, min(100svh - 215px, 100vw - 572px) - var(--board-trim), 896px - var(--board-trim)), 8px);
-  }
+  /* The height left under the header with room for a row of controls, and at least 250px for
+     each side column, less the trim: 368px at 1024 × 664. Whole pixels per square keep the
+     board's lines sharp. */
+  --board-room: min(100svh - 215px, 100vw - 572px);
+  --board-max: 896px;
+  --board-size: round(down, clamp(288px, var(--board-room) - var(--board-trim), var(--board-max) - var(--board-trim)), 8px);
 }
 
-/* Reduce: the repertoire's name, then (for a Study copy) the way back, as in Study. */
-.reduce-side {
-  padding-top: 0;
-}
-.reduce-side > .setup-actions {
-  flex-basis: 100%;
-}
-/* Reduce: the positions, their count and the settings, under the board and as wide. */
-.board-col > .nav {
-  width: min(100%, calc(100vh - 12rem));
-  min-width: 280px;
-}
-@media (max-width: 920px) {
-  .board-col > .nav {
-    width: min(100%, 560px);
-    min-width: 0;
-  }
-}
-
-/* Board pages from 801px: one compact header row, and the evaluation bar in the gap right of
-   the board. */
 @media (min-width: 801px) {
   /* A scroll bar must not move the board between a short page and a long one. */
   html {
     scrollbar-gutter: stable;
   }
-
-  /* One compact row on every page. */
+  /* One compact header row on every page. */
   .topbar {
     height: var(--page-head);
     flex-wrap: nowrap;
     gap: 1rem;
     padding: 0 1rem;
-    border-bottom: 1px solid var(--border);
   }
   .topbar > .brand {
     flex: none;
@@ -69,341 +43,215 @@
     white-space: nowrap;
   }
 
-  /* An evaluation bar sits in the gap right of the board, so turning it on never shrinks it. */
+  .games-hub {
+    max-width: none;
+    padding: 0;
+  }
+  .drill-grid,
+  .review-main,
+  .review-workspace {
+    display: grid;
+    justify-content: center;
+    align-items: start;
+    gap: 0.75rem var(--board-gap);
+    padding: var(--board-top) 1rem 1.5rem;
+  }
+  .drill-board,
+  .board-col {
+    grid-row: 1 / -1;
+    position: sticky;
+    top: calc(var(--page-head) + var(--board-top));
+  }
+  .setup-head {
+    padding-top: 0;
+  }
+
+  /* The evaluation bar sits in the gap right of the board. */
   :is(.review-stage, .drill-board, .board-col) .eval-frame[data-bar] {
     padding-inline-end: 0;
   }
   :is(.review-stage, .drill-board, .board-col) .eval-frame > .eval-bar {
     inset-inline-end: -1rem;
   }
-
   /* Review's Evaluation is right of the board here, under it on phones. */
   .engine-card.under {
     display: none;
   }
 
-  /* ---- Reduce: plain rows under the board, like Review's, compact enough for a laptop's
-     window: the count and buttons, the progress, then the settings. */
-  .review > .review-main > .board-col > .board-wrap {
-    width: 100%;
-    min-width: 0;
-  }
-
-  /* ---- Review: the board with its navigation, notices and details on the left, the
-     Evaluation and the list of positions on the right. */
-  /* The page, not the panel's width, decides this layout. */
-  .games-hub .review-stage .analysis-panel {
-    container-type: normal;
-  }
-  .games-hub > .review-workspace > .review-stage .departure-board {
+  /* Review: the board with its navigation, notices and details on the left, the Evaluation and
+     the list of positions on the right. */
+  .departure-board {
     display: grid;
     grid-template-columns: var(--board-size) minmax(0, 1fr);
     grid-template-areas: "diagram ranking" "nav ranking" "notices ranking" "info ranking";
     grid-template-rows: auto auto auto 1fr;
-    justify-content: stretch;
     align-items: start;
     gap: 0.75rem var(--board-gap);
   }
-  .games-hub > .review-workspace > .review-stage .departure-board > :is(.position-nav, .position-diagram, .departure-info) {
-    width: auto;
-    align-self: start;
-  }
-  .games-hub > .review-workspace > .review-stage .departure-board > .position-diagram {
-    grid-area: diagram;
-  }
-  .games-hub > .review-workspace > .review-stage .departure-board > .position-nav {
-    grid-area: nav;
-  }
-  .games-hub > .review-workspace > .review-stage .departure-board > .departure-info {
-    grid-area: info;
-  }
-  .games-hub > .review-workspace > .review-stage .departure-board > .board-notices {
-    grid-area: notices;
-  }
-  /* A game opened from the list replaces the board. */
-  .games-hub > .review-workspace > .review-stage .departure-board:has(> .game-extra) {
+  /* A game opened from the list replaces the board, in a wider column. */
+  .departure-board:has(> .game-extra) {
     grid-template-columns: minmax(0, 1fr) clamp(16rem, 30%, 20rem);
     grid-template-areas: "detail ranking" "notices ranking";
     grid-template-rows: auto 1fr;
   }
   /* No position yet: the starting position, with the Evaluation right of it. */
-  .games-hub > .review-workspace > .review-stage .review-placeholder {
+  .review-placeholder {
     display: grid;
     grid-template-columns: var(--board-size) minmax(0, 1fr);
     align-items: start;
     gap: 0.65rem var(--board-gap);
-    width: auto;
-    margin: 0;
   }
-  .games-hub > .review-workspace > .review-stage .review-placeholder > * {
+  .review-placeholder > * {
     grid-column: 1;
     margin-top: 0;
   }
-  .games-hub > .review-workspace > .review-stage .review-placeholder > .panel-col {
+  .review-placeholder > .panel-col {
     grid-column: 2;
     grid-row: 1;
   }
-  /* Under the board, the results summary, notices and list of games are as wide as its column. */
-  .games-hub > .review-workspace > .review-stage > .game-results:has(> .analysis-panel :is(.departure-board, .review-placeholder)) > :is(.game-summary-card, .review-notices, .checked-games) {
+  /* The results summary, notices and list of games are as wide as the column above them. */
+  .game-results:has(.departure-board, .review-placeholder) > :is(.game-summary-card, .review-notices, .checked-games) {
     width: var(--board-size);
   }
-  /* A game opened from the list takes the board's place, in a wider column. */
-  .games-hub > .review-workspace > .review-stage > .game-results:has(> .analysis-panel .departure-board > .game-extra) > :is(.game-summary-card, .review-notices, .checked-games) {
+  .game-results:has(.game-extra) > :is(.game-summary-card, .review-notices, .checked-games) {
     width: auto;
     margin-right: calc(clamp(16rem, 30%, 20rem) + var(--board-gap));
   }
-
 }
 
+/* Left column · board · right column. The right one starts with the board's trim, so it is that
+   much wider than the left. */
 @media (min-width: 1000px) {
-  /* Left column · board · right column. The right one starts with the board's trim, so it is
-     that much wider than the left. */
-  .start-main.games-hub:has(> .review-workspace) {
-    max-width: none;
-    padding: 0;
-  }
-  .games-hub > .review-workspace,
-  .trainer > .drill-grid,
-  .review > .review-main {
-    display: grid;
+  .drill-grid,
+  .review-main,
+  .review-workspace {
     grid-template-columns: minmax(0, 30rem) var(--board-size) minmax(var(--board-trim), calc(30rem + var(--board-trim)));
-    justify-content: center;
-    align-items: start;
-    gap: 0.75rem var(--board-gap);
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    padding: var(--board-top) 1rem 1.5rem;
   }
-
-  /* ---- Study: the repertoire, its modes and the session's cards left, the question right. */
-  .drill-grid > .drill-board {
+  :is(.drill-grid, .review-main) > * {
+    grid-row: 1;
+  }
+  .drill-board,
+  .board-col {
     grid-column: 2;
-    grid-row: 1 / -1;
-    position: sticky;
-    top: calc(var(--page-head) + var(--board-top));
   }
-  .drill-grid > .panel-col {
+  :is(.drill-grid, .review-main) > .panel-col {
     grid-column: 3;
-    grid-row: 1 / -1;
   }
-  .drill-grid > .study-side {
+  .study-side,
+  .reduce-left,
+  .review-side {
     grid-column: 1;
-    grid-row: 1 / -1;
   }
-
-  /* ---- Review: heading, modes and filters left; the board with its notices and the position's
-     details centred; the Evaluation and the list of positions right. */
-  .games-hub > .review-workspace > .review-side {
-    grid-column: 1;
-    display: grid;
-    gap: 0.75rem;
-    align-content: start;
-    min-width: 0;
-  }
-  .games-hub > .review-workspace > .review-side > .setup-head,
-  .study-side > .setup-head,
-  .reduce-side {
-    padding-top: 0;
-    gap: 0.6rem;
-  }
-  .games-hub > .review-workspace > .review-side .setup-title h1,
-  :is(.study-side, .reduce-side) .setup-title h1 {
-    font-size: 1.4rem;
-  }
-  .games-hub > .review-workspace > .review-stage {
+  .review-stage {
     grid-column: 2 / 4;
     gap: 0.75rem;
   }
+  .setup-head {
+    gap: 0.6rem;
+  }
+  .setup-title h1 {
+    font-size: 1.4rem;
+  }
 
-  /* ---- Reduce: the repertoire and similar positions left; the board with the positions' count,
-     navigation and settings under it; the Evaluation, then the moves, right. */
-  .review > .review-main > .reduce-left {
-    grid-column: 1;
-    grid-row: 1;
+  /* Reduce: the repertoire and similar positions stay in view while the moves scroll. */
+  .reduce-left {
     display: flex;
     flex-direction: column;
     gap: 0.75rem;
     min-width: 0;
     position: sticky;
-    top: min(calc(var(--page-head) + var(--board-top)), calc(100svh - var(--sticky-height, 0px) - var(--board-top)));
     max-height: max(36rem, calc(100svh - var(--page-head) - 2 * var(--board-top)));
   }
+  .reduce-left,
+  .board-col {
+    top: min(calc(var(--page-head) + var(--board-top)), calc(100svh - var(--sticky-height, 0px) - var(--board-top)));
+  }
   /* As tall as its list, down to the note below it or the bottom of the window. */
-  .review > .review-main > .reduce-left > .similar {
+  .reduce-left > .similar {
     display: flex;
     flex-direction: column;
     min-height: 0;
   }
-  .review > .review-main > .reduce-left > .position-note {
+  .reduce-left > .similar ul {
+    max-height: none;
+  }
+  .reduce-left > .position-note {
     overflow-y: auto;
   }
-  .review > .review-main > .reduce-left > .similar + .position-note {
+  .reduce-left > .similar + .position-note {
     flex: none;
     max-height: 17rem;
   }
-  .review > .review-main > .reduce-left > .similar ul {
-    max-height: none;
-  }
-  .review > .review-main > .board-col {
-    grid-column: 2;
-    grid-row: 1;
-    align-items: stretch;
-    gap: 0.5rem;
-    top: min(calc(var(--page-head) + var(--board-top)), calc(100svh - var(--sticky-height, 0px) - var(--board-top)));
-  }
-  .review > .review-main > .panel-col {
-    grid-column: 3;
-    grid-row: 1;
-  }
 }
 
-/* ---- 801–999px: the board with its panel on the right, as on Lichess between phone and desktop.
-   What the widest layout shows left of the board follows that panel, or comes below. */
+/* The board with its panel on the right, as on Lichess between phone and desktop. What the
+   widest layout shows left of the board follows that panel, or comes below. */
 @media (min-width: 801px) and (max-width: 999px) {
   :root {
-    --board-size: clamp(288px, min(100svh - 215px, 100vw - 23.5rem) - var(--board-trim), 736px - var(--board-trim));
+    --board-room: min(100svh - 215px, 100vw - 23.5rem);
+    --board-max: 736px;
   }
-  @supports (width: round(down, 10px, 8px)) {
-    :root {
-      --board-size: round(down, clamp(288px, min(100svh - 215px, 100vw - 23.5rem) - var(--board-trim), 736px - var(--board-trim)), 8px);
-    }
-  }
-
-  .start-main.games-hub:has(> .review-workspace) {
-    max-width: none;
-    padding: 0;
-  }
-  .trainer > .drill-grid,
-  .review > .review-main,
-  .games-hub > .review-workspace,
-  .start-main.games-hub:has(> .game-results) {
-    display: grid;
+  .drill-grid,
+  .review-main,
+  .review-workspace {
     grid-template-columns: var(--board-size) minmax(calc(18rem + var(--board-trim)), calc(22rem + var(--board-trim)));
     grid-template-rows: auto auto 1fr;
-    justify-content: center;
-    align-items: start;
-    gap: 0.75rem var(--board-gap);
-    width: 100%;
-    max-width: none;
-    margin: 0;
-    padding: var(--board-top) 1rem 1.5rem;
-  }
-
-  /* Study and Practice: the question, then the repertoire, its modes and the session's cards. */
-  .drill-grid > .drill-board {
-    grid-column: 1;
-    grid-row: 1 / -1;
-    position: sticky;
-    top: calc(var(--page-head) + var(--board-top));
   }
   .drill-grid > :not(.drill-board) {
     grid-column: 2;
   }
-
-  /* Review: the board and its panel first, then the heading, modes and filters below. Before
-     there's a position to review, the ways to load games come first. */
-  .games-hub > .review-workspace > :is(.review-stage, .review-side) {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-  .games-hub > .review-workspace > .review-side {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: start;
-    gap: 0.75rem var(--board-gap);
-  }
-  .games-hub > .review-workspace > .review-side > * {
-    grid-column: 1 / -1;
-  }
-  .games-hub > .review-workspace:has(.departure-board) > .review-stage {
-    grid-row: 1;
-  }
-  .games-hub > .review-workspace > .review-side > .setup-head {
-    padding-top: 0;
-  }
-
-  /* Reduce: the repertoire, then the Evaluation and the moves. */
-  .review > .review-main > .board-col {
-    grid-column: 1;
-    grid-row: 1 / -1;
-    align-items: stretch;
-    gap: 0.5rem;
-    top: calc(var(--page-head) + var(--board-top));
-  }
-  .review > .review-main > .board-col > :is(.nav, .pathbar) {
-    width: 100%;
-    min-width: 0;
-  }
-  .review > .review-main > .panel-col {
+  .review-main > .panel-col {
     grid-column: 2;
     grid-row: 2 / -1;
   }
+  /* Review: the heading, modes and filters come below the board and its panel, or first while
+     there's no position to review. */
+  .review-workspace > * {
+    grid-column: 1 / -1;
+  }
+  .review-workspace:has(.departure-board) > .review-stage {
+    grid-row: 1;
+  }
 }
 
-/* ---- Up to 800px: one column, like Lichess's phone layout. The square board is as wide as the
-   screen (whole pixels per square, so it is drawn sharp and centred), its navigation or question
-   right under it, then the Evaluation, then the rest of the page. */
+/* One column, like Lichess's phone layout. The square board is as wide as the screen, its
+   navigation or question right under it, then the Evaluation, then the rest of the page. */
 @media (max-width: 800px) {
   :root {
     --page-gutter: 0.75rem;
     /* The board keeps the full width unless that would push its bottom edge (with the evaluation
        bar under it) off a short screen: it then fits between the header and the bottom edge. The
        moves, buttons and panels follow below, and the page scrolls to them, as on Lichess. */
-    --board-room: 8.25rem;
+    --board-size: round(down, min(100% + 2 * var(--page-gutter), 100svh - 8.25rem), 8px);
   }
-  .trainer > .drill-grid {
-    grid-template-columns: minmax(0, 600px);
+  .drill-grid,
+  .review-main,
+  .games-hub {
+    width: 100%;
+    max-width: calc(600px + 2 * var(--page-gutter));
+    margin: 0 auto;
     padding: 0 var(--page-gutter) 1rem;
   }
-  .start-main.games-hub:has(.departure-board) {
-    max-width: calc(600px + 2 * var(--page-gutter));
-    padding-inline: var(--page-gutter);
-    padding-top: 0;
-  }
-  .review > .review-main {
-    max-width: calc(600px + 2 * var(--page-gutter));
-    padding: 0 var(--page-gutter) 1rem;
-  }
-  /* Review before there's a position: the same page width, so its starting board matches. */
-  .start-main.games-hub:has(.review-placeholder) {
-    max-width: calc(600px + 2 * var(--page-gutter));
-    padding-inline: var(--page-gutter);
+  .drill-grid,
+  .review-main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.8rem;
   }
 
   /* The board, edge to edge. */
-  .drill-grid > .drill-board,
+  .drill-board,
+  .departure-board,
   .review-placeholder {
     display: flex;
     flex-direction: column;
   }
-  .review-placeholder {
-    width: 100%;
-    margin-inline: 0;
-  }
-  .drill-grid > .drill-board > .eval-frame,
-  .departure-board .position-diagram > .eval-frame,
+  .drill-board > .eval-frame,
+  .position-diagram > .eval-frame,
   .review-placeholder > .eval-frame,
-  .review > .review-main > .board-col > .board-wrap {
+  .board-wrap {
     align-self: center;
-    width: min(100% + 2 * var(--page-gutter), 100svh - var(--board-room));
-    min-width: 0;
-    margin-inline: 0;
-  }
-  @supports (width: round(down, 10px, 8px)) {
-    .drill-grid > .drill-board > .eval-frame,
-    .departure-board .position-diagram > .eval-frame,
-    .review-placeholder > .eval-frame,
-    .review > .review-main > .board-col > .board-wrap {
-      width: round(down, min(100% + 2 * var(--page-gutter), 100svh - var(--board-room)), 8px);
-    }
-  }
-  .review > .review-main > .board-col {
-    align-items: center;
-  }
-  .review > .review-main > .board-col > :is(.nav, .pathbar) {
-    align-self: stretch;
-    width: auto;
+    width: var(--board-size);
   }
 
   /* The evaluation bar under the board, so turning it on never shrinks the board. */
@@ -433,9 +281,6 @@
 
   /* Study, Practice and Review's quiz: the question under the board, then the Evaluation. Study's
      buttons stay on screen while the rest of the question is below it. */
-  .drill-grid > .drill-board > .drill-path {
-    padding-inline: 0;
-  }
   .drill-grid .drill-task > .row-actions {
     position: sticky;
     bottom: 0;
@@ -449,35 +294,25 @@
   .game-quiz > .panel-col > .engine-card {
     order: 1;
   }
-
   .panel-col > .engine-slot {
     display: none;
   }
 
   /* Review: the board, its navigation, the Evaluation, then the position's details and the list.
      The heading, counts and filters follow once there's a position to review. */
-  .departure-board .position-diagram {
+  .position-diagram {
     display: contents;
   }
-  .departure-board .position-diagram > .eval-frame {
+  .position-diagram > .eval-frame {
     order: -2;
   }
-  .departure-board > :is(.position-nav, .departure-info) {
-    align-self: stretch;
-    width: auto;
-  }
-  .departure-board > .position-nav {
-    order: -1;
-  }
+  .departure-board > .position-nav,
   .review-workspace:has(.departure-board) > .review-stage {
     order: -1;
   }
-  .games-hub:has(> .game-results .departure-board) > .setup-head {
-    order: 1;
-  }
 
   /* Reduce: the board and its navigation, the repertoire, then the Evaluation and the moves. */
-  .review > .review-main > .board-col {
+  .board-col {
     order: -2;
   }
 }

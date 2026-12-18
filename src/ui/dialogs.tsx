@@ -59,7 +59,7 @@ export function DialogHost() {
     <Dialog key={current.key} question title={current.q.title} onClose={() => answer(null)}
       actions={current.q.choices.map((c, i) => (
         <Button key={c.id} variant={c.kind === 'ghost' ? 'subtle' : c.kind ? 'filled' : 'default'}
-          color={c.kind === 'danger' ? 'red' : undefined} autoFocus={i === current.q.choices.length - 1} onClick={() => answer(c.id)}>
+          color={c.kind === 'danger' ? 'red' : undefined} data-autofocus={i === current.q.choices.length - 1 || undefined} onClick={() => answer(c.id)}>
           {c.label}
         </Button>
       ))}>

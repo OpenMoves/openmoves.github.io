@@ -104,7 +104,7 @@ async function loadCache(kv: KV, query: GameQuery): Promise<Cache> {
       if (all && (info.partial !== undefined || data.partial !== undefined)) scans.push(readScan(data, same && !data.limited))
       return data
     } catch {
-      throw new Error('Couldn’t read saved games. Retry or remove the saved copy.')
+      throw new Error('Couldn’t read saved games. Retry or erase the saved copy.')
     }
   }
   for (const color of colors) {
