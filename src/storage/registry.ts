@@ -66,7 +66,10 @@ export const isCacheEntry = (key: string) => entryCategory(key) === 'cache'
 export const LOCAL_PREFIXES = ['openmoves.', 'openup.'] as const
 export const ORDER_KEY = 'openup.prefs.v1'
 export const ENGINE_KEY = 'openup.engine.v1'
-export const LEGACY_KEYS = ['openup.session.v1', 'openup.pgn.v1'] as const
+/** A review saved by the first version (see migrateLegacy). */
+export const LEGACY_STATE_KEY = 'openup.session.v1'
+export const LEGACY_TEXT_KEY = 'openup.pgn.v1'
+export const LEGACY_KEYS = [LEGACY_STATE_KEY, LEGACY_TEXT_KEY] as const
 export const USERNAME_PREFIX = 'openmoves.checkGames.username.'
 export const REVIEW_PREFIX = 'openmoves.review.v1.'
 /** Review → Advanced → Several accounts per site: more accounts after each site's first, in order. */
@@ -100,7 +103,7 @@ export const LEGACY_PREF_KEYS = [ORDER_KEY, ENGINE_KEY] as const
 
 export const isOwnedLocalKey = (key: string) => localCategory(key) !== null
 
-export type LocalCategory = 'order' | 'engine' | 'legacy' | 'username' | 'review' | 'unknown'
+export type LocalCategory = 'order' | 'engine' | 'legacy' | 'username' | 'review'
 
 /** Null for keys that belong to something else on this web address. */
 export function localCategory(key: string): LocalCategory | null {
@@ -116,6 +119,14 @@ export function localCategory(key: string): LocalCategory | null {
         /^dates\.(lichess|chesscom)\.[a-z0-9_-]+$/i.test(name)) return 'review'
   }
   return null
+}
+
+/** The accounts a preference holds: a site's first username, or the accounts after it. */
+export function prefAccounts(key: string, value: string): { provider: Provider; username: string }[] {
+  const category = localCategory(key)
+  if (category === 'username') return [{ provider: key.slice(USERNAME_PREFIX.length) as Provider, username: value }]
+  const provider = category === 'review' ? extraAccountsProvider(key) : null
+  return provider ? parseExtraAccounts(value).map(({ username }) => ({ provider, username })) : []
 }
 
 export type LocalStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>

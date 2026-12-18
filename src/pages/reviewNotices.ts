@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'react'
 import type { AccountHistory } from '../practice/accountHistory'
 import { invalidMoves } from '../practice/gameCheck'
+import { usernameKey } from '../practice/gameSources'
 import { REVIEW_PREFIX } from '../storage/registry'
 import { preference, remember } from '../storage/reviewPrefs'
 
@@ -29,7 +30,7 @@ export function fingerprint(text: string) {
 export function warningKey(history: AccountHistory) {
   const { provider, username } = history.account
   const unreadable = history.games.filter((game) => game.error === invalidMoves).map((game) => game.id).sort()
-  return fingerprint(JSON.stringify([provider, username.toLowerCase().trim(), history.partial, unreadable]))
+  return fingerprint(JSON.stringify([provider, usernameKey(username), history.partial, unreadable]))
 }
 
 export function readDismissed(raw: string | null): string[] {

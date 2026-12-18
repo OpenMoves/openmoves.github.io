@@ -1,5 +1,5 @@
 import type { Provider } from '../practice/gameSources'
-import { writePreference } from './generation'
+import { readLocal, writeLocal } from './generation'
 import { EXTRA_ACCOUNTS, extraAccountsKey, parseExtraAccounts, USERNAME_PREFIX, type ExtraAccount } from './registry'
 
 // Local to this browser. Full backups from Your data include them.
@@ -10,20 +10,13 @@ export function readGameUsername(provider: Provider): string {
   // A failed edit or clear takes precedence over an older value still on disk.
   const pending = unsaved.get(provider)
   if (pending !== undefined) return pending
-  try {
-    return localStorage.getItem(key(provider)) ?? ''
-  } catch {
-    return ''
-  }
+  return readLocal(key(provider)) ?? ''
 }
 
 export function saveGameUsername(provider: Provider, input: string, report?: (failed: boolean) => void) {
   const name = input.trim()
   unsaved.set(provider, name)
-  const write = writePreference(() => {
-    if (name) localStorage.setItem(key(provider), name)
-    else localStorage.removeItem(key(provider))
-  })
+  const write = writeLocal(key(provider), name || null)
   const finish = (ok: boolean) => {
     // A newer edit or clear may already be queued.
     if (unsaved.get(provider) === name) {
@@ -46,13 +39,8 @@ const unsavedRows = new Set<Provider>()
 /** Reads the rows again, filled from the first position. A failed write keeps this tab's rows. */
 export function readExtraAccounts(provider: Provider): (ExtraAccount | null)[] {
   if (!unsavedRows.has(provider)) {
-    let raw: string | null = null
-    try {
-      raw = localStorage.getItem(extraAccountsKey(provider))
-    } catch {
-      // Blocked storage: no extra rows.
-    }
-    const rows: (ExtraAccount | null)[] = parseExtraAccounts(raw)
+    // Blocked storage: no extra rows.
+    const rows: (ExtraAccount | null)[] = parseExtraAccounts(readLocal(extraAccountsKey(provider)))
     while (rows.length < EXTRA_ACCOUNTS) rows.push(null)
     extraRows.set(provider, rows)
   }
@@ -69,11 +57,7 @@ export function saveExtraAccount(provider: Provider, index: number, row: ExtraAc
   rows[index] = row && { username: row.username.trim(), included: row.included }
   extraRows.set(provider, rows)
   const kept = rows.filter((r): r is ExtraAccount => !!r?.username)
-  const value = kept.length ? JSON.stringify(kept) : null
-  const write = writePreference(() => {
-    if (value) localStorage.setItem(extraAccountsKey(provider), value)
-    else localStorage.removeItem(extraAccountsKey(provider))
-  })
+  const write = writeLocal(extraAccountsKey(provider), kept.length ? JSON.stringify(kept) : null)
   const finish = (ok: boolean) => {
     // Only the newest rows decide whether this tab still differs from storage.
     if (extraRows.get(provider) === rows) {

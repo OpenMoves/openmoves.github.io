@@ -1,7 +1,7 @@
 import type { Color } from '../pgn/types'
 import { ConflictError, StaleDataError, type KV } from '../storage/kv'
 import { isSavedLine, type SavedLine } from './gameCheck'
-import { validateQuery, type GameQuery, type RecordData, type RequestRange } from './gameSources'
+import { usernameKey, validateQuery, validUsername, type GameQuery, type RecordData, type RequestRange } from './gameSources'
 
 export type HistoryAction = 'saved' | 'update' | 'refresh'
 export interface HistoryOptions {
@@ -55,8 +55,8 @@ export interface HistoryData extends HistoryInfo {
 // archives contain both sides. A capped date search ends at a side-specific
 // cutoff, so keep only the last requested range for each side, separately.
 export function historyKey(query: GameQuery, color: Color, recent: boolean) {
-  const name = query.username.trim().toLowerCase()
-  if (!/^[a-z0-9_-]+$/.test(name)) return ''
+  const name = usernameKey(query.username)
+  if (!validUsername(name)) return ''
   const scope = recent ? (query.provider === 'chesscom' ? 'all' : color) : 'range-' + color
   return 'game-history/v1/' + query.provider + '/' + name + '/' + scope
 }

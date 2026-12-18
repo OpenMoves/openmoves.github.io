@@ -5,14 +5,12 @@ import type { Color } from '../pgn/types'
 import type { Provider } from '../practice/gameSources'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Slot, type Tool } from './keys'
 import type { KV } from './kv'
-import { extraAccountsProvider, isCacheEntry, isStoredData, localCategory, ownedLocalItems, parseExtraAccounts, parseHistoryKey, USERNAME_PREFIX, type LocalStore } from './registry'
+import { isCacheEntry, isStoredData, localCategory, ownedLocalItems, parseHistoryKey, prefAccounts, type LocalStore } from './registry'
 
 export interface SavedRepertoire {
   tool: Tool
   color: Color
   name: string
-  /** Practice: has review history. */
-  progress: boolean
 }
 
 export interface SavedAccount {
@@ -88,7 +86,7 @@ export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inve
       continue
     }
     const name = typeof meta.fileName === 'string' && meta.fileName.trim() ? meta.fileName : 'Untitled repertoire'
-    inventory.repertoires.push({ tool, color: slot.color, name, progress: parts.has('progress') })
+    inventory.repertoires.push({ tool, color: slot.color, name })
   }
   const order = (r: SavedRepertoire) => (r.tool === 'practice' ? 0 : 2) + (r.color === 'w' ? 0 : 1)
   inventory.repertoires.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name))
@@ -120,15 +118,13 @@ export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inve
         inventory.legacy = true
         break
       case 'username':
-        inventory.usernames.push({ provider: key.slice(USERNAME_PREFIX.length) as Provider, username: value })
+        inventory.usernames.push(...prefAccounts(key, value))
         break
-      case 'review': {
+      case 'review':
         inventory.settings.review++
         // Review → Advanced: more accounts per site.
-        const provider = extraAccountsProvider(key)
-        if (provider) for (const { username } of parseExtraAccounts(value)) inventory.usernames.push({ provider, username })
+        inventory.usernames.push(...prefAccounts(key, value))
         break
-      }
       default:
         inventory.other++
     }

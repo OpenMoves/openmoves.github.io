@@ -24,6 +24,7 @@ import type { Order, SideFilter } from '../repertoire'
 import { activateGuard, guardStorage, type Guard } from './generation'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Part, type Slot, type Tool } from './keys'
 import { ConflictError, memoryKV, openIndexedDb, sameStoredValue, type KV } from './kv'
+import { browserLocalStore, LEGACY_STATE_KEY, LEGACY_TEXT_KEY } from './registry'
 
 export { slotKey, sideSlug, type Slot, type Tool } from './keys'
 
@@ -129,7 +130,7 @@ export function initStorage(): Promise<KV> {
     guard = await guardStorage(kv)
     activateGuard(guard)
     try {
-      await migrateLegacy(guard.kv, localStorageOrNull())
+      await migrateLegacy(guard.kv, browserLocalStore())
     } catch {
       // Leave the old data where it is; it is tried again on the next visit.
     }
@@ -157,14 +158,6 @@ export function store(): KV {
 export function storageGuard(): Guard {
   if (!guard) throw new Error('Storage is not ready yet')
   return guard
-}
-
-function localStorageOrNull(): Storage | null {
-  try {
-    return window.localStorage
-  } catch {
-    return null
-  }
 }
 
 let persistAsked = false
@@ -312,7 +305,7 @@ export async function saveFile(
       if (!same) entries[slotKey(tool, slot, 'summary')] = undefined
       const settings = previous
         ? { ...DEFAULT_PRACTICE, ...(await read<Partial<PracticeSettings>>(slotKey('practice', slot, 'settings'))) }
-        : defaultsFrom(await read<Partial<PracticeSettings>>(PRACTICE_DEFAULTS_KEY))
+        : preferencesOf(await read<Partial<PracticeSettings>>(PRACTICE_DEFAULTS_KEY))
       let chapters = same ? settings.chapters : null
       if (previous && settings.chapters && reduction?.original.chapters) {
         const prior = (await read<PracticeSource>(slotKey('practice', slot, 'original'))) ?? null
@@ -401,15 +394,10 @@ export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState,
 
 // ---- practice -------------------------------------------------------------------------
 
-/** Preferences only: chapter indices belong to one file, and a reset to one repertoire. */
-function preferencesOf(settings: Partial<PracticeSettings>): PracticeSettings {
+/** Preferences only (copied on import): chapter indices belong to one file, and a reset to one repertoire. */
+function preferencesOf(settings: Partial<PracticeSettings> = {}): PracticeSettings {
   const { progressResetAt: _, ...preferences } = { ...DEFAULT_PRACTICE, ...settings, chapters: null }
   return preferences
-}
-
-/** Copy preferences on import. */
-function defaultsFrom(saved: Partial<PracticeSettings> | undefined): PracticeSettings {
-  return preferencesOf(saved ?? {})
 }
 
 /** What a page last read or saved of the defaults for new repertoires: `value` is the stored
@@ -422,7 +410,7 @@ export interface SeenDefaults {
 export async function readSavedPracticeDefaults(kv: KV, seen?: SeenDefaults): Promise<PracticeSettings | null> {
   const saved = await kv.get<Partial<PracticeSettings>>(PRACTICE_DEFAULTS_KEY)
   if (seen) seen.value = saved
-  return saved ? defaultsFrom(saved) : null
+  return saved ? preferencesOf(saved) : null
 }
 
 export async function readPracticeDefaults(kv: KV): Promise<PracticeSettings> {
@@ -686,9 +674,6 @@ export async function renameSlot(kv: KV, tool: Tool, slot: Slot, fileName: strin
 }
 
 // ---- data from older versions ---------------------------------------------------------
-
-export const LEGACY_STATE_KEY = 'openup.session.v1'
-export const LEGACY_TEXT_KEY = 'openup.pgn.v1'
 
 interface LegacySession extends ReduceState {
   fileName: string

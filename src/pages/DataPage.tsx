@@ -23,7 +23,7 @@ import { deleteAllData, type DeleteReport } from '../storage/reset'
 import { storageGuard, store } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
 import { downloadBlob } from '../ui/download'
-import { plural, repertoireName } from '../ui/format'
+import { plural, repertoireName, toolName } from '../ui/format'
 import { useTitle } from './common'
 import './data.css'
 
@@ -117,9 +117,8 @@ function inventoryLines(inventory: Inventory): [label: string, detail: string][]
     const white = items.filter((r) => r.color === 'w').length
     const sides = [white && `${white} White`, items.length - white && `${items.length - white} Black`].filter(Boolean)
     const extra = tool === 'practice' ? ', with progress and settings' : ', with your review'
-    const label = tool === 'practice' ? 'Study' : 'Reduce'
     const count = `${plural(items.length, 'repertoire')} (${sides.join(', ')})`
-    lines.push([label, `${count}${extra}: ${names(items.map((r) => r.name))}`])
+    lines.push([toolName(tool), `${count}${extra}: ${names(items.map((r) => r.name))}`])
   }
   if (inventory.games.length) {
     const accounts = inventory.games.map(

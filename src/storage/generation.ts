@@ -10,6 +10,7 @@
 // them that is still open stops writing after such a change, and asks to be reloaded, instead
 // of saving over it data it read before. Tabs of this version guard their writes by content.
 
+import { randomId } from './keys'
 import { expectedPart, StaleDataError, type KV } from './kv'
 import { GENERATION_KEY, isOwnedLocalKey, isStoredData } from './registry'
 
@@ -39,22 +40,13 @@ export interface Guard {
   close(): void
 }
 
-export function newGeneration(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(8))
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-}
-
-/** Saved data, as opposed to preferences. Older versions must not write over a change to it. */
-export function revisesData(key: string): boolean {
-  return isStoredData(key)
-}
 
 /** Adopts the stored generation, or starts one. Undefined when the store can't be written. */
 async function claim(raw: KV): Promise<string | undefined> {
   try {
     const existing = await raw.get<unknown>(GENERATION_KEY)
     if (typeof existing === 'string' && existing) return expectedPart(existing, true) as string
-    const generation = newGeneration()
+    const generation = randomId()
     if (existing !== undefined) return undefined
     const expect = { key: GENERATION_KEY, value: undefined }
     await raw.put({ [GENERATION_KEY]: generation }, { expect })
@@ -159,9 +151,10 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
     ...changes,
     async put(entries, options = {}) {
       if (GENERATION_KEY in entries || options.replace) throw new Error('Only restore and delete replace stored data.')
-      if (!generation || !Object.keys(entries).some(revisesData)) return changes.put(entries, options)
+      // Saved data, as opposed to preferences: older versions must not write over a change to it.
+      if (!generation || !Object.keys(entries).some(isStoredData)) return changes.put(entries, options)
       // In the same transaction: open tabs of released versions can't write over this change.
-      await changes.put({ ...entries, [GENERATION_KEY]: generation + '.' + newGeneration() }, options)
+      await changes.put({ ...entries, [GENERATION_KEY]: generation + '.' + randomId() }, options)
       try {
         bc?.postMessage({ app: 'openmoves', reason: 'edited' } satisfies Message)
       } catch {
@@ -221,4 +214,21 @@ export function writePreference(write: () => void): boolean | Promise<boolean> {
   }
   if (!active.kv.persistent) return false
   return active.kv.put({}, { local: write }).then(() => true, () => false)
+}
+
+/** A localStorage value, or null when there is none or the browser blocks storage. */
+export function readLocal(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+/** Sets a localStorage value, or removes it for null, through writePreference. */
+export function writeLocal(key: string, value: string | null): boolean | Promise<boolean> {
+  return writePreference(() => {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  })
 }

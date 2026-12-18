@@ -1,4 +1,4 @@
-import type { Provider } from './gameSources'
+import { usernameKey, type Provider } from './gameSources'
 
 export interface AccountRow {
   provider: Provider
@@ -15,7 +15,7 @@ export interface CountedRow<T extends AccountRow> {
 }
 
 export const accountId = ({ provider, username }: Pick<AccountRow, 'provider' | 'username'>) =>
-  provider + '/' + username.trim().toLowerCase()
+  provider + '/' + usernameKey(username)
 
 /** Which listed rows contribute games. Unlisted rows (removed, or hidden with Advanced off) are
  * not passed in, so they never count, but their saved games stay. Sites are always distinct. */

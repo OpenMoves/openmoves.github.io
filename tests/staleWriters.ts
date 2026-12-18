@@ -11,13 +11,11 @@ import { makeBackup, restoreBackup, type Backup } from '../src/storage/backup'
 import { guardStorage } from '../src/storage/generation'
 import { slotKey, type Slot } from '../src/storage/keys'
 import type { KV } from '../src/storage/kv'
-import { GENERATION_KEY } from '../src/storage/registry'
+import { GENERATION_KEY, LEGACY_STATE_KEY, LEGACY_TEXT_KEY } from '../src/storage/registry'
 import { deleteAllData } from '../src/storage/reset'
 import {
   clearSlot,
   DEFAULT_PRACTICE,
-  LEGACY_STATE_KEY,
-  LEGACY_TEXT_KEY,
   migrateLegacy,
   readMeta,
   readPracticeSource,

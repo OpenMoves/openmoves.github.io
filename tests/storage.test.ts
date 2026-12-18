@@ -4,12 +4,11 @@ import { parsePgn } from '../src/pgn/parse'
 import { describeBackup, makeBackup, parseBackup, restoreBackup } from '../src/storage/backup'
 import { newSlot, parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey } from '../src/storage/keys'
 import * as kvStorage from '../src/storage/kv'
+import { LEGACY_STATE_KEY, LEGACY_TEXT_KEY } from '../src/storage/registry'
 import {
   clearSlot,
   DEFAULT_PRACTICE,
   initStorage,
-  LEGACY_STATE_KEY,
-  LEGACY_TEXT_KEY,
   listSlots,
   migrateLegacy,
   readMeta,

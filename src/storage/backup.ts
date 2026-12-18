@@ -6,14 +6,12 @@
 // usernames and Games choices, and restoring it replaces all of them. Versions 1 and 2 held
 // repertoires, progress and settings: restoring one of those leaves the rest alone.
 
-import { providers } from '../practice/gameSources'
-import { repertoireName } from '../ui/format'
-import { newGeneration } from './generation'
-import { parseSlotKey, PRACTICE_DEFAULTS_KEY, type Part } from './keys'
+import { providers, usernameKey } from '../practice/gameSources'
+import { repertoireName, sideName, toolName } from '../ui/format'
+import { parseSlotKey, PRACTICE_DEFAULTS_KEY, randomId, type Part } from './keys'
 import { StaleDataError, type KV } from './kv'
 import { PreferenceError, replaceData } from './replace'
 import {
-  extraAccountsProvider,
   GENERATION_KEY,
   isOwnedLocalKey,
   isRepertoireEntry,
@@ -21,8 +19,8 @@ import {
   localCategory,
   ownedLocalItems,
   isStoredData,
-  parseExtraAccounts,
   parseHistoryKey,
+  prefAccounts,
   type LocalStore,
 } from './registry'
 
@@ -130,7 +128,7 @@ function validHistory(key: string, value: unknown): boolean {
   if (!isRecord(value) || !isRecord(value.query)) return false
   const { provider, username } = value.query
   if (provider !== parsed.provider || typeof username !== 'string') return false
-  if (username.trim().toLowerCase() !== parsed.username) return false
+  if (usernameKey(username) !== parsed.username) return false
   if (!Number.isSafeInteger(value.count) || !Number.isSafeInteger(value.savedAt)) return false
   return !parsed.games || (Array.isArray(value.games) && value.games.length === value.count &&
     value.games.every(game => isRecord(game) && typeof game.id === 'string' && typeof game.pgn === 'string' &&
@@ -142,8 +140,7 @@ function entryProblem(key: string, value: unknown, scope: CheckedBackup['scope']
   const slot = parseSlotKey(key)
   if (slot) {
     if (validPart(slot.part, value)) return null
-    const tool = slot.tool === 'practice' ? 'Study' : 'Reduce'
-    return `${tool} ${slot.slot.color === 'w' ? 'White' : 'Black'}: damaged ${PART_NAMES[slot.part]}`
+    return `${toolName(slot.tool)} ${sideName(slot.slot.color)}: damaged ${PART_NAMES[slot.part]}`
   }
   if (key === PRACTICE_DEFAULTS_KEY) return validPart('settings', value) ? null : 'Damaged settings for new repertoires'
   const history = parseHistoryKey(key)
@@ -213,7 +210,7 @@ export function describeBackup(b: Backup): string[] {
         // The name shown everywhere else ("1.e4" for sample-1e4-white.pgn).
         const meta = value as { fileName?: unknown } | undefined
         const name = typeof meta?.fileName === 'string' && meta.fileName ? repertoireName(meta.fileName) : 'Untitled repertoire'
-        out.push(`${tool === 'reduce' ? 'Reduce' : 'Study'}, ${color === 'w' ? 'White' : 'Black'}: ${name}`)
+        out.push(`${toolName(tool)}, ${sideName(color)}: ${name}`)
       }
     }
   }
@@ -221,7 +218,6 @@ export function describeBackup(b: Backup): string[] {
 }
 
 export interface BackupSummary {
-  repertoires: number
   /** Accounts with saved games, as “Lichess · name”. */
   games: string[]
   usernames: string[]
@@ -231,11 +227,8 @@ export interface BackupSummary {
 /** Everything else in a backup, by kind. */
 export function summarizeBackup(b: Backup): BackupSummary {
   const accounts = new Set<string>()
-  let repertoires = 0
   let settings = false
   for (const key of Object.keys(b.data)) {
-    const slot = parseSlotKey(key)
-    if (slot?.part === 'meta') repertoires++
     if (key === PRACTICE_DEFAULTS_KEY) settings = true
     const history = parseHistoryKey(key)
     if (history) accounts.add(`${providers[history.provider]} · ${history.username}`)
@@ -243,17 +236,11 @@ export function summarizeBackup(b: Backup): BackupSummary {
   const usernames: string[] = []
   for (const [key, value] of Object.entries(b.prefs)) {
     const category = localCategory(key)
-    if (category === 'username') {
-      const provider = key.slice(key.lastIndexOf('.') + 1) as keyof typeof providers
-      usernames.push(`${providers[provider]} · ${value}`)
-    } else if (category && category !== 'legacy') {
-      settings = true
-      // Review → Advanced: more accounts per site.
-      const provider = extraAccountsProvider(key)
-      if (provider) for (const { username } of parseExtraAccounts(value)) usernames.push(`${providers[provider]} · ${username}`)
-    }
+    if (category && category !== 'legacy' && category !== 'username') settings = true
+    // Usernames, and Review → Advanced: more accounts per site.
+    for (const { provider, username } of prefAccounts(key, value)) usernames.push(`${providers[provider]} · ${username}`)
   }
-  return { repertoires, games: [...accounts].sort(), usernames: usernames.sort(), settings }
+  return { games: [...accounts].sort(), usernames: usernames.sort(), settings }
 }
 
 // ---- restoring -----------------------------------------------------------------------------
@@ -271,7 +258,7 @@ export async function restoreBackup(kv: KV, ls: LocalStore | null, b: Backup): P
   const plan = checkBackup(b)
   const legacy = plan.scope === 'repertoires'
   try {
-    await replaceData(kv, { ...plan.data, [GENERATION_KEY]: newGeneration() },
+    await replaceData(kv, { ...plan.data, [GENERATION_KEY]: randomId() },
       legacy ? isRepertoireEntry : isStoredData, ls, plan.prefs, legacy)
   } catch (error) {
     if (error instanceof StaleDataError || error instanceof PreferenceError) throw error

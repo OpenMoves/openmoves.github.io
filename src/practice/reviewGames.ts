@@ -5,6 +5,7 @@ import { buildRepertoire, type Repertoire } from '../repertoire'
 import type { Account } from './accountHistory'
 import { checkLineNames, createLineChecker, playerIssue, readPublicLine, type CheckedGame, type SavedLine } from './gameCheck'
 import type { HistoryGame } from './gameHistory'
+import { usernameKey } from './gameSources'
 import { RecentEncounters, type RecentSummary } from './recent'
 
 export interface ReviewSource {
@@ -116,7 +117,7 @@ export function createReview(rep: Repertoire, color: Color, recent: boolean, lim
     signal.throwIfAborted()
     for (const [index, { account, games, start, end }] of sources.entries()) {
       if (!(start < end)) throw new Error('Choose a valid game date range.')
-      const name = account.username.trim().toLowerCase()
+      const name = usernameKey(account.username)
       const { provider } = account
       for (let i = state.sources[index]?.games.length ?? 0; i < games.length; i++) {
         const game = games[i]

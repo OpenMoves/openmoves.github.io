@@ -8,7 +8,7 @@ import { localStamp, plural } from '../ui/format'
 import { PartialSyncError, readAccount, removeAccount, syncAccount, type AccountHistory } from './accountHistory'
 import { replacedElsewhere, SavedGamesChangedError } from './gameHistory'
 import { GameDateRange } from './GameDateRange'
-import { providers, type Provider } from './gameSources'
+import { providers, validUsername, type Provider } from './gameSources'
 import { fullWindow, historyBounds, reviewInterval, type ReviewWindow } from './reviewWindow'
 
 interface Loaded {
@@ -68,7 +68,7 @@ export function useAccount(provider: Provider, slot = 0, active = true) {
   const row = useRef<ExtraAccount>({ username, included })
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const saved = useRef<Loaded | null>(null)
-  const [reading, setReading] = useState(() => active && /^[a-z0-9_-]+$/i.test(username.trim()))
+  const [reading, setReading] = useState(() => active && validUsername(username.trim()))
   const [progress, setProgress] = useState('')
   const [issueVersion, setIssueVersion] = useState(0)
   const [message, setMessage] = useState('')
@@ -76,7 +76,7 @@ export function useAccount(provider: Provider, slot = 0, active = true) {
   /** The error is that another tab restored or deleted the data: this tab can't save any more. */
   const [stale, setStale] = useState(false)
   const name = username.trim()
-  const valid = /^[a-z0-9_-]+$/i.test(name)
+  const valid = validUsername(name)
   const busy = !!progress
   const account = { provider, username: name }
   const key = runKey(provider, name)
@@ -105,7 +105,7 @@ export function useAccount(provider: Provider, slot = 0, active = true) {
 
   function edit(value: string) {
     const next = value.trim()
-    if (!next || /^[a-z0-9_-]+$/i.test(next)) {
+    if (!next || validUsername(next)) {
       if (extra) keep({ username: next })
       else void saveGameUsername(provider, next, setUnsaved)
     }
@@ -120,7 +120,7 @@ export function useAccount(provider: Provider, slot = 0, active = true) {
       }
       saved.current = null
       setLoaded(null)
-      setReading(!!next && /^[a-z0-9_-]+$/i.test(next))
+      setReading(!!next && validUsername(next))
       setError('')
       setStale(false)
       setMessage('')

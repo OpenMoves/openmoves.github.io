@@ -1,7 +1,7 @@
 // Small preferences, kept in localStorage (files and progress live in IndexedDB, see storage/).
 
 import type { Order } from './repertoire'
-import { writePreference } from './storage/generation'
+import { readLocal, writeLocal } from './storage/generation'
 
 import { ORDER_KEY as PREFS_KEY } from './storage/registry'
 
@@ -11,7 +11,7 @@ export interface Prefs {
 
 export function loadPrefs(): Prefs {
   try {
-    const p = JSON.parse(localStorage.getItem(PREFS_KEY) ?? '{}') as Partial<Prefs>
+    const p = JSON.parse(readLocal(PREFS_KEY) ?? '{}') as Partial<Prefs>
     return { order: p.order === 'line' ? 'line' : 'depth' }
   } catch {
     return { order: 'depth' }
@@ -19,6 +19,5 @@ export function loadPrefs(): Prefs {
 }
 
 export function savePrefs(prefs: Prefs): void {
-  const value = JSON.stringify(prefs)
-  void writePreference(() => localStorage.setItem(PREFS_KEY, value))
+  void writeLocal(PREFS_KEY, JSON.stringify(prefs))
 }

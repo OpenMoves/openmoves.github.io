@@ -2,8 +2,10 @@ import { isMoveQualityNag, nagGlyph } from '../pgn/nags'
 import type { Color } from '../pgn/types'
 import type { RNode } from '../repertoire'
 import { SAMPLES } from '../sample'
+import type { Tool } from '../storage/keys'
 
 export const sideName = (c: Color): string => (c === 'w' ? 'White' : 'Black')
+export const toolName = (tool: Tool): string => (tool === 'practice' ? 'Study' : 'Reduce')
 
 /** Keep the file name for downloads, but show the opening name in the app. */
 export function repertoireName(fileName: string): string {

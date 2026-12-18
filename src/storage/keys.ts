@@ -13,9 +13,14 @@ export interface Slot {
 export const sideSlug = (c: Color): 'white' | 'black' => (c === 'w' ? 'white' : 'black')
 export const validId = (id: string) => /^[a-f0-9]{16}$/.test(id)
 
-export function newSlot(color: Color): Slot {
+/** 16 random hex digits: repertoire ids and data generations. */
+export function randomId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8))
-  return { color, id: Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('') }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+export function newSlot(color: Color): Slot {
+  return { color, id: randomId() }
 }
 
 export function slotKey(tool: Tool, slot: Slot | Color, part: Part): string {

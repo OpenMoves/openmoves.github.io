@@ -26,6 +26,8 @@ import {
   entryCategory,
   GENERATION_KEY,
   LEGACY_KEYS,
+  LEGACY_STATE_KEY,
+  LEGACY_TEXT_KEY,
   localCategory,
   ownedLocalItems,
   SCORES_KEY,
@@ -33,8 +35,6 @@ import {
 } from '../src/storage/registry'
 import { deleteAllData } from '../src/storage/reset'
 import {
-  LEGACY_STATE_KEY,
-  LEGACY_TEXT_KEY,
   listSlots,
   readPracticeDefaults,
   readProgress,
@@ -198,7 +198,6 @@ describe('what OpenMoves saves', () => {
     expect(ls.map.size).toBe(14)
     for (const key of ls.map.keys()) {
       expect(localCategory(key), key).not.toBeNull()
-      expect(localCategory(key), key).not.toBe('unknown')
     }
     expect([...LEGACY_KEYS].sort()).toEqual([LEGACY_STATE_KEY, LEGACY_TEXT_KEY].sort())
     expect(localCategory('other-app.session')).toBeNull()
@@ -213,13 +212,13 @@ describe('what OpenMoves saves', () => {
         .sort()
     expect(Object.keys(sources).length).toBeGreaterThan(50)
     // A new store means a new category in registry.ts, backups and deletion.
-    expect(uses(/\blocalStorage\b/)).toEqual([
+    expect(uses(/\blocalStorage\b|\b(read|write)Local\(/)).toEqual([
       'engine/analysis.ts',
       'prefs.ts',
       'storage/gameUsernames.ts',
+      'storage/generation.ts',
       'storage/registry.ts',
       'storage/reviewPrefs.ts',
-      'storage/slots.ts',
     ])
     expect(uses(/\bindexedDB\b/)).toEqual(['storage/kv.ts'])
     expect(uses(/\bsessionStorage\b|\bcaches\.|document\.cookie|serviceWorker|getDirectory\(|openDatabase\(/)).toEqual([])
@@ -246,7 +245,6 @@ describe('backup and restore', () => {
     expect(backup.data['future/feature']).toBeUndefined()
     expect(parsed.skipped).toEqual([])
     expect(summarizeBackup(parsed)).toEqual({
-      repertoires: 4,
       games: ['Chess.com · robin_2', 'Lichess · wren'],
       usernames: ['Chess.com · Robin_2', 'Lichess · Wren'],
       settings: true,
@@ -625,10 +623,10 @@ describe('deleting all data', () => {
     await populate(kv, ls)
     const inventory = await readInventory(kv, ls)
     expect(inventory.repertoires).toEqual([
-      { tool: 'practice', color: 'w', name: 'Najdorf.pgn', progress: true },
-      { tool: 'practice', color: 'w', name: 'Sicilian-reduced.pgn', progress: false },
-      { tool: 'practice', color: 'b', name: 'Caro-Kann.pgn', progress: false },
-      { tool: 'reduce', color: 'w', name: 'Sicilian.pgn', progress: false },
+      { tool: 'practice', color: 'w', name: 'Najdorf.pgn' },
+      { tool: 'practice', color: 'w', name: 'Sicilian-reduced.pgn' },
+      { tool: 'practice', color: 'b', name: 'Caro-Kann.pgn' },
+      { tool: 'reduce', color: 'w', name: 'Sicilian.pgn' },
     ])
     expect(inventory.games).toEqual([
       { provider: 'chesscom', username: 'robin_2', games: 2 },

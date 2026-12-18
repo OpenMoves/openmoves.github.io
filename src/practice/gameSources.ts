@@ -61,9 +61,15 @@ export function gameRange(query: GameQuery, bounds?: GameDates, today = utcDay(D
   return { error: '', track: { from, to, max, at } }
 }
 
+/** An account's name as saved and compared: both sites ignore its case. */
+export const usernameKey = (username: string) => username.trim().toLowerCase()
+
+/** Whether a name uses only the letters, numbers, underscores and hyphens both sites allow. */
+export const validUsername = (name: string) => /^[a-z0-9_-]+$/i.test(name)
+
 function accountName(username: string) {
-  const name = username.trim().toLowerCase()
-  if (!/^[a-z0-9_-]+$/.test(name)) throw new Error('Enter a username using letters, numbers, underscores or hyphens.')
+  const name = usernameKey(username)
+  if (!validUsername(name)) throw new Error('Enter a username using letters, numbers, underscores or hyphens.')
   return name
 }
 
