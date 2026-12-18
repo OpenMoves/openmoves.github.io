@@ -1,3 +1,4 @@
+import { Button, Checkbox, TextInput } from '@mantine/core'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { extraAccount, readGameUsername, saveExtraAccount, saveGameUsername, type ExtraAccount } from '../storage/gameUsernames'
 import { StaleDataError } from '../storage/kv'
@@ -331,41 +332,39 @@ export function GameAccount({ state, number, duplicate = false, onRemove, autoFo
     <section className="card account-card" data-provider={provider} data-slot={state.slot || undefined}
       aria-label={site + ' games' + which}>
       <div className="game-summary">
-        <label className="check">
-          <input type="checkbox" checked={included && !duplicate} disabled={duplicate}
-            onChange={(e) => state.include(e.target.checked)} />
-          {site}{number ? <span className="muted account-number"> {number}</span> : null}
-        </label>
+        <Checkbox className="check" checked={included && !duplicate} disabled={duplicate}
+          onChange={(e) => state.include(e.target.checked)}
+          label={<>{site}{number ? <span className="muted account-number"> {number}</span> : null}</>} />
         {history ? <span className="small muted">{plural(history.games.length, 'game')}{saved ? ' saved' : busy ? ' so far' : ' unsaved'}</span>
           : included && valid && !duplicate && !reading && !busy && !state.message && !state.error &&
             <span className="small muted">Not loaded</span>}
         {onRemove && (
-          <button type="button" className="btn small account-remove" disabled={busy}
+          <Button size="sm" disabled={busy}
             aria-label={'Remove ' + site + ' account ' + number + ' from the list'} onClick={onRemove}>
             Remove
-          </button>
+          </Button>
         )}
       </div>
       <form className="account-name" data-single={duplicate || undefined}
         onSubmit={(e) => { e.preventDefault(); if (!busy && !duplicate) void state.load() }}>
-        <input
+        <TextInput size="sm"
           aria-label={site + ' username' + which} placeholder="Username" value={username}
           spellCheck={false} autoCapitalize="none" autoComplete="off" disabled={busy} autoFocus={autoFocus}
           onChange={(e) => state.edit(e.target.value)}
         />
         {duplicate ? null : busy ? (
-          <button key="cancel" className="btn small" type="button" disabled={progress === 'Saving games…'}
+          <Button key="cancel" size="sm" disabled={progress === 'Saving games…'}
             onClick={(e) => {
               // Cancelling can finish synchronously. Never submit the newly restored form.
               e.preventDefault()
               state.cancel()
             }}>
             Cancel
-          </button>
+          </Button>
         ) : (
-          <button key="load" type="submit" className={'btn small' + (saved ? '' : ' primary')} disabled={reading || !valid}>
+          <Button key="load" size="sm" type="submit" variant={saved ? 'default' : 'filled'} disabled={reading || !valid}>
             {saved ? 'Update games' : 'Load all games'}
-          </button>
+          </Button>
         )}
       </form>
       {state.unsaved && <span className="warn small">Username change only lasts in this tab.</span>}
@@ -389,6 +388,18 @@ function rangeText({ dates, times }: ReviewWindow) {
     ...(!fullDays && { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
   }).formatRange(start, end)
 }
+
+const calendar = (
+  <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+    <rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    <path d="M2 6.5h12M5.5 1.75v2.5M10.5 1.75v2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+  </svg>
+)
+const chevron = (
+  <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+    <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+)
 
 function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>; saved: boolean }) {
   const { included, loaded, selection, busy, reading, valid, progress } = state
@@ -416,22 +427,15 @@ function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>
       {manage && !loaded && remove}
       {loaded && selection && (
         <div className="account-tools">
-          <button type="button" className="date-field" title="Choose which dates count"
-            aria-label={'Dates: ' + rangeText(loaded.window)} {...toggle('dates')}>
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
-              <rect x="2" y="3" width="12" height="11" rx="2" fill="none" stroke="currentColor" strokeWidth="1.4" />
-              <path d="M2 6.5h12M5.5 1.75v2.5M10.5 1.75v2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-            </svg>
-            <span>{rangeText(loaded.window)}</span>
-            <svg className="date-chevron" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
+          <Button size="sm" variant="default" justify="flex-start" className="date-field" title="Choose which dates count"
+            aria-label={'Dates: ' + rangeText(loaded.window)} leftSection={calendar} rightSection={chevron} {...toggle('dates')}>
+            {rangeText(loaded.window)}
+          </Button>
           {manage && (
-            <button type="button" className="btn small account-more" title="Manage saved games"
+            <Button size="sm" title="Manage saved games"
               aria-label="Manage saved games" {...toggle('manage')}>
               ⋯
-            </button>
+            </Button>
           )}
         </div>
       )}
@@ -452,7 +456,7 @@ function AccountDetails({ state, saved }: { state: ReturnType<typeof useAccount>
           {saved && history && (
             <>
               <p className="small muted">Saved {localStamp(history.savedAt)}.</p>
-              <button type="button" className="btn small" onClick={() => void state.load(true)}>Recheck all history</button>
+              <Button size="sm" onClick={() => void state.load(true)}>Recheck all history</Button>
             </>
           )}
           {remove}

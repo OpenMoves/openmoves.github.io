@@ -1,3 +1,4 @@
+import { Button, SegmentedControl } from '@mantine/core'
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
 import type { LoadedDoc } from '../doc'
@@ -36,8 +37,9 @@ import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
 import { moveText, repertoireName, sideName } from './format'
 import { moveArrows } from './moveArrows'
-import { NextButton } from './NextButton'
 import { Outline } from './Outline'
+import { PositionNav } from './PositionNav'
+import { ProgressBar } from './ProgressBar'
 import { Warnings } from './Warnings'
 
 export interface ReviewPosition {
@@ -65,15 +67,15 @@ interface UndoEntry {
   decided: number[]
 }
 
-const FILTERS: { id: SideFilter; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'mine', label: 'My moves' },
-  { id: 'theirs', label: 'Opponent’s moves' },
+const FILTERS: { value: SideFilter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'mine', label: 'My moves' },
+  { value: 'theirs', label: 'Opponent’s moves' },
 ]
 
-const ORDERS: { id: Order; label: string }[] = [
-  { id: 'depth', label: 'By depth' },
-  { id: 'line', label: 'Line by line' },
+const ORDERS: { value: Order; label: string }[] = [
+  { value: 'depth', label: 'By depth' },
+  { value: 'line', label: 'Line by line' },
 ]
 
 function startId(rep: Repertoire, initial: ReviewPosition | null, color: Color, order: Order): number | null {
@@ -471,46 +473,14 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     </header>
   )
   const nav = (
-    <div className="card nav">
-      <div className="nav-top">
-        <div className="nav-pos" aria-live="polite">
-          {atEnd ? (
-            'Summary'
-          ) : index >= 0 ? (
-            <>
-              Position <strong>{index + 1}</strong> / {branches.length}
-            </>
-          ) : branches.length ? (
-            'Position'
-          ) : stats.branches ? (
-            'No alternatives for this side'
-          ) : (
-            'No alternatives'
-          )}
-        </div>
-        {branches.length > 0 && (
-          <div className="nav-btns">
-            <button className="btn" onClick={goPrev} disabled={!canPrev} title="Previous position (←)">
-              ← Prev
-            </button>
-            <NextButton className="btn primary" onClick={goNext} disabled={atEnd || !current} suspended={downloadOpen || saving}>
-              Next →
-            </NextButton>
-          </div>
-        )}
-      </div>
-      {branches.length > 0 && (
-        <div
-          className="progress"
-          role="progressbar"
-          aria-label="Positions viewed"
-          aria-valuemin={0}
-          aria-valuemax={branches.length}
-          aria-valuenow={reviewed}
-        >
-          <div style={{ width: `${(reviewed / branches.length) * 100}%` }} />
-        </div>
-      )}
+    <div className="nav">
+      {branches.length > 0 ? (
+        <>
+          <PositionNav label={atEnd ? 'Summary' : index >= 0 ? `Position ${index + 1} of ${branches.length}` : 'Position'}
+            suspended={downloadOpen || saving} onPrev={canPrev ? goPrev : undefined} onNext={atEnd || !current ? undefined : goNext} />
+          <ProgressBar label="Positions viewed" value={reviewed} max={branches.length} />
+        </>
+      ) : <strong aria-live="polite">{stats.branches ? 'No alternatives for this side' : 'No alternatives'}</strong>}
       {!atEnd && unreviewed > 0 && (!next || next.reviewed) && (
         <button className="link small" onClick={goNextUnreviewed} title="Next unreviewed position (N)">
           Next unreviewed ({unreviewed})
@@ -519,31 +489,9 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
       {practiceIssue && <div className="warn" role="alert">{practiceIssue}</div>}
       {stats.branches > 0 && (
         <div className="nav-options">
-          <div className="segmented" role="radiogroup" aria-label="Filter by side">
-            {FILTERS.map((f) => (
-              <button key={f.id} role="radio" aria-checked={filter === f.id} onClick={() => changeFilter(f.id)}>
-                {f.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl aria-label="Filter by side" data={FILTERS} value={filter} onChange={changeFilter} />
           {branches.length > 1 && (
-            <div className="segmented" role="radiogroup" aria-label="Review order">
-              {ORDERS.map((o) => (
-                <button
-                  key={o.id}
-                  role="radio"
-                  aria-checked={order === o.id}
-                  onClick={() => changeOrder(o.id)}
-                  title={
-                    o.id === 'depth'
-                      ? 'Review earlier moves first across all lines'
-                      : 'Finish one line before starting the next'
-                  }
-                >
-                  {o.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl aria-label="Review order" data={ORDERS} value={order} onChange={changeOrder} />
           )}
         </div>
       )}
@@ -554,12 +502,12 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     <div className="review" inert={saving} aria-busy={saving}>
       <AppHeader page="reduce" onNavigate={follow}>
         <div className="top-actions">
-          <button className="btn" onClick={() => setDownloadOpen(true)}>
+          <Button size="sm" onClick={() => setDownloadOpen(true)}>
             Download PGN
-          </button>
-          <button className="btn primary" disabled={!!practiceIssue || saving} onClick={() => practice()}>
+          </Button>
+          <Button size="sm" variant="filled" disabled={!!practiceIssue || saving} onClick={() => practice()}>
             {saving ? 'Saving…' : 'Add to my repertoire'}
-          </button>
+          </Button>
         </div>
       </AppHeader>
       <main className="review-main">

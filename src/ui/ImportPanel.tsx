@@ -1,3 +1,4 @@
+import { Button, Checkbox, NativeSelect, Textarea, TextInput } from '@mantine/core'
 import { useRef, useState } from 'react'
 import { parseStudyLink } from '../lichess'
 import type { Upload } from '../pages/actions'
@@ -106,16 +107,16 @@ export function ImportPanel({
       />
       <div className={'alt-sources import-choices' + (browse ? ' add-sources' : '')}>
         {browse && (
-          <button className="btn small" onClick={() => input.current?.click()}>
+          <Button size="sm" onClick={() => input.current?.click()}>
             Upload PGN
-          </button>
+          </Button>
         )}
-        <button className="btn small" aria-expanded={method === 'study'} onClick={() => toggleMethod('study')}>
+        <Button size="sm" variant={method === 'study' ? 'light' : 'default'} aria-expanded={method === 'study'} onClick={() => toggleMethod('study')}>
           {browse ? 'Lichess link' : 'Lichess study'}
-        </button>
-        <button className="btn small" aria-expanded={method === 'text'} onClick={() => toggleMethod('text')}>
+        </Button>
+        <Button size="sm" variant={method === 'text' ? 'light' : 'default'} aria-expanded={method === 'text'} onClick={() => toggleMethod('text')}>
           Paste PGN
-        </button>
+        </Button>
       </div>
       {method === 'study' && (
         <form
@@ -125,8 +126,7 @@ export function ImportPanel({
             upload({ kind: 'study', url, chapterOnly })
           }}
         >
-          <input
-            type="text"
+          <TextInput
             aria-label="Lichess study link"
             placeholder="Public study link or ID"
             autoFocus
@@ -139,14 +139,12 @@ export function ImportPanel({
             }}
           />
           {parseStudyLink(url)?.chapterId && (
-            <label>
-              <input type="checkbox" checked={chapterOnly} onChange={(e) => setChapterOnly(e.target.checked)} /> Only this chapter
-            </label>
+            <Checkbox label="Only this chapter" checked={chapterOnly} onChange={(e) => setChapterOnly(e.target.checked)} />
           )}
           <div className="row-actions">
-            <button className="btn primary small" disabled={!url.trim()}>
+            <Button type="submit" variant="filled" size="sm" disabled={!url.trim()}>
               {chapterOnly ? 'Import chapter' : 'Import study'}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -158,7 +156,8 @@ export function ImportPanel({
             if (pasted.trim()) upload({ kind: 'paste', text: pasted, name: pasteName })
           }}
         >
-          <textarea
+          <Textarea
+            ff="monospace"
             value={pasted}
             onChange={(e) => {
               setPasted(e.target.value)
@@ -174,20 +173,16 @@ export function ImportPanel({
             aria-label="PGN text"
             autoFocus
           />
-          <label className="paste-name">
-            Repertoire name <span className="muted">(optional)</span>
-            <input
-              type="text"
-              aria-label="Repertoire name"
+          <TextInput
+            label={<>Repertoire name <span className="muted">(optional)</span></>}
               value={pasteName}
               maxLength={100}
               placeholder="Use PGN title or first moves"
               onChange={(e) => setPasteName(e.target.value)}
-            />
-          </label>
-          <button className="btn small primary" disabled={!pasted.trim()}>
+          />
+          <Button type="submit" size="sm" variant="filled" disabled={!pasted.trim()}>
             Import PGN
-          </button>
+          </Button>
         </form>
       )}
       {error && (
@@ -197,14 +192,14 @@ export function ImportPanel({
       )}
       {!method && !replacing && sample && (
         <div className="alt-sources">
-          <button className="chip" onClick={() => upload({ kind: 'text', text: sample.pgn, name: sample.fileName })}>
+          <Button size="sm" onClick={() => upload({ kind: 'text', text: sample.pgn, name: sample.fileName })}>
             Try {sample.label}
-          </button>
+          </Button>
         </div>
       )}
       {!method && source && (
         <div className="from-reduce">
-          <select
+          <NativeSelect
             aria-label="Reduced repertoire"
             value={source.slot.id ?? 'legacy'}
             onChange={(e) => setReducedId(e.target.value)}
@@ -214,10 +209,10 @@ export function ImportPanel({
                 {repertoireName(meta.fileName)}
               </option>
             ))}
-          </select>
-          <button className="btn small" onClick={() => upload({ kind: 'reduce', slot: source.slot })}>
+          </NativeSelect>
+          <Button size="sm" onClick={() => upload({ kind: 'reduce', slot: source.slot })}>
             Use reduced copy
-          </button>
+          </Button>
         </div>
       )}
     </div>

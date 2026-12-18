@@ -29,10 +29,6 @@
 .review-stage > :is(.game-results, .comparison-mode) {
   min-width: 0;
 }
-.review-side > .comparison-mode {
-  width: min(100%, 24rem);
-  justify-self: center;
-}
 .review-stage > p {
   margin: 0;
 }
@@ -125,7 +121,6 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
-  padding: 0.85rem;
   overflow-wrap: anywhere;
 }
 .review-filters .game-summary {
@@ -135,152 +130,55 @@
   flex-wrap: wrap;
   gap: 0.45rem;
 }
-.review-workspace .comparison-mode {
-  gap: 0.2rem;
-}
-.review-workspace .comparison-mode button {
-  padding-inline: 0.15rem;
-  font-size: 0.94rem;
-}
-.encounter-settings > summary {
-  cursor: pointer;
-  padding-block: 0.55rem;
-  font-weight: 600;
-}
-.encounter-settings .training-option select {
-  min-height: 2.75rem;
-  min-width: 4rem;
-}
-.encounter-settings .training-option {
-  font-size: 0.93rem;
-  margin-bottom: 0.4rem;
-}
 .encounter-input {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
 }
-.encounter-input input {
-  width: 5rem;
-  min-height: 2.75rem;
-  padding: 0.3rem 0.5rem;
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-.encounter-input .btn {
-  min-height: 2.75rem;
-}
-.review-filters .segmented button {
-  padding-inline: 0.6rem;
-}
 /* Focused only to start the keyboard at the board, like the stage. */
 .review-stage:focus, .review-filters:focus, .review-stage .analysis-panel:focus {
   outline: none;
-}
-.review-books .segmented button[aria-pressed=true] {
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: var(--shadow);
 }
 .book-list {
   max-height: 10rem;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.review-filters details > summary {
+  padding-block: 0.5rem;
+}
 .review-filters p {
   margin: 0;
-}
-.review-filters .check {
-  min-height: 2.25rem;
-  margin: 0;
-  cursor: pointer;
-}
-.account-card .check {
-  font-weight: 650;
 }
 .account-name {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.5rem;
 }
-.account-name input {
-  min-width: 0;
-  font-size: 16px;
-  padding-inline: 0.6rem;
-}
-.account-name .btn {
-  min-height: 2.75rem;
-  padding-inline: 0.75rem;
-}
 /* Under the username: the dates that count, drawn as a field to open, and the saved games' options. */
 .account-tools {
   display: flex;
   gap: 0.4rem;
 }
+/* The dates take the row's width, with their chevron at its end. */
 .date-field {
   flex: 1;
   min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: 2.25rem;
-  padding: 0.3rem 0.6rem;
-  font: inherit;
-  font-size: 0.86rem;
+  font-weight: 450;
   font-variant-numeric: tabular-nums;
-  text-align: left;
-  color: var(--text);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  cursor: pointer;
 }
-.date-field > span {
+.date-field .mantine-Button-label {
   flex: 1;
-  min-width: 0;
 }
-.date-field > svg {
-  flex: none;
-  color: var(--muted);
-}
-.date-field:hover, .date-field[aria-expanded='true'] {
-  border-color: var(--muted);
-}
-.date-field[aria-expanded='true'] .date-chevron {
-  transform: rotate(180deg);
-}
-.account-more {
-  min-width: 2.25rem;
-  padding-inline: 0.5rem;
-  font-size: 1rem;
-  line-height: 1;
-}
-.account-more[aria-expanded='true'] {
-  border-color: var(--muted);
+.account-card > .game-summary .mantine-Checkbox-label {
+  font-weight: 650;
 }
 .account-manage {
   display: grid;
   justify-items: start;
   gap: 0.45rem;
 }
-.account-card summary {
-  cursor: pointer;
-}
 /* Several accounts per site (Advanced settings). */
-.account-card .game-summary .account-remove {
-  margin-left: auto;
-}
-.account-remove, .account-add {
-  min-height: 2.75rem;
-  padding-inline: 0.75rem;
-}
-.account-add {
-  justify-self: start;
-}
 .account-number {
   font-weight: 500;
 }
@@ -312,22 +210,11 @@
   padding-top: 0.35rem;
   border-top: 1px solid var(--border);
 }
-.account-options .check {
-  min-height: 2.75rem;
-  align-items: center;
-  font-size: 0.93rem;
-  font-weight: 650;
-}
 .account-window .game-query {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-block: 0.5rem;
   column-gap: 0.4rem;
   font-size: 0.88rem;
-}
-.account-window .game-query input {
-  padding-inline: 0.25rem;
-  min-width: 0;
-  width: 100%;
 }
 .games-hub .game-summary-card > .game-summary {
   flex: 0 1 auto;
@@ -340,15 +227,8 @@
   .review-workspace[data-below] .review-filters {
     order: 1;
   }
-  .start:has(.review-workspace) > .app-head {
-    padding: 0.65rem 0.85rem;
-    gap: 0.35rem 0.65rem;
-  }
   .review-filters {
     scroll-margin-block: 0.7rem;
-  }
-  .review-filters .check {
-    min-height: 2.75rem;
   }
   .start-main.games-hub:has(.review-workspace) .setup-actions {
     justify-content: space-between;
@@ -356,13 +236,6 @@
   }
 }
 @media (max-width: 560px) {
-  .app-head {
-    padding-inline: 0.85rem;
-  }
-  .app-head .tabs a {
-    padding-inline: 0.65rem;
-    text-align: center;
-  }
   .games-hub .setup-title {
     flex-basis: 100%;
   }
@@ -375,18 +248,8 @@
   .start-main.games-hub:has(.review-workspace) .setup-actions > a {
     flex-basis: 100%;
   }
-  .games-hub .game-mode label {
-    padding-inline: 0.5rem;
-    gap: 0.3rem;
-  }
-  .review-filters .card {
-    padding: 0.8rem;
-  }
 }
 @media (max-width: 370px) {
-  .app-head .tabs a {
-    padding-inline: 0.35rem;
-  }
   .account-window .game-query {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -415,20 +278,11 @@
   background: var(--surface-2);
   font-size: 0.85rem;
 }
-.deviation-engine .btn,
-.deviation-engine select {
-  min-height: 2.25rem;
-}
 .score-progress {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
   font-variant-numeric: tabular-nums;
-}
-.score-progress progress {
-  width: 5rem;
-  height: 0.45rem;
-  accent-color: var(--accent);
 }
 .mistake-rule {
   position: relative;
@@ -491,12 +345,6 @@
   border-top: 1px solid var(--border);
   padding-top: 0.7rem;
 }
-.add-response > summary {
-  width: fit-content;
-  color: var(--accent-strong);
-  font-weight: 550;
-  cursor: pointer;
-}
 .add-response form {
   display: grid;
   gap: 0.55rem;
@@ -508,20 +356,6 @@
   padding: 0;
   display: grid;
   gap: 0.1rem;
-}
-.dev-choices .check {
-  min-height: 2.5rem;
-  margin: 0;
-  gap: 0.45rem;
-  cursor: pointer;
-}
-.dev-move-input {
-  font-size: 16px;
-  min-height: 2.5rem;
-  padding-inline: 0.6rem;
-}
-.add-response .training-option select {
-  min-height: 2.5rem;
 }
 .add-response p {
   margin: 0.45rem 0 0;

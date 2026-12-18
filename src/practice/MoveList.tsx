@@ -1,3 +1,4 @@
+import { Button, SegmentedControl } from '@mantine/core'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Repertoire } from '../repertoire'
 import { moveText, shortLineText } from '../ui/format'
@@ -21,11 +22,7 @@ const ROW = 32
 const OVERSCAN = 8
 
 const LABEL: Record<MoveStatus, string> = { due: 'Due', new: 'New', learned: 'Up to date' }
-const STARTS = [
-  [undefined, 'Use settings'],
-  ['skip', 'Direct'],
-  ['play', 'Warm-up'],
-] as const
+const STARTS = [{ value: '', label: 'Use settings' }, { value: 'skip', label: 'Direct' }, { value: 'play', label: 'Warm-up' }]
 
 export function MoveList({ deck, progress, rep, onStudy, onStart }: Props) {
   const [open, setOpen] = useState(false)
@@ -61,27 +58,18 @@ export function MoveList({ deck, progress, rep, onStudy, onStart }: Props) {
             <span>
               Browse moves <span className="muted">({deck.length.toLocaleString()})</span>
             </span>
-            <span aria-hidden="true">{open ? '▾' : '▸'}</span>
           </button>
         )}
-        <button className="btn small" aria-haspopup="dialog" onClick={() => onStudy('explore')}>
+        <Button size="sm" aria-haspopup="dialog" onClick={() => onStudy('explore')}>
           Explore lines
-        </button>
+        </Button>
       </div>
       {open && deck.length > 0 && (
         <>
-          <div className="move-start" role="group" aria-label="How to start the selected move">
+          <div className="move-start">
             <span>For this move only</span>
-            {STARTS.map(([mode, label]) => (
-              <button
-                key={label}
-                className={'chip' + (start === mode ? ' on' : '')}
-                aria-pressed={start === mode}
-                onClick={() => setStart(mode)}
-              >
-                {label}
-              </button>
-            ))}
+            <SegmentedControl aria-label="How to start the selected move" data={STARTS} value={start ?? ''}
+              onChange={(mode) => setStart((mode || undefined) as StartOverride | undefined)} />
           </div>
           <div className="ol-scroll" ref={box} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
             <ol style={{ height: deck.length * ROW }}>

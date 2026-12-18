@@ -5,6 +5,7 @@
 // the moves from your games. Viewing, playing and scoring never change a repertoire. Adding a
 // response is a separate, confirmed step (see addResponse.ts).
 
+import { Button, Radio, TextInput } from '@mantine/core'
 import { Chess, type Move } from 'chess.js'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
@@ -15,7 +16,10 @@ import { getLive, type PNode, type Repertoire } from '../repertoire'
 import { StaleDataError } from '../storage/kv'
 import { store, type PracticeSettings, type Slot } from '../storage/slots'
 import type { BoardArrow } from '../ui/Board'
+import { Choice } from '../ui/Choice'
 import { ask } from '../ui/dialogs'
+import { PositionNav } from '../ui/PositionNav'
+import { ProgressBar } from '../ui/ProgressBar'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Tip } from '../ui/Tip'
 import { AdditionError, applyAddition, planAddition, type AdditionPlan, type Note } from './addResponse'
@@ -45,7 +49,7 @@ import {
 } from './opponentDeviations'
 import { useScoreDepth } from './ReviewOptions'
 import {
-  dateRange, gameDay, gameLabel, LoadingLabel, PositionCard, PositionDiagram, PositionNav, quizSequence, RankingCard,
+  dateRange, gameDay, gameLabel, LoadingLabel, PositionCard, PositionDiagram, quizSequence, RankingCard,
   RecentEncounters, showRow, StartingBoard, usePositionKeys,
 } from './reviewParts'
 import { playFor, unlockFor } from './sound'
@@ -399,8 +403,8 @@ function MistakeBoard({
   }
 
   const nav = (
-    <PositionNav label={<>Position {index + 1} of {total}</>} positionKey={position.key} index={index} last={last}
-      onSelect={onSelect} />
+    <PositionNav label={`Position ${index + 1} of ${total}`} positionKey={position.key}
+      onPrev={index > 0 ? () => onSelect(index - 1) : undefined} onNext={last ? undefined : () => onSelect(index + 1)} />
   )
 
   if (quiz) {
@@ -655,7 +659,6 @@ function ScoreStatus({ total, left, paused, depth, onDepth, onPause, onResume }:
   onDepth(depth: number): void; onPause(): void; onResume(): void
 }) {
   const engine = useAnalysis()
-  const depthId = useId()
   const scored = total - left
   const phase = engine.status === 'failed' ? 'Stockfish couldn’t start.'
     : !left ? 'All scored'
@@ -666,19 +669,14 @@ function ScoreStatus({ total, left, paused, depth, onDepth, onPause, onResume }:
     <div className="deviation-engine">
       <span role="status">{phase}</span>
       <span className="score-progress muted small">
-        <progress value={scored} max={total} aria-label="Positions scored" /> {scored} / {total}
+        <ProgressBar label="Positions scored" value={scored} max={total} /> {scored} / {total}
       </span>
       {engine.status === 'failed' ? (
-        <button className="btn" onClick={() => engine.retry()}>Retry</button>
+        <Button size="sm" onClick={() => engine.retry()}>Retry</Button>
       ) : left > 0 && (
-        paused ? <button className="btn" onClick={onResume}>Resume</button> : <button className="btn" onClick={onPause}>Stop</button>
+        paused ? <Button size="sm" onClick={onResume}>Resume</Button> : <Button size="sm" onClick={onPause}>Stop</Button>
       )}
-      <label htmlFor={depthId} className="small">
-        Depth{' '}
-        <select id={depthId} value={depth} onChange={(e) => onDepth(Number(e.target.value))}>
-          {SCORE_DEPTHS.map((d) => <option key={d} value={d}>{d}</option>)}
-        </select>
-      </label>
+      <Choice label="Depth" value={depth} options={SCORE_DEPTHS.map((d) => [d, String(d)] as const)} change={onDepth} />
     </div>
   )
 }
@@ -776,45 +774,30 @@ function AddResponse({ fen, entries, color, best, moves, parts, onAdded }: {
           void add()
         }}>
           {entries.length > 1 && (
-            <label className="training-option small">
-              After
-              <select value={entryIndex} disabled={busy} onChange={(e) => {
-                setEntryIndex(Number(e.target.value))
+            <Choice label="After" value={entryIndex} disabled={busy} options={entries.map(({ value }, i) => [i, moveText(value.played)] as const)}
+              change={(i) => {
+                setEntryIndex(i)
                 setPartIndex(0)
-              }}>
-                {entries.map(({ value }, i) => (
-                  <option key={i} value={i}>{moveText(value.played)}</option>
-                ))}
-              </select>
-            </label>
+              }} />
           )}
           <fieldset className="dev-choices" disabled={busy}>
             <legend className="small muted">Your move after {moveText(entry.played)}</legend>
             {choices.map((c) => (
-              <label key={c.san} className="check">
-                <input type="radio" name={formId} checked={pick === c.san} onChange={() => setPick(c.san)} />
-                {c.san} <span className="muted small">{c.label}</span>
-              </label>
+              <Radio key={c.san} className="check" name={formId} checked={pick === c.san} onChange={() => setPick(c.san)}
+                label={<>{c.san} <span className="muted small">{c.label}</span></>} />
             ))}
-            <label className="check">
-              <input type="radio" name={formId} checked={pick === ''} onChange={() => setPick('')} />
-              Another move
-            </label>
+            <Radio className="check" name={formId} checked={pick === ''} onChange={() => setPick('')} label="Another move" />
             {pick === '' && (
-              <input className="dev-move-input" aria-label={'Move for ' + sideName(color)} placeholder="Type a move"
+              <TextInput aria-label={'Move for ' + sideName(color)} placeholder="Type a move"
                 autoComplete="off" autoCapitalize="off" spellCheck={false} value={typed}
                 onChange={(e) => setTyped(e.target.value)} />
             )}
           </fieldset>
           {targets.length > 1 ? (
-            <label className="training-option small">
-              Repertoire
-              <select value={partIndex} disabled={busy} onChange={(e) => setPartIndex(Number(e.target.value))}>
-                {targets.map((p, i) => <option key={p.slot.id ?? 'legacy'} value={i}>{p.name}</option>)}
-              </select>
-            </label>
+            <Choice label="Repertoire" value={partIndex} disabled={busy} options={targets.map((p, i) => [i, p.name] as const)}
+              change={(i) => setPartIndex(i)} />
           ) : <p className="small muted">Repertoire: {part.name}</p>}
-          <button className="btn" disabled={busy}>{busy ? 'Checking…' : 'Add to repertoire…'}</button>
+          <Button type="submit" disabled={busy}>{busy ? 'Checking…' : 'Add to repertoire…'}</Button>
         </form>
       )}
       {message && <p className={message.error ? 'error' : 'muted'} role={message.error ? 'alert' : 'status'}>{message.text}</p>}

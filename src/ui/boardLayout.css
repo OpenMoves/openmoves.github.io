@@ -55,7 +55,6 @@
   }
 
   /* One compact row on every page. */
-  .app-head,
   .topbar {
     height: var(--page-head);
     flex-wrap: nowrap;
@@ -63,15 +62,11 @@
     padding: 0 1rem;
     border-bottom: 1px solid var(--border);
   }
-  :is(.app-head, .topbar) > .brand {
+  .topbar > .brand {
     flex: none;
   }
   .topbar .tabs a {
     white-space: nowrap;
-  }
-  .review .top-actions .btn {
-    padding: 0.3rem 0.7rem;
-    font-size: 0.88rem;
   }
 
   /* An evaluation bar sits in the gap right of the board, so turning it on never shrinks it. */
@@ -89,14 +84,6 @@
 
   /* ---- Reduce: plain rows under the board, like Review's, compact enough for a laptop's
      window: the count and buttons, the progress, then the settings. */
-  .review > .review-main > .board-col > .nav {
-    gap: 0.45rem;
-    padding: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
-  }
   .review > .review-main > .board-col > .board-wrap {
     width: 100%;
     min-width: 0;
@@ -224,9 +211,6 @@
   :is(.study-side, .reduce-side) .setup-title h1 {
     font-size: 1.4rem;
   }
-  .games-hub > .review-workspace > .review-side > .comparison-mode {
-    width: auto;
-  }
   .games-hub > .review-workspace > .review-stage {
     grid-column: 2 / 4;
     gap: 0.75rem;
@@ -351,10 +335,6 @@
     width: 100%;
     min-width: 0;
   }
-  .review > .review-main > .reduce-side {
-    grid-column: 2;
-    grid-row: 1;
-  }
   .review > .review-main > .panel-col {
     grid-column: 2;
     grid-row: 2 / -1;
@@ -372,36 +352,6 @@
        moves, buttons and panels follow below, and the page scrolls to them, as on Lichess. */
     --board-room: 8.25rem;
   }
-
-  /* Both kinds of header take two rows on a board page, at the same height, so every board
-     starts at the same place. */
-  .start:has(.departure-board) > .app-head {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas: "brand . data" "tabs tabs tabs";
-    align-items: center;
-    align-content: center;
-    min-height: 7.5rem;
-    padding: 0.5rem 0.85rem;
-    gap: 0.35rem 0.65rem;
-  }
-  .start:has(.departure-board) > .app-head > .brand {
-    grid-area: brand;
-  }
-  .start:has(.departure-board) > .app-head > .tabs {
-    grid-area: tabs;
-    justify-self: start;
-  }
-  .start:has(.departure-board) > .app-head > .data-entry {
-    grid-area: data;
-  }
-  .topbar {
-    min-height: 7.5rem;
-    align-content: center;
-    padding-block: 0.5rem;
-    row-gap: 0.35rem;
-  }
-
   .trainer > .drill-grid {
     grid-template-columns: minmax(0, 600px);
     padding: 0 var(--page-gutter) 1rem;
@@ -529,8 +479,5 @@
   /* Reduce: the board and its navigation, the repertoire, then the Evaluation and the moves. */
   .review > .review-main > .board-col {
     order: -2;
-  }
-  .review > .review-main > .reduce-side {
-    order: -1;
   }
 }

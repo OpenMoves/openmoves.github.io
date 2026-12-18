@@ -1,0 +1,138 @@
+/* The few places where Mantine's controls differ from its own look, on every page. Its sizes:
+   Button xs sits in a row, sm in a toolbar or a card's corner, md is the usual one. */
+.mantine-Button-root {
+  --button-height-xs: 1.6rem;
+  --button-height-sm: 2.1rem;
+  --button-height-md: 2.55rem;
+  --button-padding-x-xs: 0.55rem;
+  --button-padding-x-sm: 0.7rem;
+  --button-padding-x-md: 0.9rem;
+  flex: none;
+  max-width: 100%;
+}
+.mantine-Button-label {
+  gap: 0.4em;
+}
+/* The same button, faded. */
+.mantine-Button-root:is(:disabled, [data-disabled]) {
+  opacity: 0.45;
+  border: var(--button-bd);
+  background: var(--button-bg);
+  color: var(--button-color);
+  cursor: default;
+}
+.mantine-SegmentedControl-root {
+  --sc-color: var(--surface);
+  --sc-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  max-width: 100%;
+  padding: 3px;
+  background: var(--surface-2);
+}
+/* Options as wide as their names need, so that a long one isn't cut. */
+.mantine-SegmentedControl-control {
+  flex: 1 1 auto;
+}
+.mantine-Input-wrapper {
+  --input-height-sm: 2.1rem;
+  --input-height-md: 2.55rem;
+}
+.mantine-NativeSelect-input {
+  font-variant-numeric: tabular-nums;
+}
+.mantine-InputWrapper-label {
+  font-weight: 600;
+}
+.mantine-Checkbox-input,
+.mantine-Radio-radio {
+  border-color: var(--faint);
+}
+.mantine-Checkbox-icon,
+.mantine-Radio-icon {
+  color: var(--on-accent);
+}
+:is(.mantine-Checkbox-body, .mantine-Switch-body, .mantine-Radio-body) {
+  align-items: center;
+  min-height: 1.8rem;
+}
+:is(.mantine-Checkbox-label, .mantine-Switch-label, .mantine-Radio-label) {
+  --label-offset-start: 0.5rem;
+}
+:is(.mantine-Checkbox-labelWrapper, .mantine-Switch-labelWrapper, .mantine-Radio-labelWrapper) {
+  font-size: inherit;
+}
+.mantine-Tooltip-tooltip {
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+.mantine-Menu-item {
+  min-height: 2.5rem;
+}
+
+/* Fingers: bigger targets, and 16px text fields, which iOS doesn't zoom into. */
+@media (max-width: 800px), (pointer: coarse) {
+  .mantine-Button-root {
+    --button-height-sm: 2.4rem;
+    --button-height-md: 2.75rem;
+  }
+  .mantine-Input-wrapper {
+    --input-height-sm: 2.4rem;
+    --input-height-md: 2.75rem;
+  }
+  .mantine-Input-input {
+    font-size: 16px;
+  }
+  .mantine-SegmentedControl-label {
+    padding-block: 0.4rem;
+  }
+  .mantine-Checkbox-root {
+    --checkbox-size: 1.2rem;
+  }
+  :is(.mantine-Checkbox-body, .mantine-Radio-body) {
+    min-height: 44px;
+  }
+}
+
+/* ---- sections that fold ------------------------------------------------------------- */
+
+summary,
+.outline-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-weight: 600;
+  list-style: none;
+}
+.outline-head {
+  padding: 0.75rem 1.1rem;
+  border: 0;
+  background: none;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+:is(summary, .outline-head)::after {
+  content: '';
+  flex: none;
+  width: 0.42rem;
+  height: 0.42rem;
+  margin: 0 0.3rem 0.2rem;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+  transition: transform 0.12s;
+}
+details[open] > summary::after,
+.outline-head[aria-expanded='true']::after {
+  transform: translateY(0.2rem) rotate(225deg);
+}
+:is(summary, .outline-head):hover {
+  color: var(--accent-strong);
+}

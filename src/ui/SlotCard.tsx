@@ -1,3 +1,4 @@
+import { Button, TextInput } from '@mantine/core'
 import { useEffect, useId, useState, type DragEvent } from 'react'
 import { removeSlot, useSlotInfos, useSlotUpload } from '../pages/actions'
 import type { Color } from '../pgn/types'
@@ -6,6 +7,7 @@ import { navigate } from '../router'
 import type { Slot } from '../storage/keys'
 import { renameSlot, SIDES, store, type SlotInfo, type Tool } from '../storage/slots'
 import { ImportPanel } from './ImportPanel'
+import { ProgressBar } from './ProgressBar'
 import { RepertoireMenu } from './RepertoireMenu'
 import { formatSize, plural, repertoireName, sideName, timeAgo } from './format'
 import './studyList.css'
@@ -52,9 +54,9 @@ function LibraryError({ reduced, study, onRetry }: { reduced?: boolean; study?: 
   return (
     <div className="read-error" role="alert">
       {reduced ? 'Couldn’t load reduced copies.' : study ? 'Couldn’t load your Study repertoires.' : 'Couldn’t read your repertoires.'}
-      <button className="btn" onClick={onRetry}>
+      <Button onClick={onRetry}>
         Retry
-      </button>
+      </Button>
     </div>
   )
 }
@@ -143,9 +145,9 @@ function SlotCard({ tool, color, files, reduced, study, refresh }: Props) {
         </svg>
         <h2>{sideName(color)}</h2>
         {!!files?.length && !replace && !busy && (
-          <button className="btn small" aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>
+          <Button size="sm" aria-expanded={adding} onClick={() => (adding ? close() : setAdding(true))}>
             {adding ? 'Cancel' : '+ Add repertoire'}
-          </button>
+          </Button>
         )}
       </header>
       {files === undefined && (
@@ -207,14 +209,14 @@ function StudyList({ files, disabled }: { files: SlotInfo[]; disabled: boolean }
               </div>
             </div>
             <div className="row-actions">
-              <button
-                className="btn small primary"
+              <Button
+                size="sm" variant="filled"
                 disabled={disabled}
                 aria-label={'Reduce ' + name}
                 onClick={() => navigate({ page: 'reduce', ...info.slot, editPractice: true })}
               >
                 Reduce →
-              </button>
+              </Button>
             </div>
           </article>
         )
@@ -272,16 +274,15 @@ function SavedFile({
             void save()
           }}
         >
-          <input
-            type="text"
+          <TextInput
             autoFocus
             aria-label="Repertoire name"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
-          <button className="btn small primary" disabled={disabled || !name.trim()}>
+          <Button type="submit" variant="filled" disabled={disabled || !name.trim()}>
             Save
-          </button>
+          </Button>
           <button
             type="button"
             className="link small"
@@ -302,22 +303,22 @@ function SavedFile({
       {tool === 'reduce' ? <ReviewLine info={info} /> : <PracticeLine info={info} />}
       {name === null && (
         <div className="row-actions">
-          <button
-            className="btn small primary"
+          <Button
+            size="sm" variant="filled"
             disabled={disabled}
             onClick={() => navigate({ page: tool, ...info.slot })}
           >
             {tool === 'practice' ? 'Study →' : info.review ? 'Continue →' : 'Review →'}
-          </button>
+          </Button>
           {tool === 'practice' && (
             <>
-              <button className="btn small" disabled={disabled} onClick={() => navigate({ page: 'games', ...info.slot })}>
+              <Button size="sm" disabled={disabled} onClick={() => navigate({ page: 'games', ...info.slot })}>
                 Review mistakes
-              </button>
-              <button className="btn small" disabled={disabled}
+              </Button>
+              <Button size="sm" disabled={disabled}
                 onClick={() => navigate({ page: 'reduce', ...info.slot, editPractice: true })}>
                 Reduce
-              </button>
+              </Button>
             </>
           )}
           <RepertoireMenu
@@ -342,22 +343,13 @@ function SavedFile({
 function ReviewLine({ info }: { info: SlotInfo }) {
   const r = info.review
   if (!r) return null
-  const pct = r.branches ? (r.reviewed / r.branches) * 100 : 100
   return (
     <>
       <p className="slot-stats">
         {r.reviewed.toLocaleString()} of {plural(r.branches, 'position')} viewed · {r.lines.toLocaleString()} of{' '}
         {plural(r.originalLines, 'line')} kept
       </p>
-      <div
-        className="progress"
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={r.branches}
-        aria-valuenow={r.reviewed}
-      >
-        <div style={{ width: `${pct}%` }} />
-      </div>
+      <ProgressBar label="Positions viewed" value={r.reviewed} max={r.branches} />
     </>
   )
 }

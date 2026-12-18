@@ -1,3 +1,4 @@
+import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { START_FEN, type Color } from '../pgn/types'
@@ -10,7 +11,8 @@ import { QuizTurn, type QuizVerdict } from './GameQuiz'
 import { AnalysisTurn } from './Trainer'
 import type { DepartureGroup } from './departures'
 import type { CheckedGame, GameCheck } from './gameCheck'
-import { dateRange, gameDay, PositionCard, PositionDiagram, PositionNav, RankingCard, showRow, usePositionKeys } from './reviewParts'
+import { dateRange, gameDay, PositionCard, PositionDiagram, RankingCard, showRow, usePositionKeys } from './reviewParts'
+import { PositionNav } from '../ui/PositionNav'
 import { unlockFor } from './sound'
 
 interface Props {
@@ -135,7 +137,7 @@ export function DepartureBoard({
       {children || (
         <>
           <PositionNav label={retired ? 'Unranked' : `Position ${index + 1} of ${groups.length}`} positionKey={group.key}
-            index={index} last={last} onSelect={select} />
+            onPrev={index > 0 ? () => select(index - 1) : undefined} onNext={last ? undefined : () => select(index + 1)} />
           {quiz ? (
             <QuizTurn
               key={group.key + '/' + attempt}
@@ -218,7 +220,7 @@ export function DepartureBoard({
                           </button>
                         ))}
                       </div>
-                      <button className="btn practice-position" onClick={onPractice}>Practice this position</button>
+                      <Button className="practice-position" onClick={onPractice}>Practice this position</Button>
                     </>
                   )}
                 </PositionCard>

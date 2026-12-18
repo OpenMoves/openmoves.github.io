@@ -99,7 +99,6 @@ export function Outline({ rep, branches, current, order, onJump }: Props) {
         <span>
           Positions <span className="muted">({branches.length.toLocaleString()})</span>
         </span>
-        <span aria-hidden="true">{open ? '▾' : '▸'}</span>
       </button>
       {open && (
         <div className="ol-scroll" ref={box} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>

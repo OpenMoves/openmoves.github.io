@@ -2,6 +2,7 @@
 // prepared move stays hidden until you answer or ask for it. Unscored: no
 // progress callback is mounted here, so the Study schedule never changes.
 
+import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
@@ -122,20 +123,20 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
                 </p>
                 <div className="row-actions session-actions">
                   {missed.length > 0 && (
-                    <button className="btn primary" autoFocus onClick={() => restart(missed, true)}>
+                    <Button variant="filled" autoFocus onClick={() => restart(missed, true)}>
                       Retry {plural(missed.length, 'missed position')} →
-                    </button>
+                    </Button>
                   )}
-                  <button
-                    className={missed.length ? 'btn' : 'btn primary'}
+                  <Button
+                    variant={missed.length ? 'default' : 'filled'}
                     autoFocus={!missed.length}
                     onClick={() => restart(positions.map((p) => p.key), false)}
                   >
                     New round · {plural(positions.length, 'position')} →
-                  </button>
-                  <button className="btn ghost" onClick={onExit}>
+                  </Button>
+                  <Button variant="subtle" onClick={onExit}>
                     Back to Learn
-                  </button>
+                  </Button>
                 </div>
               </>
             ) : (
@@ -147,9 +148,9 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
                     : `No ${sideName(color)} moves in this selection. Choose a deeper max depth or other chapters in Learn.`}
                 </p>
                 <div className="row-actions">
-                  <button className="btn primary" autoFocus onClick={onExit}>
+                  <Button variant="filled" autoFocus onClick={onExit}>
                     Back to Learn
-                  </button>
+                  </Button>
                 </div>
               </>
             )}
@@ -307,23 +308,23 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
           )}
           <div className="row-actions">
             {state.kind === 'ask' && (
-              <button className="btn" onClick={show}>
+              <Button onClick={show}>
                 Show answer
-              </button>
+              </Button>
             )}
             {state.kind === 'wrong' && (
               <>
-                <button className="btn primary" autoFocus={typing} onClick={() => setState({ kind: 'ask' })}>
+                <Button variant="filled" autoFocus={typing} onClick={() => setState({ kind: 'ask' })}>
                   Try again
-                </button>
-                <button className="btn" onClick={show}>
+                </Button>
+                <Button onClick={show}>
                   Show answer
-                </button>
+                </Button>
               </>
             )}
             {state.kind !== 'ask' && (
               <NextButton
-                className={state.kind === 'wrong' ? 'btn' : 'btn primary'}
+                variant={state.kind === 'wrong' ? 'default' : 'filled'}
                 autoFocus={typing && state.kind === 'right'}
                 onClick={(event) => onNext(event)}
               >

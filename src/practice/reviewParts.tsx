@@ -2,6 +2,7 @@
 // of one game in a list, and the parts that My deviations and Opponent deviations both use: the
 // ranking, its keys and quiz order, the board with the card beside it, and the recent encounters.
 
+import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
 import { useEffect, useEffectEvent, type ReactNode, type Ref, type RefObject } from 'react'
 import type { EvalArea } from '../engine/evaluation'
@@ -10,7 +11,7 @@ import type { PracticeSettings } from '../storage/slots'
 import { Arrow, Board, type BoardArrow } from '../ui/Board'
 import { BoardEngine, BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
-import { NextButton, plainKey } from '../ui/NextButton'
+import { plainKey } from '../ui/NextButton'
 import { MoveEntry, type KeyboardEntry } from './Continuation'
 import type { CheckedGame, GameRow } from './gameCheck'
 import { providers } from './gameSources'
@@ -53,24 +54,6 @@ export function StartingBoard({ color, settings, notices, actions, children }: {
   )
 }
 
-/** Previous and Next above the board. `label` says where you are, such as "Position 2 of 5". */
-export function PositionNav({ label, positionKey, index, last, onSelect }: {
-  label: ReactNode; positionKey: string; index: number; last: boolean; onSelect(index: number): void
-}) {
-  return (
-    <div className="position-nav">
-      <button className="btn" aria-label="Previous position" aria-disabled={index <= 0} onClick={() => onSelect(index - 1)}>
-        ← Prev
-      </button>
-      <strong aria-live="polite">{label}</strong>
-      <NextButton positionKey={positionKey} className={last ? 'btn' : 'btn primary'} aria-label="Next position"
-        aria-disabled={last} onClick={last ? undefined : () => onSelect(index + 1)}>
-        Next →
-      </NextButton>
-    </div>
-  )
-}
-
 /**
  * The board with its arrows (none drawn for null) and its Evaluation, whose details go to `slot`
  * on wide layouts. A tap or key press on it starts audio (`onSound`).
@@ -99,9 +82,9 @@ export function PositionDiagram({ area, fen, color, label, board, arrows, slot, 
 
 function ArrowSwitch({ on, onToggle }: { on: boolean; onToggle(): void }) {
   return (
-    <button className="link arrow-switch" aria-pressed={on} onClick={onToggle}>
+    <Button size="sm" variant={on ? 'light' : 'default'} className="arrow-switch" aria-pressed={on} onClick={onToggle}>
       <span aria-hidden="true">↗</span> Arrows
-    </button>
+    </Button>
   )
 }
 
@@ -135,7 +118,7 @@ export function PositionCard({ className, tools, arrows, feedback, done, doneNot
       {done ? (
         <>
           {doneNote}
-          <button className="btn" onClick={onReplay}>Play again</button>
+          <Button onClick={onReplay}>Play again</Button>
         </>
       ) : <MoveEntry entry={entry} fen={fen} busy={busy} onPlay={onPlay} />}
       {children}

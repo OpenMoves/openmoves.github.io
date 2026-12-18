@@ -1,3 +1,4 @@
+import { Button } from '@mantine/core'
 import { useMemo } from 'react'
 import type { Color } from '../pgn/types'
 import { conflicts, routeTo, totals, visibleBranches, type Decision, type PNode, type Repertoire } from '../repertoire'
@@ -73,9 +74,9 @@ export function DonePanel({ rep, color, version, unreviewed, onRestart, onNextUn
         </div>
       )}
       <div className="row-actions">
-        <button className="btn" onClick={onRestart}>
+        <Button onClick={onRestart}>
           First position
-        </button>
+        </Button>
       </div>
     </div>
   )

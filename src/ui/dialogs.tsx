@@ -1,7 +1,9 @@
 // Questions that need an answer before something is replaced or deleted. `ask` can be
 // called from anywhere; the one <DialogHost/> in the app shows the question.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Button } from '@mantine/core'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Dialog } from './Dialog'
 
 export interface Choice {
   id: string
@@ -16,12 +18,13 @@ export interface Question {
   choices: Choice[]
 }
 
-type Pending = { q: Question; resolve: (id: string | null) => void }
+type Pending = { key: number; q: Question; resolve: (id: string | null) => void }
 
 let show: ((p: Pending) => void) | null = null
+let asked = 0
 
 export function ask(q: Question): Promise<string | null> {
-  return new Promise((resolve) => (show ? show({ q, resolve }) : resolve(null)))
+  return new Promise((resolve) => (show ? show({ key: ++asked, q, resolve }) : resolve(null)))
 }
 
 export async function confirm(opts: { title: string; body: ReactNode; ok: string; danger?: boolean }): Promise<boolean> {
@@ -38,8 +41,7 @@ export async function confirm(opts: { title: string; body: ReactNode; ok: string
 
 export function DialogHost() {
   const [queue, setQueue] = useState<Pending[]>([])
-  const ref = useRef<HTMLDialogElement>(null)
-  const current = queue[0] ?? null
+  const current = queue[0]
 
   useEffect(() => {
     show = (p) => setQueue((q) => [...q, p])
@@ -48,45 +50,20 @@ export function DialogHost() {
     }
   }, [])
 
-  useEffect(() => {
-    const d = ref.current
-    if (current && d && !d.open) d.showModal()
-  }, [current])
-
+  if (!current) return null
   const answer = (id: string | null) => {
-    if (!current) return
     current.resolve(id)
-    ref.current?.close()
     setQueue((q) => q.slice(1))
   }
-
-  if (!current) return null
   return (
-    <dialog
-      ref={ref}
-      className="dialog ask"
-      aria-labelledby="ask-title"
-      onCancel={(e) => {
-        e.preventDefault()
-        answer(null)
-      }}
-    >
-      <div className="dialog-inner">
-        <h2 id="ask-title">{current.q.title}</h2>
-        <div className="ask-body">{current.q.body}</div>
-        <footer className="dialog-foot">
-          {current.q.choices.map((c, i) => (
-            <button
-              key={c.id}
-              className={`btn ${c.kind ?? ''}`}
-              autoFocus={i === current.q.choices.length - 1}
-              onClick={() => answer(c.id)}
-            >
-              {c.label}
-            </button>
-          ))}
-        </footer>
-      </div>
-    </dialog>
+    <Dialog key={current.key} question title={current.q.title} onClose={() => answer(null)}
+      actions={current.q.choices.map((c, i) => (
+        <Button key={c.id} variant={c.kind === 'ghost' ? 'subtle' : c.kind ? 'filled' : 'default'}
+          color={c.kind === 'danger' ? 'red' : undefined} autoFocus={i === current.q.choices.length - 1} onClick={() => answer(c.id)}>
+          {c.label}
+        </Button>
+      ))}>
+      {current.q.body}
+    </Dialog>
   )
 }

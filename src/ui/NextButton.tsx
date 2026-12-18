@@ -1,3 +1,4 @@
+import { Button, type ButtonProps } from '@mantine/core'
 import { useEffect, useRef, type ComponentPropsWithoutRef } from 'react'
 
 const keys = ['ArrowRight', 'ArrowDown', ' ', 'Enter']
@@ -11,6 +12,11 @@ const interactive = [
 export function plainKey(event: KeyboardEvent) {
   return !event.defaultPrevented && !event.isComposing && event.keyCode !== 229 &&
     !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+}
+
+/** After a choice by mouse or touch, the keyboard shortcuts go back to the page. */
+export function releaseFocus(control: HTMLElement) {
+  if (!control.matches(':focus-visible')) control.blur()
 }
 
 // Focus can move to Finish or a fresh move field before the player
@@ -55,7 +61,7 @@ function shortcut(event: KeyboardEvent, button: HTMLButtonElement) {
   button.click()
 }
 
-type Props = ComponentPropsWithoutRef<'button'> & {
+type Props = ButtonProps & Omit<ComponentPropsWithoutRef<'button'>, keyof ButtonProps> & {
   suspended?: boolean
   positionKey?: string
 }
@@ -75,7 +81,7 @@ export function NextButton({ title = 'Next position', suspended, positionKey, ..
   }, [suspended])
 
   return (
-    <button type="button" {...props} ref={ref}
+    <Button {...props} ref={ref}
       aria-keyshortcuts="ArrowRight ArrowDown Space Enter"
       title={title + ' (→, ↓, Space or Enter)'}
       onKeyDown={e => {

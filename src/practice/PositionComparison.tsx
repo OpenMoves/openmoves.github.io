@@ -87,7 +87,7 @@ export function PositionComparison({ a, b, color, coordinates, onNext }: Props) 
               </div>
             ))}
           </dl>
-          <NextButton className="btn primary" onClick={onNext}>
+          <NextButton variant="filled" fullWidth onClick={onNext}>
             Next →
           </NextButton>
         </section>

@@ -1,6 +1,8 @@
+import { Button, Checkbox } from '@mantine/core'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { readPgnFile as readFileText } from '../load'
 import { store } from '../storage/slots'
+import { Choice } from '../ui/Choice'
 import { confirm } from '../ui/dialogs'
 import { plural } from '../ui/format'
 import { addPgnFile, pgnFileGames, readPgnFiles, removePgnFile, savePgnFile, type PgnGames, type SavedPgn } from './pgnFiles'
@@ -94,31 +96,24 @@ export function PgnFiles({ state }: { state: PgnState }) {
       {state.list.map(({ file, games, player }) => (
         <section key={file.id} className="card account-card pgn-card" aria-label={'PGN ' + file.name}>
           <div className="game-summary">
-            <label className="check">
-              <input type="checkbox" checked={file.included} onChange={(e) => state.change(file, { included: e.target.checked })} />
-              <span className="pgn-name">{file.name} <span className="small muted">{plural(file.games, 'game')}</span></span>
-            </label>
-            <button type="button" className="btn small account-remove" aria-label={'Delete ' + file.name}
+            <Checkbox className="check" checked={file.included} onChange={(e) => state.change(file, { included: e.target.checked })}
+              label={<span className="pgn-name">{file.name} <span className="small muted">{plural(file.games, 'game')}</span></span>} />
+            <Button size="sm" className="account-remove" aria-label={'Delete ' + file.name}
               onClick={() => void state.remove(file)}>
               Delete
-            </button>
+            </Button>
           </div>
           {file.included && (games instanceof Error ? <span role="alert" className="small error">{games.message}</span>
             : !games ? <span role="status" className="small">Reading games…</span>
             : !games.owner && (
-              <label className="game-player">
-                Your name in these games
-                <select value={player} onChange={(e) => state.change(file, { player: e.target.value })}>
-                  <option value="">Choose</option>
-                  {games.names.map((name) => <option key={name}>{name}</option>)}
-                </select>
-              </label>
+              <Choice label="Your name in these games" value={player} options={[['', 'Choose'], ...games.names.map((name) => [name, name] as const)]}
+                change={(player) => state.change(file, { player })} />
             ))}
         </section>
       ))}
-      <button type="button" className="btn pgn-upload" disabled={state.uploading} onClick={() => input.current?.click()}>
+      <Button className="pgn-upload" disabled={state.uploading} onClick={() => input.current?.click()}>
         {state.uploading ? 'Reading PGN…' : 'Upload PGN'}
-      </button>
+      </Button>
       <input ref={input} type="file" hidden multiple
         accept=".pgn,.txt,application/x-chess-pgn,application/vnd.chess-pgn,text/plain"
         onChange={(e) => {

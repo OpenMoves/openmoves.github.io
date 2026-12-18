@@ -1,4 +1,7 @@
+import { Button } from '@mantine/core'
 import { useEffect, useState } from 'react'
+// Before every other style: Mantine's, which any of ours may adjust.
+import { Theme } from './ui/theme'
 import { analysis } from './engine/analysis'
 import { DataPage, StaleBanner } from './pages/DataPage'
 import { GamesPage } from './pages/GamesPage'
@@ -37,7 +40,7 @@ export function App() {
   }, [route.page, route.color, route.id, route.editPractice])
 
   return (
-    <>
+    <Theme>
       <SkipLink />
       <PieceSprite />
       {!opened || opened === 'failed' || loading ? (
@@ -49,9 +52,9 @@ export function App() {
             ) : (
               <div className="read-error" role="alert">
                 Couldn’t open browser storage.
-                <button className="btn" onClick={() => setOpened(null)}>
+                <Button onClick={() => setOpened(null)}>
                   Retry
-                </button>
+                </Button>
               </div>
             )}
           </main>
@@ -76,6 +79,6 @@ export function App() {
         </>
       )}
       <DialogHost />
-    </>
+    </Theme>
   )
 }

@@ -1,3 +1,4 @@
+import { Button, Switch } from '@mantine/core'
 import { useMemo, useState } from 'react'
 import type { Color } from '../pgn/types'
 import {
@@ -103,46 +104,46 @@ export function BranchPanel({
             onMouseEnter={() => onHoverChild(c.id)}
             onMouseLeave={() => onHoverChild(null)}
           >
-            <button
+            <Switch
               className="cand-toggle"
-              role="switch"
-              aria-checked={c.enabled}
-              onClick={() => onToggle(c)}
+              checked={c.enabled}
+              onChange={() => onToggle(c)}
               onFocus={() => onHoverChild(c.id)}
               onBlur={() => onHoverChild(null)}
               title={`${c.enabled ? 'Switch off' : 'Switch on'} ${moveText(c)}${i < 9 ? ` (${i + 1})` : ''}`}
-            >
-              <span className="switch" aria-hidden="true">
-                <span />
-              </span>
-              <span className="cand-move">
-                {moveText(c)}
-                {nags.quality && <span className="nag">{nags.quality}</span>}
-              </span>
-              {nags.other && <span className="nag-other">{nags.other}</span>}
-              {similarFor(c).length > 0 && (
-                <span
-                  className="sim-pill"
-                  title={`You play this in ${plural(similarFor(c).length, 'similar position')}`}
-                >
-                  ≈ Same move
-                </span>
+              label={(
+                <>
+                  <span className="cand-move">
+                    {moveText(c)}
+                    {nags.quality && <span className="nag">{nags.quality}</span>}
+                  </span>
+                  {nags.other && <span className="nag-other">{nags.other}</span>}
+                  {similarFor(c).length > 0 && (
+                    <span
+                      className="sim-pill"
+                      title={`You play this in ${plural(similarFor(c).length, 'similar position')}`}
+                    >
+                      ≈ Same move
+                    </span>
+                  )}
+                </>
               )}
-            </button>
+            />
             <div className="cand-side">
               {evaluation && engine.status !== 'failed' && uciOf(c) && (
                 <EvalChip ev={evals[i]} quality={grades[i]} live={!result?.movesDone} />
               )}
               {i === 0 && node.moves.length > 1 && <span className="badge">Main line</span>}
-              <button
-                className={preferred[i] ? 'btn tiny engine-best' : 'btn tiny'}
+              <Button
+                size="xs"
+                variant={preferred[i] ? 'light' : 'default'}
                 aria-description={preferred[i] ? 'Stockfish’s top choice among these moves' : undefined}
                 onClick={() => onOnly(c)}
                 disabled={c.enabled && kept === 1}
                 title={`Keep only ${moveText(c)}${i < 9 ? ` (Shift+${i + 1})` : ''}`}
               >
                 Only this
-              </button>
+              </Button>
               {i < 9 && <kbd aria-hidden="true">{i + 1}</kbd>}
             </div>
             <div className="cand-body">
@@ -175,13 +176,13 @@ export function BranchPanel({
       {kept === 0 && came && <p className="warn">This line ends after {moveText(came)}.</p>}
 
       <div className="bulk">
-        <button className="btn small" onClick={() => onAll(true)} disabled={kept === node.moves.length} title="Keep all (A)">
+        <Button size="sm" onClick={() => onAll(true)} disabled={kept === node.moves.length} title="Keep all (A)">
           Keep all
-        </button>
-        <button className="btn small ghost" onClick={() => onAll(false)} disabled={kept === 0}>
+        </Button>
+        <Button size="sm" variant="subtle" onClick={() => onAll(false)} disabled={kept === 0}>
           Remove all
-        </button>
-        <button className="btn small ghost undo" onClick={onUndo} disabled={!canUndo} title="Undo the last change (U or Ctrl/⌘+Z)">
+        </Button>
+        <Button size="sm" variant="subtle" ml="auto" onClick={onUndo} disabled={!canUndo} title="Undo the last change (U or Ctrl/⌘+Z)">
           <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
             <path
               d="M7.5 5 3.5 9l4 4M4 9h7.5a4.5 4.5 0 0 1 0 9H9"
@@ -193,7 +194,7 @@ export function BranchPanel({
             />
           </svg>
           Undo
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -283,9 +284,9 @@ export function SimilarBox({
               ) : same ? (
                 <span className="similar-tag ok">✓ Kept</span>
               ) : (
-                <button className="btn tiny" onClick={() => onUse(here)}>
+                <Button size="xs" onClick={() => onUse(here)}>
                   Only this
-                </button>
+                </Button>
               )}
             </li>
           )

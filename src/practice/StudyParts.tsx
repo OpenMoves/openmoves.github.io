@@ -1,6 +1,7 @@
 // Pieces shared by Study's two modes, Learn and Practice: the header, the left column (the
 // repertoire, its modes and the page's cards), and the board when there is nothing to ask.
 
+import { Button } from '@mantine/core'
 import type { MouseEvent, ReactNode } from 'react'
 import type { EvalArea } from '../engine/evaluation'
 import type { PracticeDoc } from '../pages/actions'
@@ -79,8 +80,8 @@ export function StudyEnd({ area, color, settings, children }: {
 function SoundToggle({ settings, onSettings }: { settings: PracticeSettings; onSettings(settings: PracticeSettings): void }) {
   const sound = settings.sound !== false
   return (
-    <button
-      className="btn ghost sound-toggle"
+    <Button
+      variant="subtle" className="sound-toggle"
       aria-label="Board sounds"
       aria-pressed={sound}
       title={sound ? 'Mute board sounds' : 'Unmute board sounds'}
@@ -108,6 +109,6 @@ function SoundToggle({ settings, onSettings }: { settings: PracticeSettings; onS
         <path d={sound ? 'M15.5 8.5a5 5 0 0 1 0 7M18.5 5a9.5 9.5 0 0 1 0 14' : 'M16 9l6 6m0-6-6 6'} />
       </svg>
       <span>{sound ? 'Sound on' : 'Sound off'}</span>
-    </button>
+    </Button>
   )
 }

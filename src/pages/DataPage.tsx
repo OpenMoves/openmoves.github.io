@@ -1,6 +1,7 @@
 // Your data: what OpenMoves has saved in this browser, backups, and deleting all of it.
 // Reached from a small link beside the tools, so the everyday pages stay uncluttered.
 
+import { Button, TextInput } from '@mantine/core'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { providers } from '../practice/gameSources'
 import { routeHref, type Page } from '../router'
@@ -22,6 +23,7 @@ import { browserLocalStore } from '../storage/registry'
 import { deleteAllData, type DeleteReport } from '../storage/reset'
 import { storageGuard, store } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
+import { Dialog } from '../ui/Dialog'
 import { downloadBlob } from '../ui/download'
 import { plural, repertoireName, toolName } from '../ui/format'
 import { useTitle } from './common'
@@ -51,9 +53,9 @@ export function StaleBanner({ page }: { page: Page }) {
       <span>
         <strong>{what}</strong> This page is out of date and won’t save changes.
       </span>
-      <button className="btn small" onClick={() => location.reload()}>
+      <Button size="sm" onClick={() => location.reload()}>
         Reload
-      </button>
+      </Button>
     </div>
   )
 }
@@ -228,9 +230,9 @@ function BackupButton({ primary = false, label = 'Create backup', nothing = fals
   }
   return (
     <div className="backup-control">
-      <button className={primary ? 'btn primary' : 'btn'} disabled={status?.busy || !!stale || nothing} onClick={() => void create()}>
+      <Button variant={primary ? 'filled' : 'default'} disabled={status?.busy || !!stale || nothing} onClick={() => void create()}>
         {label}
-      </button>
+      </Button>
       <p className={status?.error ? 'error' : 'muted small'} aria-live="polite">
         {status?.text ?? (nothing ? 'Nothing to back up yet.' : null)}
       </p>
@@ -239,54 +241,6 @@ function BackupButton({ primary = false, label = 'Create backup', nothing = fals
 }
 
 // ---- dialogs ---------------------------------------------------------------------------
-
-function Modal({
-  title,
-  describedBy,
-  busy,
-  onClose,
-  focus,
-  children,
-}: {
-  title: string
-  describedBy?: string
-  busy: boolean
-  onClose(): void
-  /** Receives focus when the dialog opens. */
-  focus: RefObject<HTMLElement | null>
-  children: ReactNode
-}) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const titleId = useId()
-  useEffect(() => {
-    const dialog = ref.current!
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    if (!dialog.open) dialog.showModal()
-    focus.current?.focus()
-    return () => {
-      if (dialog.open) dialog.close()
-      opener?.focus()
-    }
-    // Opens once; later steps move focus themselves.
-  }, [])
-  return (
-    <dialog
-      ref={ref}
-      className="dialog ask data-dialog"
-      aria-labelledby={titleId}
-      aria-describedby={describedBy}
-      onCancel={(event) => {
-        event.preventDefault()
-        if (!busy) onClose()
-      }}
-    >
-      <div className="dialog-inner">
-        <h2 id={titleId}>{title}</h2>
-        {children}
-      </div>
-    </dialog>
-  )
-}
 
 function RestoreDialog({ backup, onClose }: { backup: CheckedBackup; onClose(): void }) {
   const [busy, setBusy] = useState(false)
@@ -320,52 +274,52 @@ function RestoreDialog({ backup, onClose }: { backup: CheckedBackup; onClose(): 
     ...(settings ? ['Settings'] : []),
   ]
   return (
-    <Modal title="Restore this backup?" describedBy={effect} busy={busy} onClose={onClose} focus={cancel}>
-      <div className="ask-body">
-        <p>{Number.isNaN(date.getTime()) ? 'The file doesn’t say when it was made.' : `Made ${date.toLocaleString()}`}</p>
-        {contents.length > 0 && (
-          <ul className="ask-list">
-            {contents.map((line, i) => (
-              <li key={i}>{line}</li>
-            ))}
-          </ul>
+    <Dialog question title="Restore this backup?" className="data-dialog" describedBy={effect} onClose={() => !busy && onClose()}
+      actions={(
+        <>
+          <Button ref={cancel} data-autofocus disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="filled" color="red" disabled={busy} onClick={() => void restore()}>
+            {busy ? 'Restoring…' : 'Restore backup'}
+          </Button>
+        </>
+      )}>
+      <p>{Number.isNaN(date.getTime()) ? 'The file doesn’t say when it was made.' : `Made ${date.toLocaleString()}`}</p>
+      {contents.length > 0 && (
+        <ul className="ask-list">
+          {contents.map((line, i) => (
+            <li key={i}>{line}</li>
+          ))}
+        </ul>
+      )}
+      {backup.skipped.length > 0 && (
+        <div className="warn">
+          {plural(backup.skipped.length, 'item')} in this file {backup.skipped.length === 1 ? 'is' : 'are'} damaged or unknown and won’t be restored:{' '}
+          {backup.skipped.slice(0, 4).join('; ')}
+          {backup.skipped.length > 4 ? '; …' : ''}
+        </div>
+      )}
+      <p id={effect}>
+        {backup.scope === 'all' ? (
+          <>
+            <strong>Everything saved in this browser will be replaced.</strong> Anything that isn’t in this backup
+            will be gone.
+          </>
+        ) : (
+          <>
+            <strong>Your repertoires, progress and settings will be replaced.</strong> Saved games, PGN files and
+            usernames stay.
+          </>
         )}
-        {backup.skipped.length > 0 && (
-          <div className="warn">
-            {plural(backup.skipped.length, 'item')} in this file {backup.skipped.length === 1 ? 'is' : 'are'} damaged or unknown and won’t be restored:{' '}
-            {backup.skipped.slice(0, 4).join('; ')}
-            {backup.skipped.length > 4 ? '; …' : ''}
-          </div>
-        )}
-        <p id={effect}>
-          {backup.scope === 'all' ? (
-            <>
-              <strong>Everything saved in this browser will be replaced.</strong> Anything that isn’t in this backup
-              will be gone.
-            </>
-          ) : (
-            <>
-              <strong>Your repertoires, progress and settings will be replaced.</strong> Saved games, PGN files and
-              usernames stay.
-            </>
-          )}
+      </p>
+      <BackupButton label="Back up this browser first" />
+      {error && (
+        <p className="error" role="alert">
+          {error}
         </p>
-        <BackupButton label="Back up this browser first" />
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-      </div>
-      <footer className="dialog-foot">
-        <button ref={cancel} className="btn" disabled={busy} onClick={onClose}>
-          Cancel
-        </button>
-        <button className="btn danger" disabled={busy} onClick={() => void restore()}>
-          {busy ? 'Restoring…' : 'Restore backup'}
-        </button>
-      </footer>
-    </Modal>
+      )}
+    </Dialog>
   )
 }
 
@@ -426,9 +380,9 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
   if (step === 'warn' && nothing) {
     body = <p id={description}>OpenMoves has nothing saved in this browser.</p>
     actions = (
-      <button ref={cancel} className="btn" onClick={onClose}>
+      <Button ref={cancel} data-autofocus onClick={onClose}>
         Close
-      </button>
+      </Button>
     )
   } else if (step === 'warn') {
     body = (
@@ -443,12 +397,12 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
     )
     actions = (
       <>
-        <button ref={cancel} className="btn" onClick={onClose}>
+        <Button ref={cancel} data-autofocus onClick={onClose}>
           Cancel
-        </button>
-        <button className="btn danger-outline" onClick={() => setStep('confirm')}>
+        </Button>
+        <Button variant="outline" color="red" onClick={() => setStep('confirm')}>
           Continue
-        </button>
+        </Button>
       </>
     )
   } else if (step === 'confirm' || step === 'deleting') {
@@ -462,12 +416,9 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
         }}
       >
         <p id={description}>This deletes your repertoires, progress, saved games, PGN files, usernames and settings.</p>
-        <label htmlFor={inputId}>
-          Type <strong>{CONFIRM_WORD}</strong> to confirm
-        </label>
-        <input
+        <TextInput
           ref={input}
-          id={inputId}
+          label={<>Type <strong>{CONFIRM_WORD}</strong> to confirm</>}
           value={typed}
           disabled={busy}
           autoComplete="off"
@@ -484,12 +435,12 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
     )
     actions = (
       <>
-        <button className="btn" disabled={busy} onClick={onClose}>
+        <Button disabled={busy} onClick={onClose}>
           Cancel
-        </button>
-        <button type="submit" form={inputId + '-form'} className="btn danger" disabled={!confirmed || busy}>
+        </Button>
+        <Button type="submit" form={inputId + '-form'} variant="filled" color="red" disabled={!confirmed || busy}>
           Delete all data
-        </button>
+        </Button>
       </>
     )
   } else if (step === 'failed') {
@@ -500,12 +451,12 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
     )
     actions = (
       <>
-        <button className="btn" onClick={onClose}>
+        <Button onClick={onClose}>
           Close
-        </button>
-        <button ref={retry} className="btn danger" onClick={() => void remove()}>
+        </Button>
+        <Button ref={retry} variant="filled" color="red" onClick={() => void remove()}>
           Try again
-        </button>
+        </Button>
       </>
     )
   } else {
@@ -524,17 +475,17 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
     )
     actions = (
       <>
-        <button ref={retry} className="btn primary" onClick={() => location.reload()}>
+        <Button ref={retry} variant="filled" onClick={() => location.reload()}>
           Reload
-        </button>
+        </Button>
       </>
     )
   }
   return (
-    <Modal title={titles[step]} describedBy={description} busy={busy} onClose={onClose} focus={cancel}>
-      <div className="ask-body">{body}</div>
-      <footer className="dialog-foot">{actions}</footer>
-    </Modal>
+    <Dialog question title={titles[step]} className="data-dialog" describedBy={description} actions={actions}
+      onClose={() => !busy && onClose()}>
+      {body}
+    </Dialog>
   )
 }
 
@@ -593,7 +544,7 @@ export function DataPage() {
         </section>
         {stale?.here && !pending && !deleting && (
           <p className="warn" role="alert">
-            Saved data changed. <button className="btn small" onClick={() => location.reload()}>Reload</button>
+            Saved data changed. <Button size="sm" onClick={() => location.reload()}>Reload</Button>
           </p>
         )}
         {notice && (
@@ -621,14 +572,13 @@ export function DataPage() {
           <p>Save everything to one file. Restore it later, or in another browser to carry on there.</p>
           <div className="data-buttons">
             <BackupButton primary nothing={inventory !== null && inventory !== 'error' && inventory.total === 0} />
-            <button
-              className="btn"
+            <Button
               disabled={!persistent || !!stale}
               aria-describedby={persistent ? undefined : 'restore-unavailable'}
               onClick={() => input.current?.click()}
             >
               Restore backup…
-            </button>
+            </Button>
           </div>
           {!persistent && (
             <p id="restore-unavailable" className="muted small">
@@ -658,9 +608,9 @@ export function DataPage() {
           <h2 id="data-delete">Delete all data</h2>
           <p>Removes everything OpenMoves saved in this browser. Backup files you’ve downloaded aren’t touched.</p>
           {!persistent && <p className="muted small">This tab hasn’t saved anything. Close it to throw away your changes.</p>}
-          <button className="btn danger-outline" disabled={!persistent || !!stale} onClick={() => { selection.current++; setDeleting(true) }}>
+          <Button variant="outline" color="red" disabled={!persistent || !!stale} onClick={() => { selection.current++; setDeleting(true) }}>
             Delete all data…
-          </button>
+          </Button>
         </section>
       </main>
       <Footer />

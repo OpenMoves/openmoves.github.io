@@ -1,4 +1,5 @@
-import { createContext, useContext, useEffect, useId, useState, type ReactNode } from 'react'
+import { Checkbox, SegmentedControl } from '@mantine/core'
+import { createContext, useContext, useEffect, useState } from 'react'
 import {
   DEFAULT_PRACTICE,
   DefaultsChangedError,
@@ -9,6 +10,7 @@ import {
   type SeenDefaults,
 } from '../storage/slots'
 import { PRACTICE_DEFAULTS_KEY } from '../storage/keys'
+import { Choice, type Option } from '../ui/Choice'
 import { confirm } from '../ui/dialogs'
 import { Tip } from '../ui/Tip'
 import { ADVANCE_DELAYS, PAUSES, PLAYBACK_SPEEDS, playbackSpeed } from './playback'
@@ -23,52 +25,8 @@ interface Props {
   onReset?(): void
 }
 
-type Option<T> = readonly [T, string]
-
-function Choice<T extends string | number>({
-  label,
-  value,
-  options,
-  change,
-  tip,
-}: {
-  label: string
-  value: T
-  options: readonly Option<T>[]
-  change(v: T): void
-  /** A short explanation behind a circled "!" next to the label. */
-  tip?: ReactNode
-}) {
-  const id = useId()
-  const name = <label htmlFor={id}>{label}</label>
-  return (
-    <div className="training-option">
-      {tip ? <span className="training-label">{name}{tip}</span> : name}
-      <select
-        id={id}
-        value={value}
-        onChange={(e) => {
-          const option = options[e.currentTarget.selectedIndex]
-          if (option) change(option[0])
-        }}
-      >
-        {options.map(([id, text]) => (
-          <option key={id} value={id}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </div>
-  )
-}
-
 function Toggle({ label, checked, change }: { label: string; checked: boolean; change(v: boolean): void }) {
-  return (
-    <label className="check">
-      <input type="checkbox" checked={checked} onChange={(e) => change(e.target.checked)} />
-      {label}
-    </label>
-  )
+  return <Checkbox className="check" label={label} checked={checked} onChange={(e) => change(e.target.checked)} />
 }
 
 const gaps = Array.from(
@@ -80,7 +38,6 @@ const pauses = PAUSES.map((ms, i) => [ms, ['Short', 'Normal', 'Long', 'Extra lon
 
 /** Shared by setup and the live session. Only the chapter selection is file-specific. */
 export function TrainingControls({ deepest, titles, settings: s, onSettings, onReset }: Props) {
-  const soundId = useId()
   const soundSet = s.soundSet ?? 'classic'
   const volume = s.volume ?? 100
   const sound = s.sound !== false
@@ -113,24 +70,15 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
             onChange={(e) => set(Number(e.target.value))}
           />
         </label>
-        <div className="depth-presets">
-          {presets.map((n) => (
-            <button
-              key={n}
-              className={'chip' + (depth === n ? ' on' : '')}
-              aria-pressed={depth === n}
-              onClick={() => set(n)}
-            >
-              {n === deepest ? 'All moves' : n}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl aria-label="Depth presets" value={String(depth)} onChange={(n) => set(Number(n))}
+          data={presets.map((n) => ({ value: String(n), label: n === deepest ? 'All moves' : String(n) }))} />
       </div>
       {(titles.length > 1 || s.chapters?.length === 0) && (
         <details className="chapters">
           <summary>
-            Chapters ·{' '}
-            <strong>{s.chapters ? s.chapters.length + ' of ' + titles.length : 'all ' + titles.length}</strong>
+            <span>
+              Chapters · <strong>{s.chapters ? s.chapters.length + ' of ' + titles.length : 'all ' + titles.length}</strong>
+            </span>
           </summary>
           <div className="chapter-list">
             <div className="chapter-bulk">
@@ -142,14 +90,10 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
               </button>
             </div>
             {titles.map((t, i) => (
-              <label key={i}>
-                <input
-                  type="checkbox"
+              <Checkbox key={i} className="check" label={t}
                   checked={!s.chapters || s.chapters.includes(i)}
                   onChange={() => toggleChapter(i)}
                 />
-                <span>{t}</span>
-              </label>
             ))}
           </div>
         </details>
@@ -307,30 +251,18 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
           />
           {sound && (
             <>
-              <div className="training-option">
-                <label htmlFor={soundId}>Board sound</label>
-                <button
-                  type="button"
-                  className="link sound-preview"
-                  title="Hear a move and a capture"
-                  onClick={() => void previewSounds(soundSet, volume)}
-                >
-                  <span aria-hidden="true">▶</span> Preview
-                </button>
-                <select
-                  id={soundId}
-                  value={soundSet}
-                  onChange={(e) => {
-                    const soundSet = e.target.value === 'soft' ? 'soft' : 'classic'
-                    stopSounds()
-                    unlockAudio(soundSet)
-                    update({ soundSet })
-                  }}
-                >
-                  <option value="classic">Standard</option>
-                  <option value="soft">Soft</option>
-                </select>
-              </div>
+              <Choice label="Board sound" value={soundSet} options={[['classic', 'Standard'], ['soft', 'Soft']]}
+                change={(soundSet) => {
+                  stopSounds()
+                  unlockAudio(soundSet)
+                  update({ soundSet })
+                }}
+                tip={(
+                  <button type="button" className="link sound-preview" title="Hear a move and a capture"
+                    onClick={() => void previewSounds(soundSet, volume)}>
+                    <span aria-hidden="true">▶</span> Preview
+                  </button>
+                )} />
               <label className="training-option volume-control">
                 Volume
                 <input

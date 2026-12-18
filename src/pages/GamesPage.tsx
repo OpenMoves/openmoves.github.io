@@ -1,3 +1,4 @@
+import { Button, Checkbox, SegmentedControl } from '@mantine/core'
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
 import { countRows } from '../practice/accountRows'
@@ -101,13 +102,8 @@ function Workspace({ route, infos, refresh }: { route: Route; infos: SlotInfo[];
     <section className="card review-books" aria-label="Repertoires">
       <div className="game-summary">
         <h2>Repertoires</h2>
-        <div className="segmented" role="group" aria-label="Your side">
-          {(['w', 'b'] as const).map((side) => (
-            <button type="button" key={side} aria-pressed={side === color} onClick={() => choose(side)}>
-              {sideName(side)}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl aria-label="Your side" value={color} onChange={(side) => choose(side as Color)}
+          data={[{ value: 'w', label: sideName('w') }, { value: 'b', label: sideName('b') }]} />
       </div>
       {!books.length ? (
         <a className="link" href="#/practice">Add a {sideName(color)} repertoire in Study</a>
@@ -119,11 +115,8 @@ function Workspace({ route, infos, refresh }: { route: Route; infos: SlotInfo[];
               const checked = selected.includes(info)
               const ids = selected.map(slotId)
               return (
-                <label className="check" key={id}>
-                  <input type="checkbox" checked={checked}
-                    onChange={() => changeSelection(checked ? ids.filter((key) => key !== id) : [...ids, id])} />
-                  {repertoireName(info.meta.fileName)}
-                </label>
+                <Checkbox className="check" key={id} label={repertoireName(info.meta.fileName)} checked={checked}
+                  onChange={() => changeSelection(checked ? ids.filter((key) => key !== id) : [...ids, id])} />
               )
             })}
           </div>
@@ -169,7 +162,7 @@ function ReviewHeading({ route, color, children }: { route: Route; color: Color;
       </div>
       <div className="setup-actions">
         {route.drill ? (
-          <button className="btn" onClick={() => history.back()}>← Back to results</button>
+          <Button onClick={() => history.back()}>← Back to results</Button>
         ) : (
           <>
             {route.color && (
@@ -477,7 +470,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
       {progress.map((a) => a.busy ? (
         <div className="game-summary" key={a.provider + a.slot}>
           <span role="status">{siteMessage(siteOf(a), a.progress)}</span>
-          <button className="btn" disabled={a.progress === 'Saving games…'} onClick={a.cancel}>Cancel</button>
+          <Button disabled={a.progress === 'Saving games…'} onClick={a.cancel}>Cancel</Button>
         </div>
       ) : (
         <p key={a.provider + a.slot} className="muted" role="status">{siteMessage(siteOf(a), a.message)}</p>
@@ -513,9 +506,9 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
                 onRemove={a.slot ? () => removeRow(a) : undefined} />
             ))}
             {several && listed.length <= EXTRA_ACCOUNTS && (
-              <button type="button" className="btn small account-add" data-provider={provider} onClick={() => addRow(provider)}>
+              <Button size="sm" className="account-add" data-provider={provider} onClick={() => addRow(provider)}>
                 + Add {providers[provider]} account
-              </button>
+              </Button>
             )}
           </Fragment>
         )
@@ -538,7 +531,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             }} />
           )}
           {!unaided && narrow && (
-            <button className="btn filter-toggle" ref={toggle} aria-controls="review-filters"
+            <Button className="filter-toggle" ref={toggle} aria-controls="review-filters"
               aria-expanded={below ? undefined : showFilters}
               onClick={() => {
                 if (drawer) closeDrawer(false)
@@ -557,7 +550,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
                 }
               }}>
               {drawer ? 'Close filters' : setup ? 'Set up games' : 'Filters'}
-            </button>
+            </Button>
           )}
         </ReviewHeading>
         {unaided && !drill.practicing && comparison}
@@ -579,10 +572,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             {opponent && <ReplyWindowSettings {...replies} />}
             <AdvancedSettings encounters={encounters}>
               <div className="account-options">
-                <label className="check">
-                  <input type="checkbox" checked={several} onChange={(e) => switchSeveral(e.target.checked)} />
-                  Several accounts per site
-                </label>
+                <Checkbox className="check" label="Several accounts per site" checked={several} onChange={(e) => switchSeveral(e.target.checked)} />
                 <Tip label="About several accounts per site">
                   Lists more than one account for a site, each with its own checkbox. Only checked accounts count.
                   Removing one, or turning this off, keeps its saved games.
@@ -590,7 +580,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
               </div>
             </AdvancedSettings>
             {narrow && (drawer || (editingSetup && !setup)) && (
-              <button className="btn primary view-board" onClick={() => closeDrawer(true)}>View board</button>
+              <Button variant="filled" className="view-board" onClick={() => closeDrawer(true)}>View board</Button>
             )}
           </aside>
         )}

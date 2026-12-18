@@ -1,8 +1,10 @@
+import { Button, NativeSelect } from '@mantine/core'
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
 import { pathTo, sourceComments, type Repertoire, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { Board } from '../ui/Board'
+import { Dialog } from '../ui/Dialog'
 import { EvalFrame, EvalLine } from '../ui/Evaluation'
 import { NextButton, plainKey } from '../ui/NextButton'
 import { moveText, sideName, splitNags } from '../ui/format'
@@ -23,32 +25,10 @@ interface Props {
 }
 
 export function StudyDialog({ onClose, ...props }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  useEffect(() => {
-    const el = dialog.current!
-    if (!el.open) el.showModal()
-  }, [])
-
   return (
-    <dialog
-      ref={dialog}
-      className="dialog study-dialog"
-      onClose={onClose}
-      aria-labelledby="study-title"
-      onClick={(e) => {
-        if (e.target === dialog.current) dialog.current.close()
-      }}
-    >
-      <div className="dialog-inner">
-        <header className="dialog-head">
-          <h2 id="study-title">Explore lines</h2>
-          <button className="btn ghost icon" onClick={() => dialog.current?.close()} aria-label="Close">
-            ✕
-          </button>
-        </header>
-        <ExploreLines {...props} />
-      </div>
-    </dialog>
+    <Dialog title="Explore lines" className="study-dialog" onClose={onClose}>
+      <ExploreLines {...props} />
+    </Dialog>
   )
 }
 
@@ -60,13 +40,11 @@ export function ExploreLines({ view, rep, color, settings }: Omit<Props, 'onClos
   return (
     <>
       {rep.games.length > 1 && (
-        <div className="study-chapter">
-          <select aria-label="Chapter" value={cursor.chapter} onChange={(e) => setCursor(first(Number(e.target.value)))}>
+        <NativeSelect aria-label="Chapter" value={cursor.chapter} onChange={(e) => setCursor(first(Number(e.target.value)))}>
             {rep.titles.map((title, i) => (
               <option value={i} key={i}>{title}</option>
             ))}
-          </select>
-        </div>
+          </NativeSelect>
       )}
       <Explorer key={cursor.chapter} initial={cursor} rep={rep} color={color} settings={settings} />
     </>
@@ -148,13 +126,13 @@ function Explorer({ initial, rep, color, settings }: Pick<Props, 'rep' | 'color'
         </EvalFrame>
         <EvalLine area="analysis" fen={node.fen} />
         <div className="study-nav">
-          <button className="btn small" disabled={!ply} onClick={() => setPly(0)}>
+          <Button size="sm" disabled={!ply} onClick={() => setPly(0)}>
             Start
-          </button>
-          <button className="btn small" disabled={!ply} onClick={() => setPly(ply - 1)}>
+          </Button>
+          <Button size="sm" disabled={!ply} onClick={() => setPly(ply - 1)}>
             ← Back
-          </button>
-          <NextButton className="btn small" disabled={!next} onClick={forward} title="Next move">
+          </Button>
+          <NextButton size="sm" disabled={!next} onClick={forward} title="Next move">
             Next →
           </NextButton>
         </div>
@@ -188,9 +166,9 @@ function Explorer({ initial, rep, color, settings }: Pick<Props, 'rep' | 'color'
           <div className="alt-sources">
             <span className="muted">{sideName(node.turn)} to move</span>
             {children.map((child) => (
-              <button key={child.id} className="btn small" onClick={() => visit(child)}>
+              <Button key={child.id} size="sm" onClick={() => visit(child)}>
                 {child.san}
-              </button>
+              </Button>
             ))}
           </div>
         ) : (

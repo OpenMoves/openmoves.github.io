@@ -1,8 +1,10 @@
+import { Button } from '@mantine/core'
 import { useEffect } from 'react'
 import type { Page } from '../router'
 import { routeHref } from '../router'
 import { store } from '../storage/slots'
 import { AppHeader, Footer } from '../ui/Chrome'
+import { ProgressBar } from '../ui/ProgressBar'
 
 export function useTitle(title: string): void {
   useEffect(() => {
@@ -34,25 +36,16 @@ export function LoadingScreen({
             <>
               <p className="error">{error}</p>
               <div className="row-actions">
-                <button className="btn primary" onClick={retry}>
+                <Button variant="filled" onClick={retry}>
                   Retry
-                </button>
-                <a className="btn" href={routeHref({ page, color: null })}>
+                </Button>
+                <Button component="a" href={routeHref({ page, color: null })}>
                   ← Back
-                </a>
+                </Button>
               </div>
             </>
           ) : (
-            <div
-              className="progress"
-              role="progressbar"
-              aria-label={title}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={progress == null ? undefined : Math.round(progress * 100)}
-            >
-              <div style={{ width: `${(progress ?? 0) * 100}%` }} />
-            </div>
+            <ProgressBar label={title} value={Math.round((progress ?? 0) * 100)} max={100} />
           )}
         </section>
       </main>

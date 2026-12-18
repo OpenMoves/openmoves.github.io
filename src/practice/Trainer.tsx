@@ -1,3 +1,4 @@
+import { Button } from '@mantine/core'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import type { Move } from 'chess.js'
 import { TrainingBoard } from '../board/TrainingBoard'
@@ -8,6 +9,8 @@ import { store, type PracticeSettings } from '../storage/slots'
 import { Footer } from '../ui/Chrome'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, sideName, timeAgo } from '../ui/format'
+import { Dialog } from '../ui/Dialog'
+import { ProgressBar } from '../ui/ProgressBar'
 import { NextButton } from '../ui/NextButton'
 import { useAutoAdvance } from './useAutoAdvance'
 import { moreReview, nextInSession, positionSession, reviewFinished, sessionProgress, type Session } from './session'
@@ -234,13 +237,7 @@ function LeaveSession({ active, href, saved, onStay, onRetry }: {
   onStay(): void
   onRetry(): void
 }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const [status, setStatus] = useState<'saving' | 'saved' | 'failed'>('saving')
-  useLayoutEffect(() => {
-    const el = dialog.current!
-    el.showModal()
-    return () => el.close()
-  }, [])
   useEffect(() => {
     // Escape or Back can dismiss the prompt while a write is pending.
     let current = true
@@ -254,31 +251,29 @@ function LeaveSession({ active, href, saved, onStay, onRetry }: {
   }, [active, href, saved])
 
   return (
-    <dialog className="dialog ask" ref={dialog} aria-labelledby="leave-title" aria-describedby="leave-message"
-      onCancel={e => { e.preventDefault(); onStay() }}>
-      <div className="dialog-inner">
-        <h2 id="leave-title">{active ? 'End this session?' : 'Leave review?'}</h2>
-        <div className="ask-body" id="leave-message" role="status">
-          {status === 'saving' ? 'Saving progress…'
-            : status === 'failed' ? 'Couldn’t save progress or settings. Leaving now may lose changes.'
-            : store().persistent ? 'Your progress is saved. This session won’t resume.'
-            : 'Progress stays in this tab until reload. This session won’t resume.'}
-        </div>
-        <footer className="dialog-foot">
-          <button className="btn" onClick={onStay}>{active ? 'Keep studying' : 'Stay here'}</button>
+    <Dialog question title={active ? 'End this session?' : 'Leave review?'} describedBy="leave-message" onClose={onStay}
+      actions={(
+        <>
+          <Button onClick={onStay}>{active ? 'Keep studying' : 'Stay here'}</Button>
           {status === 'failed' ? (
             <>
-              <button className="btn danger" onClick={() => { location.hash = href }}>Leave without saving</button>
-              <button className="btn primary" onClick={() => { setStatus('saving'); onRetry() }}>Retry</button>
+              <Button variant="filled" color="red" onClick={() => { location.hash = href }}>Leave without saving</Button>
+              <Button variant="filled" onClick={() => { setStatus('saving'); onRetry() }}>Retry</Button>
             </>
           ) : (
-            <button className="btn primary" disabled={status === 'saving'} onClick={() => { location.hash = href }}>
+            <Button variant="filled" disabled={status === 'saving'} onClick={() => { location.hash = href }}>
               {active ? 'End and leave' : 'Leave'}
-            </button>
+            </Button>
           )}
-        </footer>
-      </div>
-    </dialog>
+        </>
+      )}>
+      <p id="leave-message" role="status">
+        {status === 'saving' ? 'Saving progress…'
+          : status === 'failed' ? 'Couldn’t save progress or settings. Leaving now may lose changes.'
+          : store().persistent ? 'Your progress is saved. This session won’t resume.'
+          : 'Progress stays in this tab until reload. This session won’t resume.'}
+      </p>
+    </Dialog>
   )
 }
 
@@ -600,7 +595,8 @@ function Question({
           {explanation && <PgnNotes notes={notes} />}
           {!analysis && (
             <NextButton
-              className="btn primary"
+              variant="filled"
+              fullWidth
               onClick={proceed}
               title={compareWith ? 'Compare positions' : 'Next position'}
             >
@@ -610,29 +606,20 @@ function Question({
         </>
       ) : replay != null ? (
         !replying && (
-          <div
-            className="progress replay-progress"
-            role="progressbar"
-            aria-label="Moves replayed"
-            aria-valuemin={0}
-            aria-valuemax={ply - start}
-            aria-valuenow={replay - start}
-          >
-            <div style={{ width: `${((replay - start) / (ply - start)) * 100}%` }} />
-          </div>
+          <ProgressBar className="replay-progress" label="Moves replayed" value={replay - start} max={ply - start} />
         )
       ) : (
         <>
           {prompt && <p className={feedback && !feedback.other ? 'error' : 'muted'}>{prompt}</p>}
           {!reviewing && hint < 2 && (
             <div className="row-actions">
-              <button className="btn" disabled={busy} onClick={() => giveHint(hint + 1)} title="Hint (H)">
+              <Button disabled={busy} onClick={() => giveHint(hint + 1)} title="Hint (H)">
                 {hint === 0 ? 'Hint' : 'Show move'} <kbd>H</kbd>
-              </button>
+              </Button>
               {hint === 0 && (
-                <button className="btn ghost" disabled={busy} onClick={() => giveHint(2)}>
+                <Button variant="subtle" disabled={busy} onClick={() => giveHint(2)}>
                   Show move
-                </button>
+                </Button>
               )}
             </div>
           )}

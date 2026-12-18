@@ -1,3 +1,4 @@
+import { TextInput } from '@mantine/core'
 import { useRef, type PointerEvent } from 'react'
 import { plural } from '../ui/format'
 import { gameRange, utcDay, type GameDates, type GameQuery } from './gameSources'
@@ -23,27 +24,24 @@ export function GameDateRange({ query, bounds, range: { track, error }, onChange
     <>
       <div className="game-query">
         {(['from', 'to'] as const).map((field) => (
-          <label key={field}>
-            {field === 'from' ? 'From' : 'To'}
-            <input
-              type="date"
+          <TextInput
+            key={field}
+            label={field === 'from' ? 'From' : 'To'}
+            type="date"
               min={bounds?.from}
               max={bounds?.to ?? utcDay(Date.now())}
               value={query[field]}
               onChange={(e) => onChange({ ...query, [field]: e.target.value })}
               disabled={oneDay}
               required
-            />
-          </label>
+          />
         ))}
       </div>
       <div className="game-query">
         {(['from', 'to'] as const).map((field) => (
-          <label key={field}>
-            {field === 'from' ? 'From time (UTC)' : 'To time (UTC)'}
-            <input type="time" value={times[field]} required
+          <TextInput key={field} label={field === 'from' ? 'From time (UTC)' : 'To time (UTC)'}
+            type="time" value={times[field]} required
               onChange={(e) => onTime({ ...times, [field]: e.target.value })} />
-          </label>
         ))}
       </div>
       <div className="game-dates">

@@ -1,6 +1,7 @@
 // A Study repertoire, in two modes: Learn (the moves due, then new ones, in sessions on the
 // board) and Practice (a random quiz on the same selection).
 
+import { Button } from '@mantine/core'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
 import { navigate, useRoute } from '../router'
@@ -298,9 +299,9 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   const mode = running?.session.mode
   /** A button for each kind of session this selection has, one of them highlighted. */
   const startButtons = (highlight?: Session['mode']) => choices.map(({ session, label }) => (
-    <button className={session.mode === highlight ? 'btn primary' : 'btn'} key={session.mode} onClick={() => start(session)}>
+    <Button variant={session.mode === highlight ? 'filled' : 'default'} key={session.mode} onClick={() => start(session)}>
       {label} →
-    </button>
+    </Button>
   ))
   const cards = (
     <>
@@ -381,7 +382,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
             </p>
             <div className="row-actions session-actions">
               {startButtons(choices[0]?.session.mode)}
-              {counts.total > 0 && <button className="btn ghost" onClick={openQuiz}>Practice</button>}
+              {counts.total > 0 && <Button variant="subtle" onClick={openQuiz}>Practice</Button>}
             </div>
           </StudyEnd>
           <StudySide doc={doc} practice={false} onMode={(practice) => practice && openQuiz()}>{cards}</StudySide>

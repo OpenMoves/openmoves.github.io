@@ -15,7 +15,7 @@ export function AppHeader({ page, onNavigate, children }: {
   children?: ReactNode
 }) {
   return (
-    <header className={children ? 'topbar' : 'app-head'}>
+    <header className="topbar">
       <a className="brand" href={routeHref({ page: page === 'data' ? 'practice' : page, color: null })} aria-label="OpenMoves, start page"
         onClick={onNavigate}>
         <Logo />

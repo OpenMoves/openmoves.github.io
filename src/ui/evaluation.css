@@ -64,24 +64,10 @@
   color: var(--muted);
   font-size: 0.85rem;
 }
-.eval-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: 2.25rem;
-  border: 0;
-  padding: 0;
-  background: none;
+.eval-toggle .mantine-Switch-labelWrapper {
   color: var(--text);
-  cursor: pointer;
   font-size: 1rem;
   font-weight: 650;
-}
-.eval-toggle[aria-checked='true'] .switch {
-  background: var(--mine);
-}
-.eval-toggle[aria-checked='true'] .switch > span {
-  transform: translateX(0.9rem);
 }
 .eval-readout {
   display: inline-flex;

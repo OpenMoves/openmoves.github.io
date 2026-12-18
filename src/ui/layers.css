@@ -1,0 +1,14 @@
+/* Weakest first: plain elements, Mantine's controls, then every rule outside a layer. */
+@layer base, mantine;
+
+@layer base {
+  button,
+  input,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+  a {
+    color: var(--accent);
+  }
+}

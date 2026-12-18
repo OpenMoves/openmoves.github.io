@@ -1,5 +1,6 @@
 // Lichess-style evaluation: a thin bar at the board's right edge, and at the top of the column
 // right of the board a card with the switch, the score, the depth and Stockfish's best lines.
+import { NativeSelect, Switch } from '@mantine/core'
 import { Chess } from 'chess.js'
 import { useId, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
@@ -17,6 +18,7 @@ import { formatScore } from '../engine/score'
 import { uciMove } from '../engine/uci'
 import type { Color } from '../pgn/types'
 import { lineText } from './format'
+import { releaseFocus } from './NextButton'
 import './evaluation.css'
 
 /** Puts the bar beside a board while the evaluation is on. The board itself is never remounted. */
@@ -128,26 +130,17 @@ export function EvalLine({ area, fen }: { area: EvalArea; fen: string }) {
 /** How deep Stockfish searches the position on a board. One setting for every page. */
 export function DepthSelect() {
   const { depth } = useAnalysis()
-  const pointer = useRef(false)
   return (
     <label className="engine-depth" title="How deep Stockfish searches, on every page">
       Depth
-      <select
+      <NativeSelect
         value={depth}
-        onPointerDown={() => { pointer.current = true }}
-        onBlur={() => { pointer.current = false }}
+        data={DEPTHS.map((d) => ({ value: String(d), label: d === UNLIMITED ? 'Unlimited' : String(d) }))}
         onChange={(event) => {
           analysis.setDepth(Number(event.target.value))
-          // After a choice by mouse or touch, the keyboard shortcuts go back to the page.
-          if (pointer.current) event.target.blur()
+          releaseFocus(event.target)
         }}
-      >
-        {DEPTHS.map((d) => (
-          <option key={d} value={d}>
-            {d === UNLIMITED ? 'Unlimited' : d}
-          </option>
-        ))}
-      </select>
+      />
     </label>
   )
 }
@@ -159,22 +152,17 @@ export function EvalSwitch({ area, on, describedBy }: {
   describedBy?: string
 }) {
   return (
-    <button
-      type="button"
+    <Switch
       className="eval-toggle"
-      role="switch"
-      aria-checked={on}
+      label="Evaluation"
+      checked={on}
       aria-describedby={describedBy}
       title={on ? 'Hide Stockfish’s evaluation' : 'Show Stockfish’s evaluation of the position on the board'}
-      // Keep keyboard shortcuts with the page after a click; Tab still reaches the switch.
-      onMouseDown={(event) => event.preventDefault()}
-      onClick={() => setEvaluation(area, !on)}
-    >
-      <span className="switch" aria-hidden="true">
-        <span />
-      </span>
-      Evaluation
-    </button>
+      onChange={(event) => {
+        setEvaluation(area, !on)
+        releaseFocus(event.target)
+      }}
+    />
   )
 }
 

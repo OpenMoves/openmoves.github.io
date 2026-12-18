@@ -1,10 +1,11 @@
-import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { Button, SegmentedControl, TextInput } from '@mantine/core'
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { setEvaluation } from '../engine/evaluation'
 import { openingPreview, searchOpenings, type OpeningStudy } from '../openings'
 import { useSlotUpload } from '../pages/actions'
 import { turnOf, type Color } from '../pgn/types'
 import { Board } from './Board'
+import { Dialog } from './Dialog'
 import { EvalFrame, EvalLine } from './Evaluation'
 import { plural, sideName } from './format'
 
@@ -12,7 +13,7 @@ export function BrowseOpenings() {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" className="btn" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <Button aria-haspopup="dialog" onClick={() => setOpen(true)}>
         <svg
           aria-hidden="true"
           width="18"
@@ -27,51 +28,22 @@ export function BrowseOpenings() {
           <path d="m15 15 6 6" />
         </svg>
         Browse openings
-      </button>
-      {open && createPortal(<OpeningDialog onClose={() => setOpen(false)} />, document.body)}
+      </Button>
+      {open && <OpeningDialog onClose={() => setOpen(false)} />}
     </>
   )
 }
 
 function OpeningDialog({ onClose }: { onClose(): void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const [search, setSearch] = useState('')
   const [color, setColor] = useState<Color>()
   const { busy, error, upload, cancel, clearError } = useSlotUpload('practice')
 
-  useEffect(() => {
-    const d = dialog.current!
-    if (!d.open) d.showModal()
-    d.querySelector('input')?.focus()
-  }, [])
-
-  const close = () => {
-    cancel()
-    dialog.current?.close()
-  }
-
   return (
-    <dialog
-      className="dialog opening-dialog"
-      ref={dialog}
-      aria-labelledby="openings-title"
-      onClose={onClose}
-      onCancel={(e) => {
-        e.preventDefault()
-        if (busy) cancel()
-        else close()
-      }}
-      onClick={(e) => {
-        if (e.target === dialog.current) close()
-      }}
-    >
-      <div className="dialog-inner">
-        <header className="dialog-head">
-          <h2 id="openings-title">Lichess opening studies</h2>
-          <button type="button" className="btn ghost icon" onClick={close} aria-label="Close">
-            ✕
-          </button>
-        </header>
+    <Dialog title="Lichess opening studies" className="opening-dialog" onClose={() => {
+      cancel()
+      onClose()
+    }}>
         <OpeningPicker
           color={color}
           onColor={(side) => {
@@ -99,8 +71,7 @@ function OpeningDialog({ onClose }: { onClose(): void }) {
             </button>
           </div>
         )}
-      </div>
-    </dialog>
+    </Dialog>
   )
 }
 
@@ -147,9 +118,10 @@ export function OpeningPicker({
           </span>
         </div>
       )}
-      <input
+      <TextInput
         type="search"
         autoFocus={autoFocus}
+        data-autofocus={!inline || undefined}
         value={query}
         maxLength={120}
         spellCheck={false}
@@ -167,19 +139,10 @@ export function OpeningPicker({
         }}
       />
       {onColor && (
-        <div className="opening-filters" role="group" aria-label="Study side">
-          {([undefined, 'w', 'b'] as const).map((side) => (
-            <button
-              type="button"
-              key={side ?? 'all'}
-              className={'chip' + (side === color ? ' on' : '')}
-              aria-pressed={side === color}
-              disabled={busy}
-              onClick={() => onColor(side)}
-            >
-              {side ? sideName(side) : 'All'}
-            </button>
-          ))}
+        <div className="opening-filters">
+          <SegmentedControl aria-label="Study side" disabled={busy} value={color ?? ''}
+            data={[{ value: '', label: 'All' }, { value: 'w', label: sideName('w') }, { value: 'b', label: sideName('b') }]}
+            onChange={(side) => onColor((side || undefined) as Color | undefined)} />
           <span className="muted small" role="status">
             {plural(matches.length, 'study', 'studies')}
           </span>
@@ -211,15 +174,14 @@ export function OpeningPicker({
         {matches.map((study) => (
           <li key={study.id}>
             <OpeningDetails study={study} inline={inline} onAnalyze={analyze} />
-            <button
-              type="button"
-              className="btn small"
+            <Button
+              size="sm"
               aria-label={'Import ' + study.name + ' for ' + sideName(study.color)}
               disabled={busy}
               onClick={() => onImport(study)}
             >
               Import
-            </button>
+            </Button>
           </li>
         ))}
         {!matches.length && (
@@ -245,7 +207,7 @@ export function OpeningPicker({
           study={analyzing.study}
           onClose={() => {
             setAnalyzing(null)
-            if (analyzing.opener?.isConnected) analyzing.opener.focus()
+            analyzing.opener?.focus()
           }}
         />
       )}
@@ -255,39 +217,11 @@ export function OpeningPicker({
 
 /** The exact position of a list preview, larger, with Stockfish's evaluation. */
 function OpeningAnalysis({ study, onClose }: { study: OpeningStudy; onClose(): void }) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const title = useId()
   const preview = useMemo(() => openingPreview(study.moves), [study.moves])
   const turn = turnOf(preview.fen)
 
-  useEffect(() => {
-    const d = dialog.current!
-    if (!d.open) d.showModal()
-  }, [])
-
-  // Nested in another dialog's React tree: keep its own close and cancel to itself.
-  return createPortal(
-    <dialog
-      className="dialog opening-analysis"
-      ref={dialog}
-      aria-labelledby={title}
-      onClose={(e) => {
-        e.stopPropagation()
-        onClose()
-      }}
-      onCancel={(e) => e.stopPropagation()}
-      onClick={(e) => {
-        e.stopPropagation()
-        if (e.target === dialog.current) dialog.current.close()
-      }}
-    >
-      <div className="dialog-inner">
-        <header className="dialog-head">
-          <h2 id={title}>{study.name}</h2>
-          <button type="button" className="btn ghost icon" onClick={() => dialog.current?.close()} aria-label="Close">
-            ✕
-          </button>
-        </header>
+  return (
+    <Dialog title={study.name} className="opening-analysis" onClose={onClose}>
         <p className="muted">
           <strong>{preview.notation}</strong> · {sideName(turn)} to move
         </p>
@@ -299,9 +233,7 @@ function OpeningAnalysis({ study, onClose }: { study: OpeningStudy; onClose(): v
           />
         </EvalFrame>
         <EvalLine area="openings" fen={preview.fen} />
-      </div>
-    </dialog>,
-    document.body,
+    </Dialog>
   )
 }
 

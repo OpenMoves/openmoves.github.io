@@ -1,6 +1,6 @@
 /* ---- Your data: header link ----------------------------------------------------------- */
 
-:is(.app-head, .topbar) .data-entry {
+.topbar .data-entry {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
@@ -13,14 +13,14 @@
   text-decoration: none;
   white-space: nowrap;
 }
-:is(.app-head, .topbar) .data-entry svg {
+.topbar .data-entry svg {
   flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.4;
 }
-:is(.app-head, .topbar) .data-entry:hover,
-:is(.app-head, .topbar) .data-entry[aria-current='page'] {
+.topbar .data-entry:hover,
+.topbar .data-entry[aria-current='page'] {
   color: var(--text);
   background: var(--surface-2);
 }
@@ -44,7 +44,7 @@
   margin: 0;
   color: var(--muted);
 }
-.data-section > .btn {
+.data-section > .mantine-Button-root {
   justify-self: start;
 }
 .data-buttons {
@@ -93,14 +93,6 @@
 .data-danger h2 {
   color: var(--danger);
 }
-.btn.danger-outline {
-  border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
-  background: var(--surface);
-  color: var(--danger);
-}
-.btn.danger-outline:hover:not(:disabled) {
-  background: var(--danger-soft);
-}
 .backup-control {
   display: flex;
   flex-wrap: wrap;
@@ -142,17 +134,6 @@
   flex-direction: column;
   gap: 0.45rem;
 }
-.data-confirm label {
-  font-weight: 600;
-}
-.data-confirm input {
-  font: inherit;
-  padding: 0.45rem 0.65rem;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-}
 .stale-banner {
   display: flex;
   flex-wrap: wrap;
@@ -173,13 +154,7 @@
   }
 }
 @media (max-width: 520px) {
-  :is(.app-head, .topbar) .data-entry {
+  .topbar .data-entry {
     padding-inline: 0.5rem;
   }
-}
-
-/* Keep the three tools in one row on phones. */
-@media (max-width: 670px) {
-  .app-head .tabs { order: 1; }
-  .app-head .data-entry { margin-left: auto; }
 }

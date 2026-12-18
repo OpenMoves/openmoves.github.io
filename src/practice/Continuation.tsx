@@ -1,3 +1,4 @@
+import { Button, TextInput } from '@mantine/core'
 import { Chess, type Move } from 'chess.js'
 import { useEffect, useState, type ReactNode } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
@@ -119,9 +120,9 @@ export function Continuation({
                     const replies = practicing ? [] : move.pos.moves.filter((reply) => reply.enabled && reply.from)
                     return (
                       <div className="continuation-branch" key={move.id}>
-                        <button className="btn" onClick={() => choose(move)}>
+                        <Button onClick={() => choose(move)}>
                           {moveText(notation(move, path.length))}
-                        </button>
+                        </Button>
                         {!!replies.length && (
                           <span className="muted small">
                             → {replies.map((reply) => moveText(notation(reply, path.length + 1))).join(' · ')}
@@ -144,8 +145,8 @@ export function Continuation({
           )}
         </div>
         <div className="continuation-actions">
-          <button className="btn" onClick={onReplay}>Play again</button>
-          {!practicing && <button className="btn" onClick={onPractice}>Practice this position</button>}
+          <Button onClick={onReplay}>Play again</Button>
+          {!practicing && <Button onClick={onPractice}>Practice this position</Button>}
         </div>
       </section>
     </>
@@ -188,9 +189,9 @@ export function MoveEntry({ fen, busy, autoFocus, entry, reveal, onPlay }: {
         onPlay(move)
       }}
     >
-      <input autoFocus={autoFocus || opened} aria-label="Your move" placeholder="Type a move" autoComplete="off" autoCapitalize="off" spellCheck={false}
+      <TextInput autoFocus={autoFocus || opened} aria-label="Your move" placeholder="Type a move" autoComplete="off" autoCapitalize="off" spellCheck={false}
         required readOnly={busy} onInput={() => setInvalid(false)} aria-invalid={invalid} />
-      <button className="btn" disabled={busy}>Play</button>
+      <Button type="submit" disabled={busy}>Play</Button>
       {invalid && <span role="alert" className="error">Enter a legal move in chess notation.</span>}
     </form>
   )

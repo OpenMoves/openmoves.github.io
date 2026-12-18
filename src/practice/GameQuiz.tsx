@@ -1,3 +1,4 @@
+import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
@@ -122,9 +123,9 @@ export function QuizTurn({ fen, color, judge, onPending, unscored, settings, loa
               }}
             />
           ) : status === 'wrong' || status === 'unknown' ? (
-            <button autoFocus={typing} className="btn primary" onClick={() => setAnswer(null)}>Try again</button>
+            <Button autoFocus={typing} variant="filled" onClick={() => setAnswer(null)}>Try again</Button>
           ) : status === 'right' && last && !loading && onRestart && (
-            <button autoFocus={typing} className="btn" onClick={onRestart}>Restart quiz</button>
+            <Button autoFocus={typing} onClick={onRestart}>Restart quiz</Button>
           )}
         </section>
       </BoardPanel>

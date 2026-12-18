@@ -1,4 +1,6 @@
+import { Button, SegmentedControl, TextInput } from '@mantine/core'
 import { useId, useState } from 'react'
+import { Choice } from '../ui/Choice'
 import { preference, remember } from '../storage/reviewPrefs'
 import { defaultReplyWindow, defaultScoreDepth, maxReplyWindow, replyWindow, scoreDepth } from './opponentDeviations'
 import { defaultEncounterLimit, encounterLimit } from './recent'
@@ -10,13 +12,9 @@ export function ComparisonMode({ opponent, onChange, disabled }: {
   disabled?: boolean
 }) {
   return (
-    <div className="comparison-mode" role="group" aria-label="Comparison">
-      {['My deviations', 'Opponent deviations'].map((label, i) => (
-        <button type="button" key={label} disabled={disabled} aria-pressed={opponent === (i === 1)} onClick={() => onChange(i === 1)}>
-          {label}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl className="comparison-mode" fullWidth aria-label="Comparison" disabled={disabled}
+      data={['My deviations', 'Opponent deviations']} value={opponent ? 'Opponent deviations' : 'My deviations'}
+      onChange={(shown) => onChange(shown === 'Opponent deviations')} />
   )
 }
 
@@ -47,16 +45,10 @@ export function ReplyWindowSettings({ window, onChange, disabled, collapsed }: R
   collapsed?: boolean
 }) {
   return (
-    <details className="encounter-settings reply-settings" open={!collapsed}>
+    <details className="reply-settings" open={!collapsed}>
       <summary>Mistake check</summary>
-      <label className="training-option">
-        Your moves after the deviation
-        <select disabled={disabled} value={window} onChange={e => onChange(Number(e.target.value))}>
-          {Array.from({ length: maxReplyWindow }, (_, i) => (
-            <option key={i + 1} value={i + 1}>{i + 1}{i + 1 === defaultReplyWindow ? ' (default)' : ''}</option>
-          ))}
-        </select>
-      </label>
+      <Choice label="Your moves after the deviation" value={window} disabled={disabled} change={onChange}
+        options={Array.from({ length: maxReplyWindow }, (_, i) => [i + 1, i + 1 + (i + 1 === defaultReplyWindow ? ' (default)' : '')] as const)} />
     </details>
   )
 }
@@ -95,19 +87,19 @@ function EncounterLimit({ limit, onChange, disabled }: EncounterSetting & { disa
     <div className="training-option encounter-limit">
       <label htmlFor={id}>Encounters per position <span className="muted">(default {defaultEncounterLimit})</span></label>
       <span className="encounter-input">
-        <input id={id} type="number" inputMode="numeric" min={1} step={1} disabled={disabled}
+        <TextInput size="sm" id={id} type="number" inputMode="numeric" min={1} step={1} disabled={disabled}
           value={draft ?? limit} onChange={(e) => setDraft(e.target.value)} onBlur={apply}
           onKeyDown={(e) => {
             if (e.key !== 'Enter') return
             e.preventDefault()
             apply()
           }} />
-        <button type="button" className="btn small" disabled={disabled} onClick={() => {
+        <Button size="sm" disabled={disabled} onClick={() => {
           setDraft(null)
           onChange(defaultEncounterLimit)
         }}>
           Use default
-        </button>
+        </Button>
       </span>
     </div>
   )
@@ -120,7 +112,7 @@ export function AdvancedSettings({ encounters, disabled, children }: {
   children?: React.ReactNode
 }) {
   return (
-    <details className="encounter-settings">
+    <details>
       <summary>Advanced settings</summary>
       {encounters && <EncounterLimit {...encounters} disabled={disabled} />}
       {children}
