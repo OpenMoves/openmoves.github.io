@@ -12,7 +12,7 @@ import { PgnFiles, usePgnFiles } from '../practice/PgnFileCards'
 import { combineBooks, createReview, extendsReview, sourceKey, type ReviewSource } from '../practice/reviewGames'
 import { StartingBoard } from '../practice/reviewParts'
 import type { Repertoire } from '../repertoire'
-import { navigate, routeHref, type Route } from '../router'
+import { navigate, type Route } from '../router'
 import { EXTRA_ACCOUNTS, readExtraAccounts, saveExtraAccount } from '../storage/gameUsernames'
 import { preference, remember } from '../storage/reviewPrefs'
 import { type PracticeSettings, type SlotInfo } from '../storage/slots'
@@ -164,14 +164,7 @@ function ReviewHeading({ route, color, children }: { route: Route; color: Color;
         {route.drill ? (
           <Button onClick={() => history.back()}>← Back to results</Button>
         ) : (
-          <>
-            {route.color && (
-              <a className="link small" href={routeHref({ page: 'practice', color: route.color, id: route.id })}>
-                ← Back to Study
-              </a>
-            )}
-            {children}
-          </>
+          children
         )}
       </div>
     </header>

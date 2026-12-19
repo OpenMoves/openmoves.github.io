@@ -231,9 +231,6 @@
   .games-hub .setup-actions {
     flex: 1 0 100%;
   }
-  .games-hub .setup-actions > a {
-    flex-basis: 100%;
-  }
 }
 @media (max-width: 370px) {
   .account-window .game-query {

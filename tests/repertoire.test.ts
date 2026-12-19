@@ -9,6 +9,7 @@ import {
   conflicts,
   decisions,
   getLive,
+  reductionProgress,
   routeTo,
   setMove,
   similarDecisions,
@@ -167,6 +168,20 @@ describe('merged export', () => {
     )
     const out = exportPgn(rep, { mode: 'merged', comments: true, nags: true }, 'Caro').text.replace(/\s+/g, ' ')
     expect(out).toContain('{ About the Caro-Kann } 1. e4 c6 2. d4 d5 { Advance intro } 3. e5 ({ Classical intro } 3. Nc3) *')
+  })
+})
+
+describe('reduction progress', () => {
+  it('counts your own branch points by the moves kept, without those in closed lines', () => {
+    const rep = buildRepertoire(parsePgn('1. e4 (1. d4 d5 2. c4 (2. Nf3)) 1... e5 2. Nf3 (2. Nc3) 2... Nc6 3. Bb5 (3. Bc4) *').games)
+    const [start] = visibleBranches(rep, 'mine', 'w')
+    expect(reductionProgress(rep, 'w')).toEqual({ fresh: 4, single: 0, multiple: 0 })
+    start.reviewed = true
+    expect(reductionProgress(rep, 'w')).toEqual({ fresh: 3, single: 0, multiple: 1 })
+    off(rep, find(rep, 'd4'))
+    expect(reductionProgress(rep, 'w')).toEqual({ fresh: 2, single: 1, multiple: 0 })
+    off(rep, find(rep, 'e4', 'e5', 'Nf3'))
+    expect(reductionProgress(rep, 'w')).toEqual({ fresh: 1, single: 1, multiple: 0 })
   })
 })
 

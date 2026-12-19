@@ -1,6 +1,5 @@
 import type { LoadedDoc } from '../doc'
 import type { Color } from '../pgn/types'
-import { navigate } from '../router'
 import type { Slot } from '../storage/slots'
 import { repertoireName, sideName } from '../ui/format'
 import { ReviewScreen, type ReviewPosition } from '../ui/ReviewScreen'
@@ -28,8 +27,7 @@ function ReduceSlot({ color, id, editPractice }: Slot & { editPractice?: boolean
         return moved ? openPracticeReduction(moved, progress) : opened
       }}>
       {({ doc, initial }) => (
-        <ReviewScreen doc={doc} color={color} initial={initial}
-          onBack={() => navigate({ page: 'practice', ...doc.slot })} />
+        <ReviewScreen doc={doc} color={color} initial={initial} />
       )}
     </OpenRepertoire>
   )

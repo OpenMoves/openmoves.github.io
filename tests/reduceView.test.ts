@@ -17,7 +17,6 @@ function view(rep: Repertoire, color: Color = 'w', initial: ReviewPosition | nul
       doc: { slot: { color }, fileName: 'Lines.pgn', hash: 'test', rep, warnings: [] },
       color,
       initial,
-      onBack: () => {},
     }),
   )
 }

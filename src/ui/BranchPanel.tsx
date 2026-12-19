@@ -28,8 +28,6 @@ interface Props {
   hoverChild: number | null
   /** The file's comments on this position. */
   notes: string[]
-  /** Your settled choices in positions like this one that are also moves here (see ReviewScreen). */
-  similar: SimilarDecision[]
   onHoverChild(id: number | null): void
   onPreview(n: RNode | null): void
   onToggle(c: RNode): void
@@ -39,11 +37,8 @@ interface Props {
   canUndo: boolean
 }
 
-/** Your choices in similar positions that are this move. */
-const samePlayed = (similar: SimilarDecision[], c: RNode) => similar.filter((d) => uciOf(d.move) === uciOf(c))
-
 export function BranchPanel({
-  rep, node, version, hoverChild, notes, similar, onHoverChild, onPreview, onToggle, onOnly, onAll, onUndo, canUndo,
+  rep, node, version, hoverChild, notes, onHoverChild, onPreview, onToggle, onOnly, onAll, onUndo, canUndo,
 }: Props) {
   const [fullComments, setFullComments] = useState(() => loadPrefs().fullComments)
 
@@ -137,14 +132,6 @@ export function BranchPanel({
                     {nags.quality && <span className="nag">{nags.quality}</span>}
                   </span>
                   {nags.other && <span className="nag-other">{nags.other}</span>}
-                  {samePlayed(similar, c).length > 0 && (
-                    <span
-                      className="sim-pill"
-                      title={`You play this in ${plural(samePlayed(similar, c).length, 'similar position')}`}
-                    >
-                      ≈ Same move
-                    </span>
-                  )}
                 </>
               )}
             />
@@ -195,14 +182,14 @@ export function BranchPanel({
       {kept === 0 && came && <p className="warn">This line ends after {moveText(came)}.</p>}
 
       <div className="bulk">
-        <Button size="sm" onClick={() => onAll(true)} disabled={kept === node.moves.length} title="Keep all (A)">
+        <Button size="xs" onClick={() => onAll(true)} disabled={kept === node.moves.length} title="Keep all (A)">
           Keep all
         </Button>
-        <Button size="sm" variant="subtle" onClick={() => onAll(false)} disabled={kept === 0}>
+        <Button size="xs" variant="subtle" onClick={() => onAll(false)} disabled={kept === 0}>
           Remove all
         </Button>
-        <Button size="sm" variant="subtle" ml="auto" onClick={onUndo} disabled={!canUndo} title="Undo the last change (U or Ctrl/⌘+Z)">
-          <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+        <Button size="xs" variant="subtle" ml="auto" onClick={onUndo} disabled={!canUndo} title="Undo the last change (U or Ctrl/⌘+Z)">
+          <svg viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
             <path
               d="M7.5 5 3.5 9l4 4M4 9h7.5a4.5 4.5 0 0 1 0 9H9"
               fill="none"
@@ -264,12 +251,18 @@ export function SimilarBox({
   rep,
   node,
   similar,
+  hoverChild,
+  onHoverChild,
   onPreview,
   onUse,
 }: {
   rep: Repertoire
   node: PNode
+  /** Your settled choices in positions like this one that are also moves here (see ReviewScreen). */
   similar: SimilarDecision[]
+  /** The move pointed at, here or in the list above. */
+  hoverChild: number | null
+  onHoverChild(id: number | null): void
   onPreview(n: RNode | null): void
   onUse(c: RNode): void
 }) {
@@ -279,10 +272,15 @@ export function SimilarBox({
       <h2>Similar positions</h2>
       <ul>
         {node.moves.map((c) => {
-          const played = samePlayed(similar, c)
+          const played = similar.filter((d) => uciOf(d.move) === uciOf(c))
           if (!played.length) return null
           return (
-            <li key={c.id} className={c.enabled ? '' : 'off'}>
+            <li
+              key={c.id}
+              className={`${c.enabled ? '' : 'off'}${hoverChild === c.id ? ' focused' : ''}`}
+              onMouseEnter={() => onHoverChild(c.id)}
+              onMouseLeave={() => onHoverChild(null)}
+            >
               <strong>{moveText(c)}</strong>
               {kept.length === 1 && kept[0] === c ? (
                 <span className="similar-tag">✓ Kept</span>

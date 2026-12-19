@@ -423,6 +423,17 @@ export function visibleBranches(rep: Repertoire, filter: SideFilter, color: Colo
   return out
 }
 
+/**
+ * How far your own moves are reduced, over the branch points still reachable: not reviewed yet
+ * (`fresh`), reviewed with one move kept or none (`single`), and reviewed with several (`multiple`).
+ */
+export function reductionProgress(rep: Repertoire, color: Color) {
+  const mine = visibleBranches(rep, 'mine', color)
+  const seen = mine.filter((p) => p.reviewed)
+  const multiple = seen.filter((p) => p.moves.filter((m) => m.enabled).length > 1).length
+  return { fresh: mine.length - seen.length, single: seen.length - multiple, multiple }
+}
+
 /** Where a reachable position sits in the review order (-1 when it is not reachable). */
 export function orderRank(rep: Repertoire, p: PNode, order: Order): number {
   const i = getLive(rep).index.get(p)

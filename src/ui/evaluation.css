@@ -179,9 +179,8 @@
   margin: 0.4rem 0 0;
   padding: 0;
   display: grid;
-  align-content: start;
-  /* Room for three lines from the start, so the cards below don't jump as they arrive. */
-  min-height: calc(3 * 2rem + 1px);
+  /* Three rows from the start, whatever is in them, so nothing moves as the lines arrive. */
+  grid-template-rows: repeat(3, 2.1rem);
   border-top: 1px solid var(--border);
 }
 .engine-lines li {
@@ -189,8 +188,7 @@
   align-items: baseline;
   gap: 0.55rem;
   min-width: 0;
-  min-height: 2rem;
-  padding-block: 0.3rem;
+  padding-top: 0.3rem;
   border-bottom: 1px solid var(--border);
   font-size: 0.88rem;
   line-height: 1.35;

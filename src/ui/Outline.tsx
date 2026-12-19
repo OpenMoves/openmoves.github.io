@@ -130,7 +130,7 @@ export function Outline({ rep, branches, current, order, onJump }: Props) {
                   >
                     <span className={`dot${node.reviewed ? ' done' : ''}`} aria-label={node.reviewed ? 'viewed' : 'not viewed'} />
                     <span className="ol-label">{label(rep, node, row.above)}</span>
-                    <span className="ol-count" title={`${kept} of ${node.moves.length} moves kept`}>
+                    <span className={`ol-count${kept === 1 ? ' single' : ''}`} title={`${kept} of ${node.moves.length} moves kept`}>
                       {kept}/{node.moves.length}
                     </span>
                   </button>

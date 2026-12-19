@@ -1,6 +1,6 @@
 import { Button, SegmentedControl } from '@mantine/core'
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
-import { TrainingBoard } from '../board/TrainingBoard'
+import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { LoadedDoc } from '../doc'
 import { analysis, targetOf, uciOf, useAnalysis } from '../engine/analysis'
 import { setEvaluation, useEvaluationSwitch } from '../engine/evaluation'
@@ -17,6 +17,7 @@ import {
   orderRank,
   positionComments,
   routeTo,
+  reductionProgress,
   setDepth,
   setMove,
   similarDecisions,
@@ -46,6 +47,7 @@ import { releaseFocus } from './NextButton'
 import { Outline } from './Outline'
 import { PositionNav } from './PositionNav'
 import { ProgressBar } from './ProgressBar'
+import { ProgressCounts } from './ProgressCounts'
 import { Warnings } from './Warnings'
 
 export interface ReviewPosition {
@@ -61,7 +63,6 @@ interface Props {
   /** The side of the slot: the board is shown from it, and "your moves" are its moves. */
   color: Color
   initial: ReviewPosition | null
-  onBack(): void
 }
 
 interface UndoEntry {
@@ -100,7 +101,7 @@ function hasPracticeMove(rep: Repertoire, color: Color): boolean {
   )
 }
 
-export function ReviewScreen({ doc, color, initial, onBack }: Props) {
+export function ReviewScreen({ doc, color, initial }: Props) {
   const rep = doc.rep
   const [version, bump] = useReducer((v: number) => v + 1, 0)
   const [filter, setFilter] = useState<SideFilter>(initial?.filter ?? DEFAULT_FILTER)
@@ -140,6 +141,7 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const next = index >= 0 ? branches[index + 1] : branches.find((b) => keyOf(b) > keyOf(current))
   const reviewed = branches.filter((b) => b.reviewed).length
   const unreviewed = branches.length - reviewed
+  const progress = useMemo(() => reductionProgress(rep, color), [rep, color, version])
 
   // Stockfish, while the Evaluation is on: the branch point on screen, then the next few in the
   // background.
@@ -363,17 +365,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
     if (at.moves.length > 1 && isLive(rep, at)) go(at)
   }
 
-  const restoreAll = () => {
-    const off = rep.nodes.filter((n) => !n.enabled)
-    if (!off.length) return
-    record(current ?? rep.roots[0].pos, off.map((n) => ({ id: n.id, enabled: false })))
-    for (const n of off) n.enabled = true
-    for (const p of rep.positions) p.decided = false
-    rep.depth = null
-    markChanged(rep)
-    bump()
-  }
-
   /** Ends every line after this move number. */
   const changeDepth = (max: number | null) => {
     if (undoStack.current.at(-1)?.slider) revert(undoStack.current.pop()!)
@@ -466,9 +457,14 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   const boardFen = preview ? preview.fen : here.fen
   const showing = !atEnd && !!current && branches.length > 0
   const target = useMemo(() => targetOf(here), [here])
-  const arrows = showing && !preview ? moveArrows(current, evaluation ? analysis.get(target) : undefined, hoverChild) : []
+  // A similar position on the board shows the move you play there.
+  const hovered = here.moves.find((m) => m.id === hoverChild)
+  const there = preview && hovered && similar.find((d) => uciOf(d.move) === uciOf(hovered) && arrival(rep, d.pos) === preview)
+  const arrows = !showing ? []
+    : there ? [arrow(there.move, 'green')]
+    : preview ? []
+    : moveArrows(current, evaluation ? analysis.get(target) : undefined, hoverChild)
   const canPrev = atEnd ? branches.length > 0 : branches.some((b) => keyOf(b) < keyOf(current))
-  const hasDisabled = rep.nodes.some((n) => !n.enabled)
   const unsaved = !!doc.study && switchesDiffer(rep, doc.study.off)
 
   // Changes are saved here as you make them, but reach Study only when saved there. Ask before
@@ -527,6 +523,16 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
   // Under the buttons that order and filter it in wide layouts, last in others.
   const outline = (
     <>
+      {progress.fresh + progress.single + progress.multiple > 0 && (
+        <section className="card drill-stats">
+          <h2>Progress</h2>
+          <ProgressCounts parts={[
+            { n: progress.fresh, label: 'new', title: 'Not reviewed yet' },
+            { n: progress.single, label: 'single', title: 'Reviewed, with one move kept or none', tone: 'learned' },
+            { n: progress.multiple, label: 'multiple', title: 'Reviewed, with several moves kept', tone: 'several' },
+          ]} />
+        </section>
+      )}
       {rep.original.lastMoveNo > 1 && (
         <section className="card">
           <MaxDepth value={rep.depth?.max ?? null} deepest={rep.original.lastMoveNo} onChange={changeDepth} />
@@ -543,13 +549,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
           {(unsaved || !doc.study) && <span className="unsaved" role="status"> (Unsaved)</span>}
         </h1>
       </div>
-      {doc.study && (
-        <div className="setup-actions">
-          <button className="link small" onClick={() => void leaving().then((ok) => ok && onBack())}>
-            ← Back to Study
-          </button>
-        </div>
-      )}
       {stats.branches > 1 && (
         <SegmentedControl aria-label="Review order" data={ORDERS} value={order} onChange={changeOrder} />
       )}
@@ -637,7 +636,6 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
               version={version}
               hoverChild={hoverChild}
               notes={notes}
-              similar={similar}
               onHoverChild={setHoverChild}
               onPreview={setPreview}
               onToggle={toggle}
@@ -648,17 +646,18 @@ export function ReviewScreen({ doc, color, initial, onBack }: Props) {
             />
           ) : null}
           {showing && similar.length > 0 && (
-            <SimilarBox key={current.id} rep={rep} node={current} similar={similar} onPreview={setPreview} onUse={keepOnly} />
+            <SimilarBox
+              key={current.id}
+              rep={rep}
+              node={current}
+              similar={similar}
+              hoverChild={hoverChild}
+              onHoverChild={setHoverChild}
+              onPreview={setPreview}
+              onUse={keepOnly}
+            />
           )}
           {!wide && outline}
-
-          {hasDisabled && (
-            <div className="shortcuts muted">
-              <button className="link" onClick={restoreAll}>
-                Restore all lines
-              </button>
-            </div>
-          )}
         </BoardPanel>
       </main>
       <Footer />
