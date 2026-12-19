@@ -33,7 +33,7 @@ import {
   reviewStart,
 } from './playback'
 import { playFor, unlockFor } from './sound'
-import { moveStatus, type Attempt, type Outcome, type Progress } from './srs'
+import { fromGames, moveStatus, type Attempt, type Outcome, type Progress } from './srs'
 
 interface Props {
   color: Color
@@ -76,14 +76,14 @@ export function Trainer({
 
   // Changing filters during Learn can open up more new moves. Keep the
   // original progress snapshot so due cards never enter and retries stay eligible.
-  const [start] = useState({ deck, progress })
+  const [start] = useState({ progress })
   // A review that runs out goes on with the moves due now that it hasn't asked yet.
   const [more, setMore] = useState<Exercise[]>([])
   const session = useMemo(() => {
-    const base = initialSession.mode !== 'learn' || deck === start.deck ? initialSession
-      : { ...initialSession, items: deck.filter(item => !start.progress[item.key]) }
+    const base = initialSession.mode !== 'learn' ? initialSession
+      : { ...initialSession, items: deck.filter(({ key }) => !start.progress[key] && !fromGames(progress[key])) }
     return more.length ? { ...base, items: [...base.items, ...more] } : base
-  }, [initialSession, deck, start, more])
+  }, [initialSession, deck, progress, start, more])
 
   const replies = useRef(new Map<string, string>())
   const [round, setRound] = useState(() => {
@@ -134,16 +134,18 @@ export function Trainer({
     })
   }
 
-  // Narrowing depth or chapters can remove the current question.
+  // Narrowing depth or chapters can remove the current question, and so can finding the move in
+  // your games. That happens only before it is answered.
+  const known = session.mode === 'learn' && !!item && fromGames(progress[item.key])
   const adjust = useEffectEvent(() => {
-    if (!item || session.replies || (deck.includes(item) && !round.pick.pending && !compareWith)) return
-    const pick = keepReviewPick(deck, round.pick)
+    if (!item || session.replies || (deck.includes(item) && !known && !round.pick.pending && !compareWith)) return
+    const pick = !known && keepReviewPick(deck, round.pick)
     if (pick) setRound({ ...round, pick })
     else advance()
   })
   useEffect(() => {
     adjust()
-  }, [deck])
+  }, [deck, known])
 
   // Nothing left to ask: back to the repertoire's page, with what happened. The final answer
   // and any comparison stay visible until the usual Next. Learning is never started from here.

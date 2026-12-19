@@ -199,6 +199,18 @@
   padding-top: 0.35rem;
   border-top: 1px solid var(--border);
 }
+/* The same list in Study, inside one card that opens. */
+.your-games > p {
+  margin: 0 0 0.75rem;
+}
+.your-games .card {
+  padding: 0.75rem 0 0;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
 /* Which games count. The slider's ends stay inside the card. */
 .date-range {
   display: grid;

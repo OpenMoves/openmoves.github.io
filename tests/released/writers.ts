@@ -9,7 +9,7 @@
 import type { Color } from '../../src/pgn/types'
 import { historyEntries, historyKey, type HistoryGame, type HistoryInfo } from '../../src/practice/gameHistory'
 import type { GameQuery } from '../../src/practice/gameSources'
-import { answer, summarize, type Answer, type Progress } from '../../src/practice/srs'
+import { answer, summarize, type Answer, type Outcome, type Progress } from '../../src/practice/srs'
 import { PRACTICE_DEFAULTS_KEY, slotKey, type Slot } from '../../src/storage/keys'
 import type { KV } from '../../src/storage/kv'
 import type { PracticeSettings } from '../../src/storage/slots'
@@ -19,7 +19,7 @@ import type { Exercise } from '../../src/practice/deck'
 export async function saveAnswersWhole(kv: KV, slot: Slot, opened: Progress, answers: readonly Answer[], deck: Exercise[]) {
   let progress = opened
   for (const a of answers) {
-    progress = { ...progress, [a.card]: answer(progress[a.card], a.outcome, a.at, a.confusedWith, { reviewPace: a.reviewPace }) }
+    progress = { ...progress, [a.card]: answer(progress[a.card], a.outcome as Outcome, a.at, a.confusedWith, { reviewPace: a.reviewPace }) }
   }
   await kv.put({
     [slotKey('practice', slot, 'progress')]: progress,

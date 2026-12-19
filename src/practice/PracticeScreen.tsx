@@ -2,7 +2,7 @@
 // board) and Practice (a random quiz on the same selection).
 
 import { Button } from '@mantine/core'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PracticeDoc } from '../pages/actions'
 import { navigate, useRoute } from '../router'
 import type { Color } from '../pgn/types'
@@ -17,16 +17,19 @@ import { confirm } from '../ui/dialogs'
 import { Foldable } from '../ui/Foldable'
 import { plural, sideName, timeAgo } from '../ui/format'
 import { ProgressCounts } from '../ui/ProgressCounts'
+import { Tip } from '../ui/Tip'
 import { whenLeaving } from '../ui/whenLeaving'
 import { buildDeck, atDepth, type Exercise } from './deck'
 import { DefaultsSeen, TrainingControls } from './TrainingControls'
 import { PracticeQuiz } from './PracticeQuiz'
+import { SavedGames, useSavedGames } from './SavedGames'
 import { StudyEnd, StudyHeader, StudySide } from './StudyParts'
 import { sessionChoices, stillToAsk, type Session } from './session'
 import { unlockFor } from './sound'
 import { buildLines } from './lines'
-import { answer, applyAnswers, countMoves, summarize, type Answer, type Outcome, type Progress } from './srs'
+import { applyAnswers, countMoves, fromGames, summarize, type Answer, type Outcome, type Progress } from './srs'
 import { Trainer } from './Trainer'
+import { useKnownMoves } from './useKnownMoves'
 
 // Set on a Practice history entry opened from Learn. It stays with that entry through
 // Back/Forward and reload, so switching back to Learn returns to the entry it came from
@@ -230,10 +233,27 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   }, [progress, deck, flush])
   useEffect(() => whenLeaving(flush), [flush])
 
-  const record = (card: string, outcome: Outcome, confusedWith?: string) => {
+  const give = (given: Pick<Answer, 'card' | 'outcome' | 'confusedWith'>[]) => {
     const at = Date.now()
-    answers.current.push({ card, outcome, at, confusedWith, reviewPace: settings.reviewPace })
-    setProgress((p) => ({ ...p, [card]: answer(p[card], outcome, at, confusedWith, settings) }))
+    const batch = given.map((a): Answer => ({ ...a, at, reviewPace: settings.reviewPace }))
+    answers.current.push(...batch)
+    setProgress((p) => applyAnswers(p, batch).progress)
+  }
+  const record = (card: string, outcome: Outcome, confusedWith?: string) => give([{ card, outcome, confusedWith }])
+
+  // New moves that you already play in your games skip learning.
+  const games = useSavedGames()
+  const known = useKnownMoves(doc, color, games)
+  const played = useMemo(() => known ? deck.flatMap(({ key }) => !progress[key] && known.has(key) ? [key] : []) : [],
+    [known, deck, progress])
+  const learnFromGames = settings.learnFromGames !== false
+  const learnPlayed = useEffectEvent(() => give(played.map((card) => ({ card, outcome: 'known' }))))
+  useEffect(() => {
+    if (learnFromGames && played.length) learnPlayed()
+  }, [learnFromGames, played])
+  const switchFromGames = (on: boolean) => {
+    changeSettings({ ...settings, learnFromGames: on })
+    if (!on) give(Object.keys(progress).filter((card) => fromGames(progress[card])).map((card) => ({ card, outcome: 'forget' })))
   }
 
   const reset = async () => {
@@ -287,6 +307,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   }
   const now = Date.now()
   const counts = countMoves(summarize(deck, progress, now), now)
+  const learned = deck.filter(({ key }) => fromGames(progress[key])).length
   const choices = sessionChoices(deck, progress, now)
   const mode = running?.session.mode
   /** A button for each kind of session this selection has, one of them highlighted. */
@@ -308,6 +329,13 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         {running && choices.some(({ session }) => session.mode !== mode) && (
           <div className="row-actions session-actions">{startButtons(mode)}</div>
         )}
+        {(learned > 0 || (!learnFromGames && played.length > 0)) && (
+          <p className="small muted" role="status">
+            {learned ? `${plural(learned, 'move')} learned from your games` : `${plural(played.length, 'move')} you already play`}
+            {' · '}
+            <button className="link" onClick={() => switchFromGames(!learned)}>{learned ? 'Undo' : 'Mark as learned'}</button>
+          </p>
+        )}
         {saveFailed && (
           <p className="warn" role="alert">
             Couldn’t save progress or settings. <button className="link" onClick={() => void saveBeforeLeaving()}>Retry</button>
@@ -326,6 +354,18 @@ export function PracticeScreen({ color, doc, guard }: Props) {
           />
         </div>
       </Foldable>
+      <details className="card live-settings your-games">
+        <summary>Your games</summary>
+        <p className="small muted">
+          Moves you often play count as learned.{' '}
+          <Tip label="Which moves count as learned">
+            New moves you played in at least 90% of your last 10 encounters with the position, and at least 5 times.
+            Encounters where you played a move from another repertoire are left out. They come back for review in
+            about a month.
+          </Tip>
+        </p>
+        <SavedGames state={games} />
+      </details>
     </>
   )
   let page: React.ReactNode

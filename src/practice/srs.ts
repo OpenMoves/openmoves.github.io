@@ -45,6 +45,9 @@ const HOUR = 3_600_000
 export const INTERVALS = [4, 24, 72, 168, 336, 720, 2160, 4320].map((h) => h * HOUR)
 export const MAX_STAGE = INTERVALS.length
 
+const wait = (stage: number, pace: ScheduleSettings['reviewPace']) =>
+  INTERVALS[stage - 1] * (pace === 'frequent' ? 0.5 : pace === 'relaxed' ? 2 : 1)
+
 /** A card's key: the position (without move counters) and your move there. */
 export function cardKey(from: PNode, move: RNode): string {
   return `${from.key}|${move.san}`
@@ -71,15 +74,27 @@ export function answer(
   if (!card && outcome === 'learned') return { stage: 0, due: now, right: 0, wrong: 0, last: now }
   if (card && card.due > now) return { ...card, right: card.right + 1, last: now } // early: no promotion
   const stage = Math.min((card?.stage ?? 0) + 1, MAX_STAGE)
-  const scale = settings.reviewPace === 'frequent' ? 0.5 : settings.reviewPace === 'relaxed' ? 2 : 1
   return {
     stage,
-    due: now + INTERVALS[stage - 1] * scale,
+    due: now + wait(stage, settings.reviewPace),
     right: (card?.right ?? 0) + 1,
     wrong: card?.wrong ?? 0,
     last: now,
   }
 }
+
+/** A move your games show you know starts at the one-month rung, as if you had recalled it before.
+ * Moves marked together come back over some three to five weeks, not all on one day. */
+const KNOWN_STAGE = 6
+
+function knownCard({ card, at, reviewPace }: Answer): MoveCard {
+  let spread = 0
+  for (let i = 0; i < card.length; i++) spread = (spread * 31 + card.charCodeAt(i)) % 101
+  return { stage: KNOWN_STAGE, due: at + Math.round(wait(KNOWN_STAGE, reviewPace) * (0.8 + spread * 0.004)), right: 0, wrong: 0, last: at }
+}
+
+/** Learned from your games, and not asked since. No answer leaves a card like that. */
+export const fromGames = (card: MoveCard | undefined) => !!card && card.stage > 0 && !card.right && !card.wrong
 
 /**
  * One answer given in a tab, kept until it is saved. Saving applies it to the progress stored
@@ -87,7 +102,8 @@ export function answer(
  */
 export interface Answer {
   card: string
-  outcome: Outcome
+  /** `known`: a new move, learned from your games. `forget`: new again, unless it was asked since. */
+  outcome: Outcome | 'known' | 'forget'
   /** When it was given (ms since 1970). */
   at: number
   confusedWith?: string
@@ -113,7 +129,10 @@ export function applyAnswers(
       continue
     }
     const card = progress[a.card]
-    progress[a.card] = card && card.last > a.at
+    if (a.outcome === 'known') progress[a.card] = card ?? knownCard(a)
+    else if (a.outcome === 'forget') {
+      if (fromGames(card)) delete progress[a.card]
+    } else progress[a.card] = card && card.last > a.at
       ? { ...card, right: card.right + (a.outcome === 'right' ? 1 : 0), wrong: card.wrong + (a.outcome === 'wrong' ? 1 : 0) }
       : answer(card, a.outcome, a.at, a.confusedWith, { reviewPace: a.reviewPace })
   }

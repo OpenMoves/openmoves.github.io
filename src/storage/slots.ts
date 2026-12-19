@@ -109,6 +109,8 @@ export interface PracticeSettings extends ScheduleSettings {
   showLegalMoves?: boolean
   highlightLastMove?: boolean
   volume?: number
+  /** Moves you already play in your games count as learned, unless this is false. */
+  learnFromGames?: boolean
   /** When practice progress was last reset (ms since 1970). Answers given before it in
    * another tab are not saved after it. Not a preference: never part of the defaults. */
   progressResetAt?: number
