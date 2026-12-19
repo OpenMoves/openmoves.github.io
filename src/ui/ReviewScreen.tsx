@@ -41,9 +41,9 @@ import { ask } from './dialogs'
 import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
 import { moveText, repertoireName, sideName } from './format'
+import { LineNav, lineSteps } from './LineNav'
 import { MaxDepth } from './MaxDepth'
 import { moveArrows } from './moveArrows'
-import { releaseFocus } from './NextButton'
 import { Outline } from './Outline'
 import { PositionNav } from './PositionNav'
 import { ProgressBar } from './ProgressBar'
@@ -406,13 +406,9 @@ export function ReviewScreen({ doc, color, initial }: Props) {
       return
     }
     switch (e.key) {
-      case 'ArrowLeft':
-        e.preventDefault()
-        goPrev()
-        break
       case 'n':
       case 'N':
-        goNextUnreviewed()
+        if (e.shiftKey) goNextUnreviewed()
         break
       case 'a':
       case 'A':
@@ -454,6 +450,10 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   const came = arrival(rep, here)
   const route = routeTo(rep, here)
   const shown = preview ?? came
+  /** The line's positions before this one: its start, then after each move. */
+  const before = route.length ? [route[0].parent!, ...route.slice(0, -1)] : []
+  const viewed = preview ? before.indexOf(preview) : -1
+  const steps = lineSteps(viewed < 0 ? before.length : viewed, before.length, (to) => setPreview(before[to] ?? null))
   const boardFen = preview ? preview.fen : here.fen
   const showing = !atEnd && !!current && branches.length > 0
   const target = useMemo(() => targetOf(here), [here])
@@ -542,7 +542,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
     </>
   )
   const side = (
-    <header className="setup-head reduce-side" onClick={(e) => releaseFocus(e.target as HTMLElement)}>
+    <header className="setup-head reduce-side">
       <div className="setup-title">
         <h1 title={doc.fileName}>
           {repertoireName(doc.fileName)}
@@ -567,7 +567,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
         </>
       ) : <strong aria-live="polite">{stats.branches ? 'No alternatives for this side' : 'No alternatives'}</strong>}
       {!atEnd && unreviewed > 0 && (!next || next.reviewed) && (
-        <button className="link small" onClick={goNextUnreviewed} title="Next unreviewed position (N)">
+        <button className="link small" onClick={goNextUnreviewed} title="Next unreviewed position (Shift+N)">
           Next unreviewed ({unreviewed})
         </button>
       )}
@@ -600,7 +600,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
             <EvalFrame area="reduce" fen={boardFen} orientation={color}>
               <TrainingBoard
                 key={here.id}
-                label={preview ? `Position after ${moveText(preview)}` : 'Current position'}
+                label={!preview ? 'Current position' : preview.parent ? `Position after ${moveText(preview)}` : 'Starting position'}
                 color={color}
                 fen={boardFen}
                 last={shown?.from ? { from: shown.from, to: shown.to } : undefined}
@@ -612,7 +612,10 @@ export function ReviewScreen({ doc, color, initial }: Props) {
               />
             </EvalFrame>
           </div>
-          <PathBar rep={rep} route={route} preview={preview} onPreview={setPreview} onJump={go} />
+          <div className="line-row">
+            <PathBar rep={rep} route={route} preview={preview} onPreview={setPreview} onJump={go} />
+            <LineNav suspended={downloadOpen || saving} {...steps} />
+          </div>
           {nav}
           {!autosave && <p className="warn">{conflict || 'Couldn’t save your edits.'} Download the PGN before leaving.</p>}
           <Warnings warnings={doc.warnings} />

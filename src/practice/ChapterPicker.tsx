@@ -1,6 +1,5 @@
 import { Checkbox, ComboboxChevron, Input } from '@mantine/core'
 import { useId, useState, type CSSProperties } from 'react'
-import { releaseFocus } from '../ui/NextButton'
 
 /** The chapters to study, in one row: what is picked, and a list to tick them in. Null is all of them. */
 export function ChapterPicker({ titles, value, onChange }: {
@@ -27,7 +26,6 @@ export function ChapterPicker({ titles, value, onChange }: {
         popoverTarget={id} title={summary} id={id + '-button'} aria-labelledby={`${id}-label ${id}-button`}>{summary}</Input>
       <div id={id} popover="auto" className="menu chapter-list" role="group" aria-labelledby={id + '-label'}
         style={{ positionAnchor: '--' + id } as CSSProperties}
-        onClick={(e) => releaseFocus(e.target as HTMLElement)}
         onBeforeToggle={(e) => {
           if (e.newState === 'open') return setDraft({ picked: value })
           setDraft(null)

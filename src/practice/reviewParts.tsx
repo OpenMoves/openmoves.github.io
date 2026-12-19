@@ -4,14 +4,15 @@
 
 import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
-import { useEffect, useEffectEvent, type ReactNode, type Ref, type RefObject } from 'react'
+import { cloneElement, useEffect, useEffectEvent, type ReactElement, type ReactNode, type Ref, type RefObject } from 'react'
 import type { EvalArea } from '../engine/evaluation'
 import { START_FEN, type Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
-import { TrainingBoard } from '../board/TrainingBoard'
+import { TrainingBoard, type BoardProps } from '../board/TrainingBoard'
 import { BoardEngine, BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
-import { plainKey } from '../ui/NextButton'
+import { useLookBack, type LineTo } from '../ui/LineNav'
+import { plainKey, releaseFocus } from '../ui/NextButton'
 import { MoveEntry, type KeyboardEntry } from './Continuation'
 import type { CheckedGame, GameRow } from './gameCheck'
 import { providers } from './gameSources'
@@ -55,19 +56,29 @@ export function StartingBoard({ area = 'analysis', color, settings, notices, act
 }
 
 /**
- * The board and its Evaluation, whose details go to `slot` on wide layouts. A tap or key press on it starts audio (`onSound`).
+ * The board and its Evaluation, whose details go to `slot` on wide layouts, and the steps back
+ * through the moves before it (`line`). A tap or key press on it starts audio (`onSound`).
+ * `children`: what to say about that line.
  */
-export function PositionDiagram({ area, fen, color, label, board, slot, onSound, children }: {
-  area: EvalArea; fen: string; color: Color; label: string; board: ReactNode
+export function PositionDiagram({ area, fen: position, color, label, board, line, slot, onSound, children }: {
+  area: EvalArea; fen: string; color: Color; label: string; board: ReactElement<BoardProps>; line: LineTo
   slot: HTMLElement | null; onSound(): void; children?: ReactNode
 }) {
+  // A wrong move or a replay on the board isn't the position in question.
+  const { view, nav } = useLookBack(line, board.props.fen)
+  const fen = view?.board.fen ?? position
   return (
     <div className="position-diagram" onPointerDownCapture={onSound} onKeyDownCapture={onSound}>
       <EvalFrame area={area} fen={fen} orientation={color}>
-        <div role="group" aria-label={label}>{board}</div>
+        <div role="group" aria-label={view?.label ?? label}>
+          {view ? cloneElement(board, { ...view.board, arrows: board.props.arrows && [] }) : board}
+        </div>
       </EvalFrame>
+      <div className="drill-path">
+        {view ? <span aria-live="polite">{view.label}</span> : children}
+        {nav}
+      </div>
       <BoardEngine area={area} fen={fen} slot={slot} />
-      {children}
     </div>
   )
 }
@@ -157,7 +168,11 @@ export function RankingCard({ heading, loading, partial, order, slot, rows, inde
           aria-description="Use the arrow keys to select a position, or Home and End to jump to the first or last.">
           {rows.map((row, i) => (
             <button key={row.key} type="button" className="game-row" ref={i === index ? activeRef : null}
-              aria-pressed={i === index && pressed} tabIndex={i === Math.max(index, 0) ? 0 : -1} onClick={() => onSelect(i)}>
+              aria-pressed={i === index && pressed} tabIndex={i === Math.max(index, 0) ? 0 : -1}
+              onClick={(e) => {
+                onSelect(i)
+                releaseFocus(e.currentTarget)
+              }}>
               <span className="muted">{i + 1}.</span>
               <span>
                 <span className="position-label">{row.label}</span>
@@ -175,9 +190,8 @@ export function RankingCard({ heading, loading, partial, order, slot, rows, inde
 
 /**
  * Keys for the ranked positions. In the list, the arrow keys step from the focused row, and Home
- * and End jump (`keyboard`: focus moves to the new row). Elsewhere in the results, outside fields
- * and game lists, Up and Left go back and Home and End jump: the Next button takes Right and Down.
- * Nothing outside the list while something else covers the board (`covered`). Escape leaves practice.
+ * and End jump (`keyboard`: focus moves to the new row). Escape leaves practice, unless something
+ * else covers the board (`covered`).
  */
 export function usePositionKeys({ index, total, covered, practicing, select }: {
   index: number
@@ -190,15 +204,14 @@ export function usePositionKeys({ index, total, covered, practicing, select }: {
     if (!plainKey(event) || event.repeat) return
     const target = event.target instanceof HTMLElement ? event.target : null
     const list = target?.closest('.departure-groups')
-    const inList = !!list
     if (target?.closest('input, textarea, select, summary, .promote, .context, .game-score, .checked-games, details') || target?.isContentEditable) return
-    if (!inList && (covered || (target && target !== document.body && !target.closest('.game-results')))) return
+    if (!list && (covered || (target && target !== document.body && !target.closest('.game-results')))) return
     if (practicing && event.key === 'Escape') {
       window.history.back()
       return
     }
-    if (!inList && (event.key === 'ArrowRight' || event.key === 'ArrowDown')) return
-    const row = list ? Array.from(list.children).indexOf(target!.closest('.departure-groups > *')!) : -1
+    if (!list) return
+    const row = Array.from(list.children).indexOf(target!.closest('.departure-groups > *')!)
     const from = row >= 0 ? row : index
     const positions = {
       ArrowUp: from - 1, ArrowLeft: from - 1, ArrowDown: from + 1, ArrowRight: from + 1,
@@ -206,7 +219,7 @@ export function usePositionKeys({ index, total, covered, practicing, select }: {
     }
     if (!Object.hasOwn(positions, event.key)) return
     event.preventDefault()
-    select(positions[event.key as keyof typeof positions], inList)
+    select(positions[event.key as keyof typeof positions], true)
   })
   useEffect(() => {
     const handler = (event: KeyboardEvent) => navigate(event)
@@ -240,7 +253,10 @@ export function RecentEncounters({ className, count, headingRef, label, children
         <h2 ref={headingRef} tabIndex={-1}>Recent encounters ({count})</h2>
         <span className="muted small">Newest first</span>
       </div>
-      <div className="game-rows" role="group" aria-label={label}>{children}</div>
+      <div className="game-rows" role="group" aria-label={label} onClick={(e) => {
+        const row = (e.target as Element).closest('button')
+        if (row) releaseFocus(row)
+      }}>{children}</div>
     </section>
   )
 }

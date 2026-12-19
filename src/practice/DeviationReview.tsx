@@ -8,8 +8,8 @@
 import type { DrawShape } from '@lichess-org/chessground/draw'
 import { Button, Radio, TextInput } from '@mantine/core'
 import { Chess, type Move } from 'chess.js'
-import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { arrow, TrainingBoard } from '../board/TrainingBoard'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { arrow, TrainingBoard, type BoardProps } from '../board/TrainingBoard'
 import { useAnalysis, type Target } from '../engine/analysis'
 import { formatScore } from '../engine/score'
 import { uciMove } from '../engine/uci'
@@ -24,7 +24,7 @@ import { ProgressBar } from '../ui/ProgressBar'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Tip } from '../ui/Tip'
 import { AdditionError, applyAddition, planAddition, type AdditionPlan, type Note } from './addResponse'
-import type { CheckedGame } from './gameCheck'
+import type { CheckedGame, PlayedMove } from './gameCheck'
 import { QuizTurn, type QuizVerdict } from './GameQuiz'
 import {
   assessReply,
@@ -43,7 +43,6 @@ import {
   type Counted,
   type MateChange,
   type MoveVerdict,
-  type PlayedMove,
   type PositionMistakes,
   type ReplyMove,
   type ReplyVisit,
@@ -139,7 +138,8 @@ function VerdictChip({ verdict }: { verdict: MoveVerdict }) {
 }
 
 /** The moves that led to the position, from one game. */
-const lineTo = (visit: ReplyVisit) => shortLineText(visit.row.result.moves.slice(0, visit.reply.ply))
+const lineOf = ({ row, reply }: ReplyVisit) => ({ start: row.result.start, moves: row.result.moves.slice(0, reply.ply) })
+const lineTo = (visit: ReplyVisit) => shortLineText(lineOf(visit).moves)
 const visitId = (visit: ReplyVisit) => gameId(visit.row) + ':' + visit.reply.ply
 
 function noteText(note: Note): string {
@@ -380,7 +380,8 @@ function MistakeBoard({
   const visits = position.visits
   const shown = pinned ?? visits[0]
   const fen = shown.reply.fen
-  const before = shown.row.result.moves[shown.reply.ply - 1]
+  const line = lineOf(shown)
+  const before = line.moves.at(-1)
   const moves = movesAt(visits, judge)
   const scored = moves.map((m) => m.verdict).find((v) => v.status === 'scored')
   const best = scored?.status === 'scored' ? scored.best : null
@@ -420,7 +421,7 @@ function MistakeBoard({
     return (
       <section className="departure-board deviation-board game-quiz" aria-label="Quiz: your moves after opponent deviations">
         {nav}
-        <QuizTurn key={position.key + '/' + attempt} fen={visits[0].reply.fen} color={color} judge={judgeMove} onPending={onTry}
+        <QuizTurn key={position.key + '/' + attempt} fen={visits[0].reply.fen} line={lineOf(visits[0])} color={color} judge={judgeMove} onPending={onTry}
           settings={settings} loading={loading} last={last} entry={entry} onNext={() => onSelect(index + 1)}
           onRestart={() => {
             setAttempt(attempt + 1)
@@ -435,12 +436,12 @@ function MistakeBoard({
     <section className="departure-board deviation-board" aria-label="Your mistakes after opponent deviations">
       {nav}
       <TryMove key={position.key + '|' + (pinned ? visitId(pinned) : '')} fen={fen} color={color} settings={settings} arrows={arrowsOn ? arrows : null}
-        before={before && { from: before.from, to: before.to }} verdictOf={verdictOf} onTry={onTry}>
+        before={before} verdictOf={verdictOf} onTry={onTry}>
         {({ board, fen: boardFen, busy, done, feedback, play, replay }) => (
           <>
             <PositionDiagram area="opponent" fen={boardFen} color={color} slot={slot} onSound={sound}
               label={`Position ${index + 1}, ${sideName(color)} to move · ${lineTo(shown)}`}
-              board={board} />
+              board={board} line={line} />
             <PositionCard className="deviation-info" feedback={feedback} done={done} onReplay={replay} entry={entry} fen={fen}
               busy={busy} arrows={{ on: arrowsOn, onToggle: () => setArrowsOn(!arrowsOn) }}
               tools={(
@@ -504,7 +505,7 @@ function MistakeBoard({
 const TAKE_BACK_MS = 600
 
 interface Turn {
-  board: ReactNode
+  board: ReactElement<BoardProps>
   /** The position for the Evaluation: after your move once it stands. */
   fen: string
   /** Your move is on the board: being checked, about to be taken back, or standing. */

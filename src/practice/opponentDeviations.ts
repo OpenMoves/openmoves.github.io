@@ -33,9 +33,7 @@ import type { PositionAnalysis, Target } from '../engine/analysis'
 import { toWhite, type Score } from '../engine/uci'
 import { turnOf, type Color } from '../pgn/types'
 import { positionKey, type PNode, type RNode } from '../repertoire'
-import type { CheckedGame, GameCheck, SavedLine } from './gameCheck'
-
-export type PlayedMove = GameCheck['moves'][number]
+import type { CheckedGame, PlayedMove, SavedLine } from './gameCheck'
 
 export const defaultReplyWindow = 2
 export const maxReplyWindow = 10

@@ -3,22 +3,22 @@
 
 import { NativeSelect } from '@mantine/core'
 import type { Move } from 'chess.js'
-import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { START_FEN, turnOf, type Color, type MoveNode } from '../pgn/types'
 import { loadPrefs, savePrefs } from '../prefs'
-import { pathTo, positionKey, sourceComments, type PNode, type Repertoire, type RNode } from '../repertoire'
+import { pathTo, positionKey, sourceComments, type LineMove, type PNode, type Repertoire, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { TrainingBoard } from '../board/TrainingBoard'
 import { EvalFrame, EvalLine } from '../ui/Evaluation'
-import { plainKey, releaseFocus } from '../ui/NextButton'
-import { PositionNav } from '../ui/PositionNav'
+import { LineNav } from '../ui/LineNav'
+import { releaseFocus } from '../ui/NextButton'
 import { moveText, sideName, splitNags } from '../ui/format'
 import { chapterMove } from './notes'
 import { playFor } from './sound'
 import { cardKey } from './srs'
 
 /** A move you tried on the board. `pos`: the repertoire has the position it leads to. */
-interface TriedMove extends Pick<RNode, 'san' | 'color' | 'moveNo' | 'from' | 'to' | 'fen'> {
+interface TriedMove extends LineMove {
   pos?: PNode
   sources?: undefined
 }
@@ -63,10 +63,10 @@ export function placeAfter(place: Place, move: Move, rep: Repertoire): Place {
 const cardOf = (move: RNode) => cardKey(move.parent!.pos, move)
 
 /**
- * Looking around the repertoire from what a page shows, its home. `asked`: the page is waiting for
- * this move there, so coming back to that position returns to the question, and until the move is
- * `shown` nothing at that position is. The moves of the cards in `later` aren't shown either,
- * unless you are in their line.
+ * Looking around the repertoire from what a page shows, its home: coming back to that position
+ * returns to the page. `asked`: the page is waiting for this move there, and until it is `shown`
+ * nothing at that position is. The moves of the cards in `later` aren't shown either, unless you
+ * are in their line.
  */
 export function useExplore({ rep, chapter, start, steps, asked, later, settings }: {
   /** null: nothing to look around in. */
@@ -82,7 +82,7 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
   const home = steps.at(-1)?.pos ?? start
   const at: Place = moved ?? { chapter, start, steps, ply: steps.length }
   const here = positionAt(at)
-  const looking = !!moved && !(asked && here === home)
+  const looking = !!moved && here !== home
   const source = sourceAt(at)
   const step = at.ply ? at.steps[at.ply - 1] : undefined
 
@@ -95,26 +95,24 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
     return (move: RNode) => move.parent!.pos === position || (!!later?.has(cardOf(move)) && !shown.has(cardOf(move)))
   }, [position, later, seen])
 
-  const following = rep ? at.steps[at.ply] ?? (source ? rep.nodeOf.get(source.children[0]) : here?.moves[0]) : undefined
-  const next = following?.sources && hides(following) ? undefined : following
-  const go = (ply: number) => setMoved({ ...at, ply })
-  const back = at.ply ? () => go(at.ply - 1) : undefined
-  const forward = next && (() => setMoved({ ...at, steps: at.steps[at.ply] ? at.steps : [...at.steps.slice(0, at.ply), next], ply: at.ply + 1 }))
-
-  const navigate = useEffectEvent((e: KeyboardEvent) => {
-    if (!rep || !plainKey(e) || e.repeat || document.querySelector('dialog[open]')) return
-    const target = e.target instanceof HTMLElement ? e.target : null
-    if (target?.isContentEditable || target?.closest('input, textarea, select, summary, .departure-groups, .review-filters, .checked-games')) return
-    if (e.key === 'ArrowLeft') back?.()
-    else if (e.key === 'Home' && at.ply) go(0)
-    else return
-    e.preventDefault()
-  })
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => navigate(e)
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [])
+  const nextOf = (place: Place): Place | undefined => {
+    const { steps, ply } = place
+    const source = sourceAt(place)
+    const next = steps[ply] ?? (source ? rep?.nodeOf.get(source.children[0]) : positionAt(place)?.moves[0])
+    if (!rep || !next || (next.sources && hides(next))) return
+    return { ...place, steps: steps[ply] ? steps : [...steps.slice(0, ply), next], ply: ply + 1 }
+  }
+  const next = nextOf(at)
+  /** The end of the line, or the question on the way there. A line through a position twice has no end. */
+  const toEnd = () => {
+    let place = next
+    for (let i = 0, then = next; then && i < 600; i++) {
+      place = then
+      then = asked && positionAt(then) === home ? undefined : nextOf(then)
+    }
+    if (place) setMoved(place)
+  }
+  const back = at.ply && rep ? (ply: number) => () => setMoved({ ...at, ply }) : undefined
 
   const { quality, other } = splitNags(source?.nags ?? [])
   const shown: Place = looking ? at : { chapter, start, steps, ply: steps.length }
@@ -138,14 +136,15 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
     last: step,
     title,
     notes,
-    /** What Learn shows beside the board while you look around. */
-    card: (
+    /** What Learn shows beside the board while you look around, with the way back. */
+    card: (action: ReactNode) => (
       <section className="card drill-task" aria-live="polite">
         <h1>{title}</h1>
         {notes}
+        {action}
       </section>
     ),
-    nav: (label: ReactNode) => <PositionNav label={label} onPrev={back} onNext={forward} />,
+    nav: rep && <LineNav onStart={back?.(0)} onBack={back?.(at.ply - 1)} onForward={next && (() => setMoved(next))} onEnd={next && toEnd} />,
     path: <MovePath steps={shown.steps} current={looking ? at.ply : undefined} onGo={rep ? (ply) => setMoved({ ...shown, ply }) : undefined} />,
     tree: rep && (
       <MoveTree rep={rep} chapter={at.chapter} current={source && rep.nodeOf.get(source)} hides={hides} onPick={setMoved} />
@@ -329,7 +328,10 @@ export function ExploreLines({ move, rep, color, settings }: {
             label={`${explore.title}, ${sideName(turnOf(fen))} to move`} />
         </EvalFrame>
         <EvalLine area="analysis" fen={fen} />
-        {explore.nav(explore.title)}
+        <div className="drill-path">
+          <span>{explore.path}</span>
+          {explore.nav}
+        </div>
       </div>
       <div className="study-panel">
         {explore.notes}

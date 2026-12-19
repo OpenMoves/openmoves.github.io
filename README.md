@@ -56,11 +56,13 @@ It never sends your PGNs or progress anywhere.
 
 | Key | Action |
 | --- | --- |
-| `→`, `↓`, Space, Enter | **Next** in every tool (not while typing in a move field) |
-| `←` | Previous branch point (Reduce) |
+| `←` `→` | One move back or forward in the line on the board |
+| `↑` `↓`, `Home` `End` | Start or end of that line |
+| Space, Enter, `N` | Next position, in every tool |
+| `P` | Previous position (Reduce, Review) |
 | `H` / `R` | Hint / replay (Study) |
 | `1`–`9`, `Shift`+`1`–`9`, `A` | Toggle a move, keep only it, keep all (Reduce) |
-| `N`, `U` or `Ctrl/⌘+Z` | Next unreviewed, undo (Reduce) |
+| `Shift`+`N`, `U` or `Ctrl/⌘+Z` | Next unreviewed, undo (Reduce) |
 
 ## Saved data
 

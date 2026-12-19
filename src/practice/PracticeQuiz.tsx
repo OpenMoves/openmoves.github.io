@@ -12,10 +12,12 @@ import type { RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { Footer } from '../ui/Chrome'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
-import { lineText, moveText, plural, sideName } from '../ui/format'
+import { moveText, plural, sideName } from '../ui/format'
+import { useLookBack } from '../ui/LineNav'
 import { NextButton } from '../ui/NextButton'
 import { MoveEntry } from './Continuation'
 import type { Exercise } from './deck'
+import { MovePath } from './ExploreLines'
 import { questionNotes } from './notes'
 import { nextDelay } from './playback'
 import { missedKeys, quizAnswer, quizPositions, quizRound, quizTally, type QuizPosition, type QuizResult, type Random } from './quiz'
@@ -210,11 +212,6 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
   const chapter = state.kind === 'right' && titles.length > 1 ? titles[(solved ?? item).chapter] : null
   const others = state.kind === 'right' ? accepted.filter((move) => move !== state.answer) : []
 
-  useAutoAdvance(
-    state.kind === 'right' && settings.autoNext === true ? nextDelay(settings.advanceDelay, true, explanation) : null,
-    () => onNext(),
-  )
-
   function play(move: Move, typed: boolean) {
     if (state.kind === 'wrong' || state.kind === 'right') return
     onTyped(typed)
@@ -243,13 +240,19 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
           mark: { sq: state.move.to, tone: state.kind === 'right' ? ('right' as const) : ('wrong' as const) },
         }
       : { fen: position.fen, last: previous }
+  const { ply, view, go, nav } = useLookBack({ start: item.line.start.fen, moves: before }, board.fen)
+  const fen = view?.board.fen ?? board.fen
+  useAutoAdvance(
+    state.kind === 'right' && settings.autoNext === true && !view ? nextDelay(settings.advanceDelay, true, explanation) : null,
+    () => onNext(),
+  )
   const playable = state.kind === 'ask' || state.kind === 'shown'
 
   return (
     <>
       <section className="drill-board" aria-label="Position">
         {/* Off by default and never saved, like every test board's evaluation. */}
-        <EvalFrame area="quiz" fen={board.fen} orientation={color}>
+        <EvalFrame area="quiz" fen={fen} orientation={color}>
           <TrainingBoard
             color={color}
             fen={board.fen}
@@ -259,13 +262,15 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
             enabled={playable}
             settings={settings}
             onPlay={(move) => play(move, false)}
+            {...view && { ...view.board, arrows: undefined }}
           />
         </EvalFrame>
         <div className="drill-path">
-          <span>{before.length ? lineText(before) : 'Starting position'}</span>
+          <span><MovePath steps={before} current={ply ?? undefined} onGo={go} /></span>
+          {nav}
         </div>
       </section>
-      <BoardPanel area="quiz" fen={board.fen}>
+      <BoardPanel area="quiz" fen={fen}>
         <section className="card drill-task" aria-labelledby="quiz-heading">
           {chapter && (
             <div className="drill-context">

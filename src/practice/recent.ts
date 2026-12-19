@@ -28,11 +28,11 @@ function newestFirst(a: Visit, b: Visit) {
 // Only materialize the board and move details for retained encounters. The
 // original game's first departure may be in a completely different position.
 function asGame({ game, position, ply }: Visit): CheckedGame {
-  const moves = game.result.moves
+  const { start, moves } = game.result
   const played = moves[ply]
   const prepared = position.moves.filter((move) => move.enabled && move.from)
   const kind = prepared.some((move) => move.san === played.san) ? 'prepared' : 'own'
-  return { ...game, result: { moves, played, prepared, position, ply, kind } }
+  return { ...game, result: { start, moves, played, prepared, position, ply, kind } }
 }
 
 function groupFor(key: string, visits: Visit[]): DepartureGroup | null {

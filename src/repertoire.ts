@@ -41,6 +41,9 @@ export interface RNode {
   pos: PNode
 }
 
+/** A move of a line, with the position after it. */
+export type LineMove = Pick<RNode, 'san' | 'color' | 'moveNo' | 'from' | 'to' | 'fen'>
+
 export interface PNode {
   /** Index in `Repertoire.positions` (book order of first appearance); stable for a given text. */
   id: number

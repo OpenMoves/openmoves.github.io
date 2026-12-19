@@ -4,7 +4,8 @@ import {
   Button, Checkbox, createTheme, defaultVariantColorsResolver, MantineProvider, NativeSelect, Radio, SegmentedControl, Switch, TextInput,
   Textarea, type CSSVariablesResolver, type VariantColorsResolver,
 } from '@mantine/core'
-import type { ReactNode } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
+import { releaseFocus } from './NextButton'
 import './layers.css'
 import '@mantine/core/styles/UnstyledButton.layer.css'
 import '@mantine/core/styles/Button.layer.css'
@@ -28,6 +29,9 @@ const colors: VariantColorsResolver = (input) => {
   return base
 }
 
+/** A click on one of these doesn't keep the page's keys from working. */
+const onClick = (e: MouseEvent<HTMLElement>) => releaseFocus(e.target as HTMLElement)
+
 const theme = createTheme({
   primaryColor: 'green',
   defaultRadius: 8,
@@ -37,11 +41,11 @@ const theme = createTheme({
   variantColorResolver: colors,
   components: {
     Button: Button.extend({ defaultProps: { variant: 'default', size: 'md' } }),
-    Checkbox: Checkbox.extend({ defaultProps: { size: 'xs', radius: 4 } }),
+    Checkbox: Checkbox.extend({ defaultProps: { size: 'xs', radius: 4, onClick } }),
     NativeSelect: NativeSelect.extend({ defaultProps: { size: 'sm' } }),
-    Radio: Radio.extend({ defaultProps: { size: 'xs' } }),
-    SegmentedControl: SegmentedControl.extend({ defaultProps: { size: 'sm', transitionDuration: 120 } }),
-    Switch: Switch.extend({ defaultProps: { size: 'sm', withThumbIndicator: false } }),
+    Radio: Radio.extend({ defaultProps: { size: 'xs', onClick } }),
+    SegmentedControl: SegmentedControl.extend({ defaultProps: { size: 'sm', transitionDuration: 120, onClick } }),
+    Switch: Switch.extend({ defaultProps: { size: 'sm', withThumbIndicator: false, onClick } }),
     TextInput: TextInput.extend({ defaultProps: { size: 'md', withAsterisk: false } }),
     Textarea: Textarea.extend({ defaultProps: { size: 'sm' } }),
   },

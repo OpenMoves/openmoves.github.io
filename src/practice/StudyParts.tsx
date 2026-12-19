@@ -69,15 +69,10 @@ export function StudyEnd({ area, color, settings, rep, later, children }: {
           <TrainingBoard fen={fen} color={color} settings={settings} last={explore.last} enabled={!!rep} playBoth
             onPlay={rep && explore.play} label={`${explore.title} · ${sideName(color)} at bottom`} />
         </EvalFrame>
-        {explore.looking && (
-          <>
-            {explore.nav(<button className="link" onClick={explore.reset}>Back to learning</button>)}
-            <div className="drill-path"><span>{explore.path}</span></div>
-          </>
-        )}
+        {rep && <div className="drill-path"><span>{explore.path}</span>{explore.nav}</div>}
       </section>
       <BoardPanel area={area} fen={fen}>
-        {explore.looking ? explore.card : (
+        {explore.looking ? explore.card(<Button onClick={explore.reset}>Back to learning</Button>) : (
           <section className="card drill-task quiz-end" aria-labelledby="quiz-end-title">{children}</section>
         )}
         {rep && <MovesCard>{explore.tree}</MovesCard>}

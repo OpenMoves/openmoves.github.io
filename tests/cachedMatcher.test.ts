@@ -60,8 +60,8 @@ it('retains move numbering and castling rights from a black-to-move starting pos
   const result = createLineChecker(book(text), 'b')(line).result
   expect(result.kind).toBe('covered')
   expect(result.moves).toEqual([
-    { color: 'b', moveNo: 15, san: 'Kd7', from: 'e8', to: 'd7' },
-    { color: 'w', moveNo: 16, san: 'O-O', from: 'e1', to: 'g1' },
+    { color: 'b', moveNo: 15, san: 'Kd7', from: 'e8', to: 'd7', fen: '8/3k4/8/8/8/8/8/4K2R w K - 0 16' },
+    { color: 'w', moveNo: 16, san: 'O-O', from: 'e1', to: 'g1', fen: '8/3k4/8/8/8/8/8/5RK1 b - - 0 16' },
   ])
   const expired = book('[FEN "4k3/8/8/8/8/8/8/4K2R b - - 0 15"]\n15...Ke7 *')
   expect(createLineChecker(expired, 'b')(line).result.kind).toBe('unrelated')

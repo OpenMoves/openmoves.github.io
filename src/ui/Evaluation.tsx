@@ -165,10 +165,7 @@ export function EvalSwitch({ area, on, describedBy }: {
       checked={on}
       aria-describedby={describedBy}
       title={on ? 'Hide Stockfish’s evaluation' : 'Show Stockfish’s evaluation of the position on the board'}
-      onChange={(event) => {
-        setEvaluation(area, !on)
-        releaseFocus(event.target)
-      }}
+      onChange={() => setEvaluation(area, !on)}
     />
   )
 }

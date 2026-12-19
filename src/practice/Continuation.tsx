@@ -7,6 +7,7 @@ import { moveComments, uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { BoardEngine, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, sideName } from '../ui/format'
+import { earlier, LineNav, lineSteps, type LineTo } from '../ui/LineNav'
 import { playFor, unlockFor } from './sound'
 
 export type KeyboardEntry = { open: boolean; setOpen(open: boolean): void }
@@ -14,6 +15,8 @@ export type KeyboardEntry = { open: boolean; setOpen(open: boolean): void }
 interface Props {
   entry?: KeyboardEntry
   start: RNode
+  /** The moves before `start`. */
+  line: LineTo
   moveNo: number
   color: Color
   settings: PracticeSettings
@@ -30,13 +33,16 @@ interface Props {
 /** Follow the repertoire graph one move at a time. Transposed branches can
  * come from other chapters, so carry forward the game's move number. */
 export function Continuation({
-  start, moveNo, color, settings, practicing, engineSlot, keyboard, entry, toolbar, feedback, onReplay, onPractice,
+  start, line: before, moveNo, color, settings, practicing, engineSlot, keyboard, entry, toolbar, feedback, onReplay, onPractice,
 }: Props) {
-  const [path, setPath] = useState([start])
+  const [moves, setMoves] = useState([start])
+  /** How many of them are on the board. Below 1, it shows a position before them. */
+  const [ply, setPly] = useState(1)
   const [typing, setTyping] = useState(keyboard)
   const [shown, setShown] = useState(false)
   const [attempt, setAttempt] = useState<Move | null>(null)
   const [outside, setOutside] = useState('')
+  const path = moves.slice(0, Math.max(ply, 1))
   const current = path[path.length - 1]
   const options = current.pos.moves.filter((m) => m.enabled && m.from)
   const notes = path.length > 1 ? moveComments(current) : []
@@ -44,7 +50,8 @@ export function Continuation({
   const number = (i: number) => moveNo + Math.floor((i + (color === 'b' ? 1 : 0)) / 2)
   const notation = (move: RNode, i: number) => ({ san: move.san, color: move.color, moveNo: number(i) })
   const line = lineText(path.map(notation))
-  const fen = attempt?.after ?? current.fen
+  const view = ply < 1 ? earlier(before, before.moves.length + ply) : null
+  const fen = view?.board.fen ?? attempt?.after ?? current.fen
   const area = practicing ? 'drill' : 'analysis'
 
   useEffect(() => {
@@ -53,9 +60,9 @@ export function Continuation({
     return () => clearTimeout(timeout)
   }, [attempt])
 
-  function go(next: RNode[], typed = false) {
+  function go(next: number, typed = false) {
     setTyping(typed)
-    setPath(next)
+    setPly(next)
     setShown(false)
     setOutside('')
     setAttempt(null)
@@ -64,7 +71,8 @@ export function Continuation({
   function choose(move: RNode, typed = false) {
     unlockFor(settings)
     playFor(settings, move.san)
-    go([...path, move], typed)
+    if (moves[path.length] !== move) setMoves([...path, move])
+    go(path.length + 1, typed)
   }
 
   function play(move: Move, typed = false) {
@@ -81,7 +89,7 @@ export function Continuation({
     <>
       <div className="position-diagram">
         <EvalFrame area={area} fen={fen} orientation={color}>
-          <div role="group" aria-label={line + ' · ' + sideName(current.turn) + ' to move'}>
+          <div role="group" aria-label={view?.label ?? line + ' · ' + sideName(current.turn) + ' to move'}>
             <TrainingBoard
               fen={fen}
               last={attempt ?? current}
@@ -90,16 +98,15 @@ export function Continuation({
               enabled={!attempt && !!options.length}
               settings={settings}
               onPlay={(move) => play(move)}
+              {...view?.board}
             />
           </div>
         </EvalFrame>
-        <BoardEngine area={area} fen={fen} slot={engineSlot} />
         <div className="drill-path">
-          <span>{line}</span>
-          {path.length > 1 && (
-            <button className="link" onClick={() => go(path.slice(0, -1))}>← Back one move</button>
-          )}
+          <span>{view?.label ?? line}</span>
+          <LineNav {...lineSteps(before.moves.length + ply, before.moves.length + moves.length, (to) => go(to - before.moves.length))} />
         </div>
+        <BoardEngine area={area} fen={fen} slot={engineSlot} />
       </div>
       <section className="card study-panel departure-info">
         {toolbar}

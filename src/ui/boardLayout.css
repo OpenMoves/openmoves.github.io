@@ -296,7 +296,7 @@
   .position-diagram {
     display: contents;
   }
-  .position-diagram > .eval-frame {
+  .position-diagram > :is(.eval-frame, .drill-path, .line-row) {
     order: -2;
   }
   .departure-board > .position-nav,

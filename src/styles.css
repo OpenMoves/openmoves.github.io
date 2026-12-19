@@ -683,6 +683,27 @@ kbd {
   font-weight: 700;
 }
 
+/* Under every board: the line that led there, and ‹ › to step through it. */
+.line-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.position-diagram > .line-row {
+  margin-top: 0.8rem;
+}
+.line-nav {
+  display: flex;
+  flex: none;
+  gap: 0.3rem;
+  margin-left: auto;
+}
+.line-nav button {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+
 /* Right of the board on every board page: the Evaluation, then the page's own cards. */
 .panel-col {
   display: flex;
@@ -1634,9 +1655,6 @@ button.game-row:hover {
 button.game-row[aria-pressed='true'] {
   background: var(--accent-soft);
   box-shadow: inset 3px 0 var(--accent);
-}
-:is(.study-grid, .drill-board) .position-nav {
-  margin-top: 0.75rem;
 }
 /* A move in a line that takes the board to its position. */
 .move {

@@ -1,8 +1,8 @@
 import type { DrawShape } from '@lichess-org/chessground/draw'
 import { Button } from '@mantine/core'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import type { Move } from 'chess.js'
-import { arrow, TrainingBoard } from '../board/TrainingBoard'
+import { arrow, TrainingBoard, type BoardProps } from '../board/TrainingBoard'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { uciOf, type Repertoire, type RNode } from '../repertoire'
@@ -12,7 +12,7 @@ import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { moveText, sideName, timeAgo } from '../ui/format'
 import { Dialog } from '../ui/Dialog'
 import { ProgressBar } from '../ui/ProgressBar'
-import { NextButton } from '../ui/NextButton'
+import { NextButton, usePageKeys } from '../ui/NextButton'
 import { useAutoAdvance } from './useAutoAdvance'
 import { moreReview, nextInSession, positionSession, reviewFinished, sessionProgress, stillToAsk, type Session } from './session'
 import type { Exercise } from './deck'
@@ -293,9 +293,10 @@ interface AnalysisProps {
   arrows: DrawShape[] | null
   onNext(): void
   children(turn: {
-    board: ReactNode
+    board: ReactElement<BoardProps>
     /** The position the board shows. */
     fen: string
+    /** The line that led here, and Replay. */
     path: ReactNode
     feedback: ReactNode
     busy: boolean
@@ -516,20 +517,13 @@ function Question({
   const toggleReplay = () => {
     if (canReplay && !flash) setPlayback(playback ? null : { kind: 'replay', ply: 0, start: 0 })
   }
-  const onKey = useEffectEvent((e: KeyboardEvent) => {
-    if (halted || e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return
-    if (document.querySelector('dialog[open]')) return
-    const t = e.target instanceof HTMLElement ? e.target : null
-    if (t && (/^(INPUT|TEXTAREA|SELECT|SUMMARY)$/.test(t.tagName) || t.isContentEditable || t.closest('.promote')))
-      return
-    if ((!analysis || analysis.practicing) && e.key.toLowerCase() === 'h') giveHint(Math.min(2, hint + 1))
-    else if (e.key.toLowerCase() === 'r') toggleReplay()
+  usePageKeys((key, event) => {
+    // Until you answer there is no Next for Space to press, and it mustn't scroll the page either.
+    if (key === ' ' && !analysis && !done && !(event.target as Element).closest('button')) event.preventDefault()
+    if (halted || event.repeat) return
+    if (key === 'h' && (!analysis || analysis.practicing)) giveHint(Math.min(2, hint + 1))
+    else if (key === 'r') toggleReplay()
   })
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => onKey(e)
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [])
 
   if (viewingComparison)
     return (
@@ -586,7 +580,7 @@ function Question({
     />
   )
   const route = (
-    <div className="drill-path">
+    <>
       <span ref={path}>
         {replies && ply > 0 && 'Repertoire line · '}
         {replay == null || looking ? explore.path : <MovePath steps={line.moves.slice(0, replay)} />}
@@ -601,7 +595,12 @@ function Question({
           {replay == null ? '↻ Replay' : 'Skip replay'}
         </button>
       )}
-    </div>
+    </>
+  )
+  const nextButton = (
+    <NextButton variant="filled" fullWidth onClick={proceed} title={compareWith ? 'Compare positions' : 'Next position'}>
+      {compareWith ? 'Compare positions →' : 'Next →'}
+    </NextButton>
   )
   const Heading = analysis ? 'h2' : 'h1'
   const response = (
@@ -611,16 +610,7 @@ function Question({
         <>
           {done === 'right' && !replies && <p className="muted">Next review {timeAgo(progress[item.key].due)}.</p>}
           {explanation && <PgnNotes notes={notes} />}
-          {!analysis && (
-            <NextButton
-              variant="filled"
-              fullWidth
-              onClick={proceed}
-              title={compareWith ? 'Compare positions' : 'Next position'}
-            >
-              {compareWith ? 'Compare positions →' : 'Next →'}
-            </NextButton>
-          )}
+          {!analysis && nextButton}
         </>
       ) : replay != null ? (
         !replying && (
@@ -681,13 +671,10 @@ function Question({
         <EvalFrame area="practice" fen={boardFen} orientation={color}>
           {board}
         </EvalFrame>
-        {looking && explore.nav(
-          <button className="link" onClick={done ? proceed : explore.reset}>{done ? 'Next question' : 'Back to the question'}</button>,
-        )}
-        {route}
+        <div className="drill-path">{route}{explore.nav}</div>
       </section>
       <BoardPanel area="practice" fen={boardFen}>
-        {looking ? explore.card : question}
+        {looking ? explore.card(done ? nextButton : <Button onClick={explore.reset}>Back to the question</Button>) : question}
         <MovesCard>{explore.tree}</MovesCard>
       </BoardPanel>
     </>

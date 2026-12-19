@@ -1,12 +1,12 @@
 import { getHeader } from '../pgn/headers'
 import { parsePgnAsync } from '../pgn/parse'
 import type { Color, Game } from '../pgn/types'
-import { getLive, positionKey, type PNode, type RNode, type Repertoire } from '../repertoire'
+import { getLive, positionKey, type LineMove, type PNode, type RNode, type Repertoire } from '../repertoire'
 import { sideName } from '../ui/format'
 import type { Provider, RecordData } from './gameSources'
 import { scanDeviation, type DeviationScan } from './opponentDeviations'
 
-type PlayedMove = Pick<RNode, 'san' | 'from' | 'to' | 'color' | 'moveNo'>
+export type PlayedMove = Omit<LineMove, 'fen'>
 
 interface Decision {
   kind: 'own' | 'opponent' | 'end' | 'prepared'
@@ -18,7 +18,9 @@ interface Decision {
 }
 
 export type GameCheck = {
-  moves: PlayedMove[]
+  /** The game's first position. */
+  start: string
+  moves: LineMove[]
 } & (Decision | { kind: 'covered' } | { kind: 'unrelated' })
 
 /** A validated mainline, independent of the repertoire and the chosen side.
@@ -158,7 +160,7 @@ function matchLine(
   color: Color,
   encounters?: Encounter[],
 ): GameCheck {
-  const moves: PlayedMove[] = []
+  const moves: LineMove[] = []
   const visited = new Set<PNode>()
   let departure: Decision | undefined
   let moveNo = line.moveNo
@@ -173,12 +175,14 @@ function matchLine(
     }
     const next = line.moves[moves.length]
     if (!next) break
-    const played: PlayedMove = {
+    const after = turn === 'b' ? moveNo + 1 : moveNo
+    const played: LineMove = {
       san: next.slice(4),
       from: next.slice(0, 2),
       to: next.slice(2, 4),
       color: turn,
       moveNo,
+      fen: `${line.positions[moves.length + 1]} 0 ${after}`,
     }
     // A return to a known position is another encounter even when it
     // doesn't erase the first departure. No move or no prep means no decision.
@@ -193,12 +197,11 @@ function matchLine(
       }
     }
     moves.push(played)
-    if (turn === 'b') moveNo++
+    moveNo = after
     turn = turn === 'w' ? 'b' : 'w'
   }
-  return departure
-    ? { ...departure, moves }
-    : { kind: visited.size ? 'covered' : 'unrelated', moves }
+  const game = { start: `${line.positions[0]} 0 ${line.moveNo}`, moves }
+  return departure ? { ...departure, ...game } : { kind: visited.size ? 'covered' : 'unrelated', ...game }
 }
 
 export type Encounter = Pick<Decision, 'position' | 'ply'>

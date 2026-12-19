@@ -6,6 +6,7 @@ import type { Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
+import { useLookBack, type LineTo } from '../ui/LineNav'
 import { MoveEntry, type KeyboardEntry } from './Continuation'
 import { playFor, unlockFor } from './sound'
 import { useAutoAdvance } from './useAutoAdvance'
@@ -20,6 +21,8 @@ export interface QuizVerdict {
 
 interface Props {
   fen: string
+  /** The moves before it. */
+  line: LineTo
   color: Color
   /** My deviations: your repertoire's moves are right. Opponent deviations: Stockfish judges. */
   judge(move: Move): QuizVerdict
@@ -39,12 +42,13 @@ interface Props {
 
 // Only the position and the verdict on your move enter a question. No game
 // score, comments, trainer hints or scheduling callbacks are mounted here.
-export function QuizTurn({ fen, color, judge, onPending, unscored, settings, loading, last, onNext, onRestart, onTyped, entry }: Props) {
+export function QuizTurn({ fen, line, color, judge, onPending, unscored, settings, loading, last, onNext, onRestart, onTyped, entry }: Props) {
   const [answer, setAnswer] = useState<Move | null>(null)
   const [typing, setTyping] = useState(false)
   const verdict = answer && judge(answer)
   const status = verdict?.status
-  useAutoAdvance(status === 'right' && !last ? 3000 : null, onNext)
+  const { view, nav } = useLookBack(line, answer?.after ?? fen)
+  useAutoAdvance(status === 'right' && !last && !view ? 3000 : null, onNext)
   const pending = answer && status === 'pending' ? answer.lan : null
   const report = useEffectEvent((uci: string | null) => onPending?.(uci))
   useEffect(() => {
@@ -58,12 +62,12 @@ export function QuizTurn({ fen, color, judge, onPending, unscored, settings, loa
     playFor(settings, move.san, judge(move).status === 'wrong')
   }
 
-  const shown = answer?.after ?? fen
+  const shown = view?.board.fen ?? answer?.after ?? fen
   return (
     <>
       <div className="position-diagram">
         <EvalFrame area="drill" fen={shown} orientation={color}>
-          <div role="group" aria-label={sideName(color) + ' to move'}>
+          <div role="group" aria-label={view?.label ?? sideName(color) + ' to move'}>
             <TrainingBoard
               color={color}
               fen={shown}
@@ -73,9 +77,14 @@ export function QuizTurn({ fen, color, judge, onPending, unscored, settings, loa
                 ? { sq: answer.to, tone: status } : undefined}
               settings={settings}
               onPlay={play}
+              {...view?.board}
             />
           </div>
         </EvalFrame>
+        <div className="line-row muted">
+          {view && <span aria-live="polite">{view.label}</span>}
+          {nav}
+        </div>
       </div>
       <BoardPanel area="drill" fen={shown}>
         <section className="card drill-task">

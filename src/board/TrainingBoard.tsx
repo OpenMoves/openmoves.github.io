@@ -58,7 +58,7 @@ export function PieceIcon({ color, piece }: { color: Color; piece: string }) {
     dangerouslySetInnerHTML={{ __html: `<piece class="${team(color)} ${roles[piece]}"></piece>` }} />
 }
 
-interface Props {
+export interface BoardProps {
   fen: string
   color: Color
   last?: { from: string; to: string }
@@ -94,7 +94,7 @@ export function TrainingBoard({
   enabled = false,
   playBoth = false,
   onPlay,
-}: Props) {
+}: BoardProps) {
   const { coordinates = true, showLegalMoves = true, highlightLastMove = true } = settings ?? {}
   const engine = useContext(EngineArrows)
   const shapes = arrows && engine?.fen === fen ? [...arrows, ...engine.arrows] : arrows

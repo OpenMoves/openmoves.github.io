@@ -85,7 +85,8 @@ export function DepartureBoard({
   usePositionKeys({ index, total: groups.length, covered: !!children, practicing, select })
 
   if (result.kind !== 'own' && result.kind !== 'prepared') return null
-  const { played, prepared, moves, ply } = result
+  const { played, prepared, ply } = result
+  const line = { start: result.start, moves: result.moves.slice(0, ply) }
   const arrows: DrawShape[] = []
   if (!quiz && !practicing && arrowsVisible) {
     // The move you left your repertoire with (the one you played most) and the prepared one. The card lists them all.
@@ -142,6 +143,7 @@ export function DepartureBoard({
             <QuizTurn
               key={group.key + '/' + attempt}
               fen={result.position.fen}
+              line={line}
               color={color}
               judge={judge}
               unscored
@@ -160,7 +162,7 @@ export function DepartureBoard({
             key={[group.key, detail?.sourceId ?? detail?.number, detail && ply, practicing, attempt].join('/')}
             loading={loading}
             prepared={prepared}
-            previous={moves[ply - 1]}
+            previous={line.moves.at(-1)}
             color={color}
             settings={settings}
             practicing={practicing}
@@ -173,6 +175,7 @@ export function DepartureBoard({
             {({ board, fen, path, feedback, busy, done, continuation, play }) => continuation ? (
               <Continuation
                 start={continuation}
+                line={line}
                 moveNo={played.moveNo}
                 color={color}
                 settings={settings}
@@ -189,7 +192,7 @@ export function DepartureBoard({
               <>
                 <PositionDiagram area={practicing ? 'drill' : 'analysis'} fen={fen} color={color} slot={engineSlot} onSound={sound}
                   label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(result)}`}
-                  board={board}>
+                  board={board} line={line}>
                   {practicing && path}
                 </PositionDiagram>
                 <PositionCard tools={toolbar} feedback={feedback} done={done} doneNote={<p className="muted">End of saved line.</p>}
