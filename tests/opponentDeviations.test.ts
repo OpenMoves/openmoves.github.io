@@ -5,7 +5,6 @@ import { Chess } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import type { PositionAnalysis, Target } from '../src/engine/analysis'
 import type { Score } from '../src/engine/uci'
-import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
 import { createLineChecker, type CheckedGame } from '../src/practice/gameCheck'
 import { episodeVerdict } from './episodes'
@@ -28,29 +27,17 @@ import {
   type ReplyMove,
 } from '../src/practice/opponentDeviations'
 import { createReview, type ReviewSource } from '../src/practice/reviewGames'
-import { buildRepertoire, positionKey } from '../src/repertoire'
+import { positionKey, type Repertoire } from '../src/repertoire'
+import { repertoire } from './books'
 
 const start = Date.parse('2024-03-01T00:00:00Z')
 const end = Date.parse('2024-04-01T00:00:00Z')
 const signal = new AbortController().signal
 
-function book(pgn: string) {
-  const { games, warnings } = parsePgn(pgn)
-  expect(warnings).toEqual([])
-  return buildRepertoire(games)
-}
-
-async function scan(rep: ReturnType<typeof book>, color: Color, pgn: string) {
+async function scan(rep: Repertoire, color: Color, pgn: string) {
   const line = await readGameLine(pgn)
   expect(line).not.toBeNull()
   return createLineChecker(rep, color, false, true)(line!)
-}
-
-function only(scan: { deviation?: unknown }): OpponentDeviation {
-  const d = scan.deviation as { kind: string; episodes?: OpponentDeviation[] }
-  expect(d?.kind).toBe('opponent')
-  expect(d.episodes).toHaveLength(1)
-  return d.episodes![0]
 }
 
 function episodes(scan: { deviation?: unknown }): OpponentDeviation[] {
@@ -59,12 +46,22 @@ function episodes(scan: { deviation?: unknown }): OpponentDeviation[] {
   return d.episodes!
 }
 
+function only(scan: { deviation?: unknown }): OpponentDeviation {
+  const found = episodes(scan)
+  expect(found).toHaveLength(1)
+  return found[0]
+}
+
+const pending: MoveVerdict = { status: 'pending', mistake: false }
+/** Nothing is scored yet. */
+const waiting = () => pending
+
 function game(id: string, moves: string, time: number, user: Color = 'w'): HistoryGame {
   const [white, black] = user === 'w' ? ['wren', 'pat'] : ['pat', 'wren']
   return { id, white, black, time, pgn: moves, error: '' }
 }
 
-async function review(rep: ReturnType<typeof book>, color: Color, games: HistoryGame[], abort = signal) {
+async function review(rep: Repertoire, color: Color, games: HistoryGame[], abort = signal) {
   const source: ReviewSource = { account: { provider: 'lichess', username: 'Wren' }, games, start, end }
   return createReview(rep, color, false, undefined, true)([source], abort)
 }
@@ -81,7 +78,7 @@ function fens(moves: string, fen?: string) {
 }
 
 describe('detection', () => {
-  const white = book('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 *\n\n1.e4 c5 2.Nf3 d6 3.d4 *')
+  const white = repertoire('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 *\n\n1.e4 c5 2.Nf3 d6 3.d4 *')
 
   it('finds the opponent’s first departure for White and follows your next moves with exact positions', async () => {
     const moves = 'e4 e5 Nf3 d6 d4 exd4 Qxd4 Nc6 Qd1 Nf6 Nc3'
@@ -105,7 +102,7 @@ describe('detection', () => {
   })
 
   it('treats the start position as prepared for Black, so a first move outside it counts', async () => {
-    const black = book('1.e4 c5 2.Nf3 d6 *\n\n1.d4 Nf6 2.c4 e6 *')
+    const black = repertoire('1.e4 c5 2.Nf3 d6 *\n\n1.d4 Nf6 2.c4 e6 *')
     const deviation = only(await scan(black, 'b', 'c4 e5 Nc3 Nf6 g3 d5 cxd5 Nxd5'))
     expect(deviation.ply).toBe(0)
     expect(deviation.played).toMatchObject({ san: 'c4', color: 'w', moveNo: 1 })
@@ -115,7 +112,7 @@ describe('detection', () => {
 
   it('uses the turn order of a repertoire that starts from a position with Black to move', async () => {
     const fen = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
-    const rep = book(`[SetUp "1"]\n[FEN "${fen}"]\n\n1...c5 2.Nf3 d6 *`)
+    const rep = repertoire(`[SetUp "1"]\n[FEN "${fen}"]\n\n1...c5 2.Nf3 d6 *`)
     const line = `[SetUp "1"]\n[FEN "${fen}"]\n\n1...c5 2.c3 d5 3.exd5 Qxd5 4.d4 *`
     const deviation = only(await scan(rep, 'b', line))
     expect(deviation.ply).toBe(1)
@@ -126,7 +123,7 @@ describe('detection', () => {
   })
 
   it('never counts a game where you left prep first, even if it returns to your book later', async () => {
-    const qgd = book('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 *')
+    const qgd = repertoire('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 *')
     // 1.c4 is not prepared. 2.d4 d5 transposes back, then 3…Be7 is not prepared either.
     const { result, deviation } = await scan(qgd, 'w', 'c4 e6 d4 d5 Nc3 Be7 Nf3')
     expect(result).toMatchObject({ kind: 'opponent' })
@@ -136,37 +133,36 @@ describe('detection', () => {
   })
 
   it('separates a line that ended from an opponent deviation', async () => {
-    const short = book('1.e4 e5 2.Nf3 *')
+    const short = repertoire('1.e4 e5 2.Nf3 *')
     expect((await scan(short, 'w', 'e4 e5 Nf3 Nc6 Bc4')).deviation).toEqual({ kind: 'end' })
     expect((await scan(short, 'w', 'e4 e5 Nf3')).deviation).toEqual({ kind: 'covered' })
     expect((await scan(short, 'w', 'd4 d5')).deviation).toEqual({ kind: 'own' })
-    expect((await scan(book('1.e4 e5 *'), 'b', 'd4 d5')).deviation?.kind).toBe('opponent')
+    expect((await scan(repertoire('1.e4 e5 *'), 'b', 'd4 d5')).deviation?.kind).toBe('opponent')
   })
 
   it('treats a different move order into a prepared position as a transposition', async () => {
-    const rep = book('1.Nf3 d5 2.d4 Nf6 3.c4 *\n\n1.Nf3 Nf6 2.d4 e6 3.c4 *')
+    const rep = repertoire('1.Nf3 d5 2.d4 Nf6 3.c4 *\n\n1.Nf3 Nf6 2.d4 e6 3.c4 *')
     // 2…d5 is not prepared after 1.Nf3 Nf6 2.d4, but reaches 1.Nf3 d5 2.d4 Nf6.
     expect((await scan(rep, 'w', 'Nf3 Nf6 d4 d5 c4')).deviation).toEqual({ kind: 'covered' })
     expect((await scan(rep, 'w', 'Nf3 Nf6 d4 d5 Bf4 e6')).deviation).toEqual({ kind: 'own' })
   })
 
   it('keeps checking your moves after the game returns to your prep by transposition', async () => {
-    const rep = book('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7 5.e3 *')
+    const rep = repertoire('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7 5.e3 *')
     // 1…Nf6 leaves the book; 3…d5 transposes back; 5…O-O comes after your line ends.
     const deviation = only(await scan(rep, 'w', 'd4 Nf6 c4 e6 Nc3 d5 Bg5 Be7 e3 O-O Nf3'))
     expect(deviation.replies.map((r) => [r.san, r.inBook])).toEqual([
       ['c4', false], ['Nc3', false], ['Bg5', true], ['e3', true], ['Nf3', false],
     ])
     expect(deviation.cut).toBe('ended')
-    const judge = () => ({ status: 'pending' as const, mistake: false as const })
     // The default three moves include the move after the return to your book.
-    expect(episodeVerdict(deviation, 3, judge)).toMatchObject({ stop: 'window' })
-    expect(episodeVerdict(deviation, 3, judge).replies.map((r) => r.reply.san)).toEqual(['c4', 'Nc3', 'Bg5'])
-    expect(episodeVerdict(deviation, 6, judge)).toMatchObject({ stop: 'ended' })
+    expect(episodeVerdict(deviation, 3, waiting)).toMatchObject({ stop: 'window' })
+    expect(episodeVerdict(deviation, 3, waiting).replies.map((r) => r.reply.san)).toEqual(['c4', 'Nc3', 'Bg5'])
+    expect(episodeVerdict(deviation, 6, waiting)).toMatchObject({ stop: 'ended' })
   })
 
   it('gives each of your moves to the latest deviation when deviations overlap', async () => {
-    const rep = book('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7 5.e3 O-O *')
+    const rep = repertoire('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 Be7 5.e3 O-O *')
     // 1…Nf6 is a surprise, 3…d5 returns to your book, 4…h6 is a second surprise.
     const [first, second] = episodes(await scan(rep, 'w', 'd4 Nf6 c4 e6 Nc3 d5 Bg5 h6 Bh4 Be7 e3 O-O Nf3'))
     expect([first.episode, first.played.san, second.episode, second.played.san]).toEqual([0, 'Nf6', 1, 'h6'])
@@ -174,18 +170,17 @@ describe('detection', () => {
     expect(first.cut).toBe('next')
     expect(second.replies.map((r) => r.san)).toEqual(['Bh4', 'e3', 'Nf3'])
     expect(second.cut).toBe('ended')
-    const judge = () => ({ status: 'pending' as const, mistake: false as const })
     for (let window = 1; window <= maxReplyWindow; window++) {
-      const plies = [first, second].flatMap((d) => episodeVerdict(d, window, judge).replies.map((r) => r.reply.ply))
+      const plies = [first, second].flatMap((d) => episodeVerdict(d, window, waiting).replies.map((r) => r.reply.ply))
       expect(new Set(plies).size).toBe(plies.length)
     }
-    expect(episodeVerdict(first, 3, judge).stop).toBe('window')
-    expect(episodeVerdict(first, 5, judge)).toMatchObject({ stop: 'next' })
-    expect(episodeVerdict(second, 5, judge)).toMatchObject({ stop: 'ended' })
+    expect(episodeVerdict(first, 3, waiting).stop).toBe('window')
+    expect(episodeVerdict(first, 5, waiting)).toMatchObject({ stop: 'next' })
+    expect(episodeVerdict(second, 5, waiting)).toMatchObject({ stop: 'ended' })
   })
 
   it('does not open a second deviation for a repeat, and nothing new after you leave your repertoire', async () => {
-    const rep = book('1.e4 e5 2.Nf3 Nc6 3.Bb5 *')
+    const rep = repertoire('1.e4 e5 2.Nf3 Nc6 3.Bb5 *')
     // 2…Nf6, both knights go home (back in your book), then 2…Nf6 again: one deviation.
     const repeat = only(await scan(rep, 'w', 'e4 e5 Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Nc3'))
     expect(repeat.replies.map((r) => [r.san, r.inBook])).toEqual([['Ng1', false], ['Nf3', true], ['Nc3', false]])
@@ -206,26 +201,24 @@ describe('detection', () => {
     expect(replies).toHaveLength(maxReplyWindow)
     expect(replies.at(-1)!.san).toBe('Rad1')
     expect(deviation.cut).toBeNull()
-    const judge = () => ({ status: 'pending' as const, mistake: false as const })
-    expect(episodeVerdict(deviation, 1, judge).replies.map((r) => r.reply.san)).toEqual(['d4'])
-    expect(episodeVerdict(deviation, 3, judge)).toMatchObject({ stop: 'window', status: 'pending' })
-    expect(episodeVerdict(deviation, 10, judge).replies).toHaveLength(10)
+    expect(episodeVerdict(deviation, 1, waiting).replies.map((r) => r.reply.san)).toEqual(['d4'])
+    expect(episodeVerdict(deviation, 3, waiting)).toMatchObject({ stop: 'window', status: 'pending' })
+    expect(episodeVerdict(deviation, 10, waiting).replies).toHaveLength(10)
     // Out-of-range windows use the documented default.
-    expect(episodeVerdict(deviation, 11, judge).replies).toHaveLength(defaultReplyWindow)
+    expect(episodeVerdict(deviation, 11, waiting).replies).toHaveLength(defaultReplyWindow)
     expect([replyWindow(0), replyWindow(1), replyWindow(10), replyWindow(2.5), replyWindow(NaN)]).toEqual([2, 1, 10, 2, 2])
   })
 
   it('ends the window with the game and reports games with no reply', async () => {
     const one = only(await scan(white, 'w', 'e4 e5 Nf3 d6 d4'))
     const none = only(await scan(white, 'w', 'e4 e5 Nf3 d6'))
-    const judge = () => ({ status: 'pending' as const, mistake: false as const })
-    expect(episodeVerdict(one, 3, judge)).toMatchObject({ stop: 'ended', status: 'pending' })
-    expect(episodeVerdict(none, 3, judge)).toMatchObject({ stop: 'ended', status: 'none', replies: [] })
+    expect(episodeVerdict(one, 3, waiting)).toMatchObject({ stop: 'ended', status: 'pending' })
+    expect(episodeVerdict(none, 3, waiting)).toMatchObject({ stop: 'ended', status: 'none', replies: [] })
   })
 })
 
 describe('saved games', () => {
-  const rep = book('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 *\n\n1.d4 d5 2.c4 c6 3.Nc3 Nf6 4.Nf3 *')
+  const rep = repertoire('1.d4 d5 2.c4 e6 3.Nc3 Nf6 4.Bg5 *\n\n1.d4 d5 2.c4 c6 3.Nc3 Nf6 4.Nf3 *')
 
   it('groups transposed deviations by position and counts each game once', async () => {
     const games = [
@@ -263,7 +256,7 @@ describe('saved games', () => {
   })
 
   it('handles your games as Black and as White in separate comparisons', async () => {
-    const black = book('1.e4 c5 2.Nf3 d6 3.d4 cxd4 *')
+    const black = repertoire('1.e4 c5 2.Nf3 d6 3.d4 cxd4 *')
     const games = [
       game('w1', 'e4 c5 c3 d5 exd5 Qxd5', start + 2, 'b'),
       game('w2', 'e4 e5 Nf3 Nc6', start + 1, 'w'),
@@ -395,14 +388,13 @@ describe('verdicts', () => {
   })
 
   it('summarises a game from its window, pending moves included', async () => {
-    const rep = book('1.e4 e5 2.Nf3 Nc6 *')
+    const rep = repertoire('1.e4 e5 2.Nf3 Nc6 *')
     const dev = only(await scan(rep, 'w', 'e4 e5 Nf3 d6 d4 Nf6 Nc3 Bg4 Bb5+'))
     const scored = (loss: number) => ({
       status: 'scored' as const, loss, mate: null, mistake: loss > MISTAKE_CP, played: { cp: 0 }, depth: 18,
       best: { uci: 'x', san: 'x', score: { cp: loss } },
     })
     const verdicts = (list: MoveVerdict[]) => episodeVerdict(dev, 3, (r) => list[dev.replies.indexOf(r)])
-    const pending: MoveVerdict = { status: 'pending', mistake: false }
     const unavailable: MoveVerdict = { status: 'unavailable', mistake: false }
     expect(verdicts([scored(0), scored(20), scored(150)])).toMatchObject({ status: 'mistake', first: 2 })
     expect(verdicts([pending, scored(300), pending])).toMatchObject({ status: 'mistake', first: 1 })
@@ -412,7 +404,7 @@ describe('verdicts', () => {
   })
 
   it('analyses the selected position first and merges positions reached with different clocks', async () => {
-    const rep = book('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 *')
+    const rep = repertoire('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 *')
     const rows: CheckedGame[] = []
     let n = 0
     // The same position after 3…Nc6 (two non-pawn moves since d6) and after 3…d6.

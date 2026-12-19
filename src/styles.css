@@ -19,16 +19,14 @@
   --theirs: #855006;
   --theirs-soft: #f7ecda;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 18px rgb(0 0 0 / 0.05);
-  --radius: 12px;
   --sq-light: #f0d9b5;
   --sq-dark: #b58863;
-  --logo-bg: #2e7d4f;
   --font: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root {
     --bg: #161512;
     --surface: #211f1c;
     --surface-2: #292825;
@@ -111,7 +109,11 @@ kbd {
   font-weight: 650;
   text-decoration: none;
 }
-.skip-link:not(:focus) {
+/* Out of sight, but there for a screen reader or until the keyboard reaches it. */
+.review-live, .move-keyboard-reveal:not(:focus-visible) {
+  position: absolute;
+}
+.review-live, .move-keyboard-reveal:not(:focus-visible), .skip-link:not(:focus) {
   width: 1px;
   height: 1px;
   padding: 0;
@@ -140,7 +142,7 @@ kbd {
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 12px;
   box-shadow: var(--shadow);
   padding: 1rem 1.1rem;
 }
@@ -151,8 +153,7 @@ kbd {
   font-size: 1.1rem;
   font-weight: 700;
 }
-:is(.drill-task, .analysis-feedback, .done) :is(h1, h2),
-.branch h2 {
+:is(.drill-task, .analysis-feedback, .done, .branch) :is(h1, h2) {
   font-size: 1.35rem;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -184,15 +185,6 @@ kbd {
   padding: 0.5rem 0.75rem;
   margin: 0.75rem 0 0;
   font-size: 0.92rem;
-}
-.note {
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-.hint {
-  color: var(--muted);
-  font-size: 0.9rem;
-  margin: 0.75rem 0 0;
 }
 
 /* ---- header, start pages ---------------------------------------------------------- */
@@ -265,10 +257,6 @@ kbd {
   background: var(--sq-light);
   border-radius: 8px;
 }
-.slot .dropzone {
-  padding: 1.4rem 1rem;
-  background: transparent;
-}
 .import-panel,
 .saved-repertoire {
   display: flex;
@@ -305,23 +293,16 @@ kbd {
     --button-padding-x-sm: 0.5rem;
   }
 }
-.slot .link:disabled {
-  opacity: 0.45;
-  cursor: default;
-  text-decoration: none;
-}
 .repertoire-menu {
   margin-left: auto;
 }
-.slot .error {
+.slot .error,
+.slot-loading {
   margin: 0;
 }
 .slot-stats {
   margin: 0;
   font-size: 0.92rem;
-}
-.slot-loading {
-  margin: 0;
 }
 .from-reduce {
   display: flex;
@@ -388,7 +369,6 @@ kbd {
 .hero h1 {
   font-size: clamp(1.8rem, 4vw, 2.5rem);
   letter-spacing: -0.02em;
-  margin: 0;
 }
 .hero p {
   flex-basis: 100%;
@@ -398,7 +378,8 @@ kbd {
 .dropzone {
   border: 2px dashed var(--surface-3);
   border-radius: 10px;
-  padding: 1.75rem 1rem;
+  padding: 1.4rem 1rem;
+  background: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -413,7 +394,7 @@ kbd {
 .dropzone strong {
   color: var(--text);
 }
-.slot .dropzone:hover,
+.dropzone:hover,
 .slot.dragging .dropzone {
   border-color: var(--accent);
   background: var(--accent-soft);
@@ -481,22 +462,6 @@ kbd {
   overflow: auto;
 }
 
-.how {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1rem;
-  padding: 0.5rem 0.25rem 0;
-}
-.how div {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-  font-size: 0.9rem;
-}
-.how span {
-  color: var(--muted);
-}
-
 .footer {
   position: relative;
   display: flex;
@@ -553,7 +518,7 @@ kbd {
   z-index: 15;
   display: flex;
   align-items: center;
-  gap: 0.6rem 1rem;
+  gap: 0.6rem;
   flex-wrap: wrap;
   padding: 0.6rem 1.25rem;
   background: color-mix(in srgb, var(--bg) 88%, transparent);
@@ -578,7 +543,7 @@ kbd {
   .topbar .tabs a {
     padding-inline: 0.6rem;
   }
-  .topbar, .session-controls {
+  .session-controls {
     gap: 0.6rem;
   }
 }
@@ -684,13 +649,15 @@ kbd {
 }
 
 /* Under every board: the line that led there, and ‹ › to step through it. */
-.line-row {
+.line-row,
+.drill-path {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 0.5rem;
 }
-.position-diagram > .line-row {
+.position-diagram > .line-row,
+.drill-path {
   margin-top: 0.8rem;
 }
 .line-nav {
@@ -937,9 +904,6 @@ kbd {
 }
 .done .row-actions {
   margin-top: 1rem;
-}
-.empty p {
-  margin: 0;
 }
 
 .outline {
@@ -1269,7 +1233,6 @@ kbd {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.2rem;
   align-items: start;
-  overflow-wrap: anywhere;
 }
 .study-panel {
   display: flex;
@@ -1287,9 +1250,6 @@ kbd {
   margin: 0;
   color: var(--text);
   font-size: 1rem;
-}
-.study-panel > [aria-live]:empty {
-  margin-top: -1rem;
 }
 .games-hub .setup-title span {
   overflow-wrap: anywhere;
@@ -1331,7 +1291,6 @@ kbd {
   display: flex;
   flex-flow: row wrap;
   align-items: center;
-  gap: 0.5rem 1.5rem;
 }
 .position-dates span:last-child {
   white-space: nowrap;
@@ -1339,9 +1298,6 @@ kbd {
 .position-dates {
   display: block;
   font-variant-numeric: tabular-nums;
-}
-.game-summary-card .game-summary {
-  flex: 1 1 15rem;
 }
 .live-label {
   color: var(--accent-strong);
@@ -1368,9 +1324,6 @@ kbd {
   min-width: 0;
   max-width: 100%;
 }
-.game-summary-card > .warn {
-  flex-basis: 100%;
-}
 .game-summary-card details[open] {
   flex-basis: 100%;
 }
@@ -1390,7 +1343,6 @@ kbd {
 .departure-info {
   grid-area: info;
   gap: 0.65rem;
-  overflow-wrap: anywhere;
 }
 .position-tools, .continuation-actions {
   display: flex;
@@ -1409,7 +1361,6 @@ kbd {
   color: var(--muted);
 }
 .position-tools .arrow-switch[aria-pressed="true"] {
-  background: var(--accent-soft);
   color: var(--accent-strong);
 }
 .departure-info .move-keyboard summary {
@@ -1420,15 +1371,6 @@ kbd {
 }
 .move-keyboard .analysis-move {
   margin-block: 0.35rem;
-}
-.departure-info .practice-position {
-  justify-self: start;
-}
-.departure-info .departure-moves > span {
-  flex: 0 0 5rem;
-}
-.departure-info .analysis-feedback:empty {
-  display: none;
 }
 .analysis-move {
   display: grid;
@@ -1448,7 +1390,7 @@ kbd {
   max-height: 10rem;
   overflow-y: auto;
 }
-.selected-game {
+.selected-game, .add-response {
   border-top: 1px solid var(--border);
   padding-top: 0.7rem;
 }
@@ -1459,7 +1401,7 @@ kbd {
   gap: 0.35rem 0.9rem;
 }
 .departure-moves > span {
-  flex-basis: 100%;
+  flex: 0 0 5rem;
   color: var(--muted);
 }
 /* The colors of the arrows on the board. */
@@ -1541,9 +1483,6 @@ kbd {
   .departure-board .study-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .departure-moves > span {
-    flex-basis: auto;
-  }
 }
 .game-summary, .game-row {
   display: flex;
@@ -1564,16 +1503,14 @@ kbd {
   font-size: 0.94rem;
   text-align: left;
   background: none;
+  cursor: pointer;
+  outline-offset: -2px;
 }
 .game-row + .game-row {
   border-top: 1px solid var(--border);
 }
 .game-row strong {
   color: var(--accent-strong);
-}
-button.game-row {
-  cursor: pointer;
-  outline-offset: -2px;
 }
 button.game-row:hover {
   background: var(--surface-2);
@@ -1737,10 +1674,6 @@ button.game-row[aria-pressed='true'] {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.9rem;
   }
-  .study-grid .training-board {
-    max-width: min(100%, 40dvh);
-    margin: auto;
-  }
   .study-panel {
     gap: 0.7rem;
   }
@@ -1797,11 +1730,6 @@ button.game-row[aria-pressed='true'] {
   margin: 0;
 }
 .drill-path {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin-top: 0.8rem;
   line-height: 1.7;
   color: var(--muted);
   font-size: 0.92rem;
@@ -1921,11 +1849,8 @@ button.game-row[aria-pressed='true'] {
 .training-groups summary {
   padding-block: 0.6rem;
 }
-.training-groups > summary {
+.training-groups:not([open]) > summary {
   padding-bottom: 0;
-}
-.training-groups[open] > summary {
-  padding-bottom: 0.6rem;
 }
 .training-groups .check,
 .training-groups .training-option,
@@ -2049,9 +1974,6 @@ input[type='range'] {
 }
 .opening-links {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
 }
 .back-to-openings {
   align-self: flex-start;
@@ -2218,9 +2140,6 @@ input[type='range'] {
 /* ---- small screens ---------------------------------------------------------------- */
 
 @media (max-width: 600px) {
-  .how {
-    grid-template-columns: 1fr;
-  }
   .slots {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -2,11 +2,11 @@
 
 import type { DrawShape } from '@lichess-org/chessground/draw'
 import { arrow } from '../board/TrainingBoard'
-import { uciOf, type PositionAnalysis, type PositionLines } from '../engine/analysis'
+import type { PositionAnalysis, PositionLines } from '../engine/analysis'
 import { whiteShare } from '../engine/evaluation'
 import { uciMove, type Score } from '../engine/uci'
 import { turnOf, type Color } from '../pgn/types'
-import { isDecided, type PNode } from '../repertoire'
+import { isDecided, uciOf, type PNode } from '../repertoire'
 
 /** The mover's winning chances, in percent. */
 const chances = (score: Score, turn: Color) => (turn === 'w' ? whiteShare(score) : 100 - whiteShare(score))

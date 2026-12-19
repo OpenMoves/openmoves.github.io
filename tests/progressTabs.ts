@@ -10,46 +10,12 @@
 // gave before it; Save for new repertoires asks before replacing defaults saved in another
 // tab; and the Review page says so, and keeps the other tab's games, when it saved first.
 
-import { buildDeck } from '../src/practice/deck'
 import { historyKey, type HistoryData } from '../src/practice/gameHistory'
-import { buildLines } from '../src/practice/lines'
-import type { Guard } from '../src/storage/generation'
-import { StaleDataError, type KV } from '../src/storage/kv'
-import { buildRepertoire } from '../src/repertoire'
-import { parsePgn } from '../src/pgn/parse'
+import { StaleDataError } from '../src/storage/kv'
 import { guardStorage as releasedGuard } from './released/generation'
 import { site, WREN, type SiteGame } from './progressWriters'
-import { check, waitFor } from './pageKit'
-
-/** Waits for `test`; a function message describes the state when the wait timed out. */
-function buttonMatching(label: string | RegExp, scope: ParentNode = document) {
-  return Array.from(scope.querySelectorAll('button')).find((b) => {
-    const text = b.textContent?.trim() ?? ''
-    return typeof label === 'string' ? text === label : label.test(text)
-  })
-}
-
-function button(label: string | RegExp, scope: ParentNode = document) {
-  const found = buttonMatching(label, scope)
-  check(found instanceof HTMLButtonElement, `Missing button ${label}`)
-  return found
-}
-
-const driver = window as unknown as { __driver?: boolean; __snap?: string | null; __click?: [number, number] | null }
-
-/** Lets the driver take a screenshot. */
-async function snap(name: string) {
-  if (!driver.__driver) return
-  driver.__snap = name
-  await waitFor(() => driver.__snap === null, 'Screenshot ' + name + ' timed out', 20000)
-}
-
-/** A trusted tap at a point of the viewport, from the driver. */
-async function tap(x: number, y: number) {
-  check(driver.__driver, 'Playing moves needs the CDP driver (cdp-run.mjs) for trusted input')
-  driver.__click = [Math.round(x), Math.round(y)]
-  await waitFor(() => driver.__click === null, 'Tap timed out', 10000)
-}
+import { button, check, driver, dropDatabases, findButton, frame, openApp, report, snap, square, tap, type, waitFor } from './pageKit'
+import { deckOf } from './books'
 
 /** Opens a closed <details> by its summary, as a person would. */
 function expand(summary: string) {
@@ -60,30 +26,14 @@ function expand(summary: string) {
   return details
 }
 
-/** Types into a React-controlled input. */
-function type(input: HTMLInputElement, text: string) {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
-  input.dispatchEvent(new Event('input', { bubbles: true }))
-}
-
 const PREFIX = 'openmoves-progress-tabs-test-'
-const TEST_DB = PREFIX + crypto.randomUUID()
-const factory = window.indexedDB
 const metrics: Record<string, unknown> = {}
-;(window as unknown as { __metrics: unknown }).__metrics = metrics
+driver.__metrics = metrics
 
 const LINE = '[Event "Line"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 *\n'
 const SLOT = { color: 'w', id: 'feed000000000001' } as const
 // The board squares of each of White's moves in LINE.
 const SQUARES: Record<string, [string, string]> = { e4: ['e2', 'e4'], Nf3: ['g1', 'f3'], Bb5: ['f1', 'b5'] }
-
-function drop(name: string) {
-  return new Promise<void>((resolve, reject) => {
-    const req = factory.deleteDatabase(name)
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error)
-  })
-}
 
 // ---- a stand-in for Lichess -------------------------------------------------------------------
 
@@ -108,15 +58,6 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 // ---- the board ---------------------------------------------------------------------------------
 
-function square(name: string): [number, number] {
-  const board = document.querySelector('.drill-board cg-board')
-  check(board, 'Missing practice board')
-  const r = board.getBoundingClientRect()
-  const file = name.charCodeAt(0) - 97
-  const rank = Number(name[1]) - 1
-  return [r.left + (r.width * (file + 0.5)) / 8, r.top + (r.height * (7 - rank + 0.5)) / 8]
-}
-
 /** Plays the move the trainer asks for, by tapping its two squares, until it is accepted. */
 async function answerHere() {
   const heading = () => document.querySelector('.drill-task h1')?.textContent ?? ''
@@ -127,11 +68,11 @@ async function answerHere() {
     const asked = /Play \d+\.(\S+)/.exec(heading())?.[1] ?? (path().includes('Nc6') ? 'Bb5' : path().includes('e5') ? 'Nf3' : 'e4')
     const [from, to] = SQUARES[asked]
     document.querySelector('.drill-board')!.scrollIntoView({ block: 'center' })
-    await new Promise((resolve) => requestAnimationFrame(resolve))
+    await frame()
     await tap(...square(from))
     await tap(...square(to))
     try {
-      await waitFor(() => buttonMatching('Next →'), 'not accepted', 2500)
+      await waitFor(() => findButton('Next →'), 'not accepted', 2500)
       return asked
     } catch {
       // A tap during an animation is ignored. Try again.
@@ -143,34 +84,12 @@ async function answerHere() {
 // ---- the run -----------------------------------------------------------------------------------
 
 async function run() {
-  for (const { name } of await factory.databases()) if (name?.startsWith(PREFIX)) await drop(name)
-  // Only the app's own database name is redirected, and only in this test document.
-  const open = factory.open.bind(factory)
-  Object.defineProperty(window, 'indexedDB', {
-    value: new Proxy(factory, {
-      get(target, prop) {
-        if (prop === 'open') return (name: string, version?: number) => open(name === 'openup' ? TEST_DB : name, version)
-        const value = Reflect.get(target, prop)
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    }),
-  })
-  history.replaceState(null, '', '#/practice')
-  const { openIndexedDb } = await import('../src/storage/kv')
-  const { guardStorage } = await import('../src/storage/generation')
-  const slots = await import('../src/storage/slots')
+  const { db, openIndexedDb, slots, other, kv } = await openApp(PREFIX)
   const { syncAccount } = await import('../src/practice/accountHistory')
-  await import('../src/main')
-  const { setEvaluation } = await import('../src/engine/evaluation')
-  for (const area of ['reduce', 'opponent'] as const) setEvaluation(area, false)
-  await waitFor(() => slots.currentStore(), 'The app did not open its store')
 
-  // The other tab: its own connection and guard.
-  const other: Guard = await guardStorage(await openIndexedDb(TEST_DB), { channel: TEST_DB, listen: false })
-  const kv: KV = other.kv
   await slots.saveFile(kv, 'practice', SLOT, 'Line.pgn', LINE)
   const meta = (await slots.readMeta(kv, 'practice', SLOT))!
-  const deck = buildDeck(buildLines(buildRepertoire(parsePgn(LINE).games), { color: 'w', maxMove: null, chapters: null }), null)
+  const deck = deckOf(LINE)
   const key = (san: string) => deck.find((item) => item.move.san === san)!.key
   const practiceDeck = { hash: meta.hash, deck }
   const stored = () => slots.readProgress(kv, SLOT)
@@ -178,7 +97,7 @@ async function run() {
 
   // ---- 1. Answers here and in the other tab: both stay, and this page shows both ----------
   location.hash = '#/practice/white/' + SLOT.id
-  await waitFor(() => buttonMatching(/^Learn 3 new moves/), 'Missing Learn 3 new moves')
+  await waitFor(() => findButton(/^Learn 3 new moves/), 'Missing Learn 3 new moves')
   await say(key('Bb5')) // The other tab answers 3.Bb5 after this page opened.
   button(/^Learn 3 new moves/).click()
   check(await answerHere() === 'e4', 'Expected 1.e4 first')
@@ -188,7 +107,7 @@ async function run() {
     return p[key('e4')] && p[key('Bb5')]
   }, async () => 'An answer was lost; stored: ' + JSON.stringify(Object.keys(await stored()).map((k) => k.split('|')[1])))
   // This page now counts the other tab's answer too: only 2.Nf3 is new.
-  await waitFor(() => buttonMatching(/^Learn 1 new move/), 'This page does not show the other tab’s answer')
+  await waitFor(() => findButton(/^Learn 1 new move/), 'This page does not show the other tab’s answer')
   check((await stored())[key('Bb5')].right === 1, 'The other tab’s answer changed')
   metrics.answers = { stored: Object.keys(await stored()).length, sessions: Array.from(document.querySelectorAll('.session-actions button'), (b) => b.textContent) }
   await snap('answers-both-kept')
@@ -205,7 +124,7 @@ async function run() {
   check(Object.keys(afterReset).join() === key('Nf3'), 'The reset was undone: ' + Object.keys(afterReset).join())
   check(afterReset[key('Nf3')].right === 0 && afterReset[key('Nf3')].stage === 0, 'Old history came back')
   button('End session').click()
-  await waitFor(() => buttonMatching(/^Learn 2 new moves/), 'This page still shows the progress from before the reset')
+  await waitFor(() => findButton(/^Learn 2 new moves/), 'This page still shows the progress from before the reset')
   check(document.body.textContent!.includes('Progress was reset in another tab.'), 'The notice is gone on the setup page')
   metrics.resetThere = { notice: notice.textContent, stored: Object.keys(afterReset).length, at: resetThere }
   await snap('reset-elsewhere-setup')
@@ -241,7 +160,7 @@ async function run() {
   check((await kv.get<{ maxMove: number }>('practice/defaults'))?.maxMove === 7, 'The other tab’s defaults were replaced')
   // Saved again there; a tab of the released version opens; this page replaces them, after asking.
   await slots.savePracticeDefaults(kv, { ...slots.DEFAULT_PRACTICE, maxMove: 9 })
-  const old = await releasedGuard(await openIndexedDb(TEST_DB), { channel: TEST_DB + '-released', listen: false })
+  const old = await releasedGuard(await openIndexedDb(db), { channel: db + '-released', listen: false })
   button('Save for new repertoires', defaults).click()
   question = await waitFor(() => document.querySelector<HTMLDialogElement>('dialog.ask[open]'), 'No question the second time')
   button('Replace', question).click()
@@ -267,7 +186,7 @@ async function run() {
   if (name.value !== 'Wren') type(name, 'Wren')
   // Enabled once the card has read this account's saved games.
   const ready = () => {
-    const found = buttonMatching('Update games', card()) ?? buttonMatching('Load all games', card())
+    const found = findButton('Update games', card()) ?? findButton('Load all games', card())
     return found && !found.disabled ? found : null
   }
   await waitFor(ready, 'The account card did not get ready')
@@ -310,20 +229,4 @@ async function run() {
   other.close()
 }
 
-async function cleanup() {
-  await drop(TEST_DB)
-  const left = (await factory.databases()).map((d) => d.name)
-  check(!left.some((name) => name?.startsWith(PREFIX)), 'Test database was not deleted')
-  console.info('test database deleted; databases left: ' + JSON.stringify(left))
-}
-
-const result = document.querySelector('#result')!
-run().finally(cleanup).then(
-  () => {
-    document.title = result.textContent = 'PASS — two-tab progress, defaults and games screens'
-  },
-  (error: Error) => {
-    document.title = result.textContent = `FAIL — ${error.message}`
-    console.error(error)
-  },
-)
+report(run().finally(() => dropDatabases(PREFIX)), 'two-tab progress, defaults and games screens')

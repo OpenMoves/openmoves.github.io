@@ -1,18 +1,17 @@
 // An account's saved games: what a load gets, keeps and goes on from. All data here is synthetic.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import { readAccount, removeAccount, savedState, SyncStoppedError, syncAccount, type Account } from '../src/practice/accountHistory'
 import { historyEntries, historyKey, type HistoryData, type HistoryInfo } from '../src/practice/gameHistory'
 import { reviewGames } from '../src/practice/reviewGames'
-import { buildRepertoire } from '../src/repertoire'
 import { checkBackup, makeBackup, restoreBackup } from '../src/storage/backup'
 import { guardStorage } from '../src/storage/generation'
 import { memoryKV, StaleDataError, type KV } from '../src/storage/kv'
 import { deleteAllData } from '../src/storage/reset'
+import { repertoire } from './books'
 
 const lichess: Account = { provider: 'lichess', username: 'Robin' }
 const chesscom: Account = { provider: 'chesscom', username: 'Robin' }
-const book = buildRepertoire(parsePgn('1.e4 e5 *').games)
+const book = repertoire('1.e4 e5 *')
 const jan = Date.parse('2024-01-01T03:00:00Z')
 const feb = Date.parse('2024-02-29T23:59:59Z')
 const mar = Date.parse('2024-03-01T00:00:00Z')
@@ -443,10 +442,14 @@ describe('saved data', () => {
     expect(await savedState(other, chesscom)).toBe('partial')
   })
 
-  it('can’t save after another tab deleted everything', async () => {
+  /** This tab and another one, each with its own guard over the same stored data. */
+  async function twoTabs() {
     const raw = memoryKV(true)
-    const here = await guardStorage(raw, { listen: false })
-    const there = await guardStorage(raw, { listen: false })
+    return { raw, here: await guardStorage(raw, { listen: false }), there: await guardStorage(raw, { listen: false }) }
+  }
+
+  it('can’t save after another tab deleted everything', async () => {
+    const { raw, here, there } = await twoTabs()
     let release!: () => void
     const gate = new Promise<void>((resolve) => { release = resolve })
     fetcher.mockImplementation(async () => { await gate; return exportGames(latest, old) })
@@ -458,5 +461,17 @@ describe('saved data', () => {
     expect(await readAccount(raw, lichess)).toBeNull()
     here.close()
     there.close()
+  })
+
+  it('refuses an update after a deletion in another tab as out of date, and saves nothing', async () => {
+    const { raw, here, there } = await twoTabs()
+    archives({ '2024/01': [old], '2024/02': [newer] })
+    expect((await sync(here.kv, chesscom)).savedAt).toBeGreaterThan(0)
+
+    await deleteAllData(there.changes, null)
+    archives({ '2024/01': [old], '2024/02': [newer], '2024/03': [latest] })
+    // The account's card turns this into its own message (GameAccount); the error must reach it as is.
+    await expect(sync(here.kv, chesscom)).rejects.toBeInstanceOf(StaleDataError)
+    expect((await raw.keys()).filter((k) => k.startsWith('game-history/'))).toEqual([])
   })
 })

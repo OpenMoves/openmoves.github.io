@@ -22,8 +22,8 @@ import type { SoundSet } from '../practice/sound'
 import type { Exercise } from '../practice/deck'
 import { applyAnswers, summarize, type Answer, type PracticeSummary, type Progress, type ScheduleSettings } from '../practice/srs'
 import type { Order, SideFilter } from '../repertoire'
-import { activateGuard, guardStorage, type Guard } from './generation'
-import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Part, type Slot, type Tool } from './keys'
+import { activateGuard, activeGuard, guardStorage, type Guard } from './generation'
+import { PARTS, parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Slot, type Tool } from './keys'
 import { ConflictError, memoryKV, openIndexedDb, sameStoredValue, type KV } from './kv'
 import { browserLocalStore, LEGACY_STATE_KEY, LEGACY_TEXT_KEY } from './registry'
 
@@ -33,11 +33,6 @@ export { slotKey, sideSlug, type Slot, type Tool } from './keys'
 type SlotRef = Slot | Color
 
 export const SIDES: readonly Color[] = ['w', 'b']
-
-const PARTS: Record<Tool, Part[]> = {
-  reduce: ['meta', 'text', 'state'],
-  practice: ['meta', 'text', 'original', 'state', 'draft', 'settings', 'progress', 'summary'],
-}
 
 export interface SlotMeta {
   /** The id a Study repertoire had in Reduce, before it was added. Its old address still leads to it. */
@@ -121,28 +116,20 @@ export const DEFAULT_PRACTICE: PracticeSettings = { maxMove: null, chapters: nul
 // ---- the store ------------------------------------------------------------------------
 
 let opening: Promise<KV> | null = null
-let ready: KV | null = null
-let guard: Guard | null = null
 
 /** Opens the store once (in memory if the browser refuses) and moves data saved by older versions. */
 export function initStorage(): Promise<KV> {
   opening ??= (async () => {
-    let kv: KV
+    const kv = await openIndexedDb().catch(() => memoryKV(false))
+    const guard = await guardStorage(kv)
     try {
-      kv = await openIndexedDb()
-    } catch {
-      kv = memoryKV(false)
-    }
-    // Migration is a writer too, including retirement of the legacy originals.
-    guard = await guardStorage(kv)
-    activateGuard(guard)
-    try {
+      // Migration is a writer too, including retirement of the legacy originals.
       await migrateLegacy(guard.kv, browserLocalStore())
     } catch {
       // Leave the old data where it is; it is tried again on the next visit.
     }
-    ready = guard.kv
-    return ready
+    activateGuard(guard)
+    return guard.kv
   })().catch((error) => {
     opening = null
     throw error
@@ -152,17 +139,17 @@ export function initStorage(): Promise<KV> {
 
 /** A hot update can replace the storage module while React retains its state. */
 export function currentStore(): KV | null {
-  return ready
+  return activeGuard()?.kv ?? null
 }
 
 /** The store, once `initStorage` has finished. */
 export function store(): KV {
-  if (!ready) throw new Error('Storage is not ready yet')
-  return ready
+  return storageGuard().kv
 }
 
 /** What restoring and deleting need: conditional replacement and tab notifications. */
 export function storageGuard(): Guard {
+  const guard = activeGuard()
   if (!guard) throw new Error('Storage is not ready yet')
   return guard
 }
@@ -248,6 +235,13 @@ export function mergeChapters(
 
 const removedHere = (what: string) => `This repertoire was removed in another tab. ${what}`
 
+/** The file a page is about to change something of. Refuses when another tab removed it. */
+async function fileToChange(read: Reader, tool: Tool, slot: SlotRef, refusal: string): Promise<SlotMeta> {
+  const meta = await read<SlotMeta>(slotKey(tool, slot, 'meta'))
+  if (!meta) throw new RepertoireChangedError(removedHere(refusal))
+  return meta
+}
+
 // ---- files ----------------------------------------------------------------------------
 
 async function storedMeta(kv: KV, tool: Tool, slot: SlotRef): Promise<SlotMeta | null> {
@@ -288,8 +282,7 @@ export async function saveFile(
   const meta = await writeIfUnchanged(kv, async (read) => {
     const meta: SlotMeta = { fileName, hash, size: text.length, savedAt: Date.now() }
     if (reducedFrom) meta.reducedFrom = reducedFrom
-    const stored = await read<SlotMeta>(slotKey(tool, slot, 'meta'))
-    const previous = stored ? { ...stored, fileName: typeof stored.fileName === 'string' ? stored.fileName : 'Untitled repertoire' } : null
+    const previous = await read<SlotMeta>(slotKey(tool, slot, 'meta'))
     if (expected !== undefined && (previous?.hash ?? null) !== expected) {
       throw new RepertoireChangedError(
         !previous ? removedHere('Nothing was saved.')
@@ -398,8 +391,7 @@ export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState,
   const tool = practiceHash === undefined ? 'reduce' : 'practice'
   const key = slotKey(tool, slot, tool === 'reduce' ? 'state' : 'draft')
   return writeIfUnchanged(kv, async (read) => {
-    const meta = await read<SlotMeta>(slotKey(tool, slot, 'meta'))
-    if (!meta) throw new RepertoireChangedError(removedHere('Your edits weren’t saved.'))
+    const meta = await fileToChange(read, tool, slot, 'Your edits weren’t saved.')
     if (meta.hash !== (practiceHash ?? state.hash)) {
       throw new RepertoireChangedError('This repertoire was replaced in another tab. Your edits weren’t saved.')
     }
@@ -437,10 +429,6 @@ export async function readSavedPracticeDefaults(kv: KV, seen?: SeenDefaults): Pr
   const saved = await kv.get<Partial<PracticeSettings>>(PRACTICE_DEFAULTS_KEY)
   if (seen) seen.value = saved
   return saved ? preferencesOf(saved) : null
-}
-
-export async function readPracticeDefaults(kv: KV): Promise<PracticeSettings> {
-  return (await readSavedPracticeDefaults(kv)) ?? { ...DEFAULT_PRACTICE }
 }
 
 /** Another tab saved different defaults after this page read them. Nothing was saved. */
@@ -515,27 +503,23 @@ export async function saveSettings(
   }
   const mine = settings as unknown as Record<string, unknown>
   const base = from.base as unknown as Record<string, unknown>
-  const changed = [...new Set([...Object.keys(base), ...Object.keys(mine)])]
-    .filter((k) => k !== 'progressResetAt' && !sameStoredValue(mine[k], base[k]))
+  const changed = Object.keys({ ...base, ...mine }).filter((k) => k !== 'progressResetAt' && !sameStoredValue(mine[k], base[k]))
   return writeIfUnchanged(kv, async (read) => {
-    const meta = await read<SlotMeta>(slotKey('practice', slot, 'meta'))
-    if (!meta) throw new RepertoireChangedError(removedHere('Your settings weren’t saved.'))
+    const meta = await fileToChange(read, 'practice', slot, 'Your settings weren’t saved.')
     const stored: PracticeSettings = { ...DEFAULT_PRACTICE, ...(await read<Partial<PracticeSettings>>(key)) }
     if (!changed.length) return { result: stored }
     const next = { ...stored } as unknown as Record<string, unknown>
     for (const k of changed) {
-      if (k !== 'chapters') {
-        if (mine[k] === undefined) delete next[k]
-        else next[k] = mine[k]
-        continue
-      }
-      if (meta.hash !== from.hash) {
-        throw new RepertoireChangedError(
-          'This repertoire changed in another tab, so its chapters may be numbered differently. ' +
-          'Your chapter choice wasn’t saved. Reopen it to choose chapters.',
-        )
-      }
-      next.chapters = mergeChapters(from.base.chapters, settings.chapters, stored.chapters, from.chapters)
+      if (k === 'chapters') {
+        if (meta.hash !== from.hash) {
+          throw new RepertoireChangedError(
+            'This repertoire changed in another tab, so its chapters may be numbered differently. ' +
+            'Your chapter choice wasn’t saved. Reopen it to choose chapters.',
+          )
+        }
+        next.chapters = mergeChapters(from.base.chapters, settings.chapters, stored.chapters, from.chapters)
+      } else if (mine[k] === undefined) delete next[k]
+      else next[k] = mine[k]
     }
     return { entries: { [key]: next }, result: next as unknown as PracticeSettings }
   })
@@ -583,8 +567,7 @@ export interface SavedAnswers {
  */
 export async function saveAnswers(kv: KV, slot: SlotRef, answers: readonly Answer[], deck?: PracticeDeck): Promise<SavedAnswers> {
   return writeIfUnchanged(kv, async (read) => {
-    const meta = await read<SlotMeta>(slotKey('practice', slot, 'meta'))
-    if (!meta) throw new RepertoireChangedError(removedHere('Your answers weren’t saved.'))
+    const meta = await fileToChange(read, 'practice', slot, 'Your answers weren’t saved.')
     const resetAt = progressResetTime(await read<Partial<PracticeSettings>>(slotKey('practice', slot, 'settings')))
     const stored = (await read<Progress>(slotKey('practice', slot, 'progress'))) ?? {}
     const { progress, dropped } = applyAnswers(stored, answers, resetAt)
@@ -600,8 +583,7 @@ export async function saveAnswers(kv: KV, slot: SlotRef, answers: readonly Answe
 /** Saves the counts for the start page, from the progress stored now. */
 export async function saveSummary(kv: KV, slot: SlotRef, deck: PracticeDeck): Promise<void> {
   await writeIfUnchanged(kv, async (read) => {
-    const meta = await read<SlotMeta>(slotKey('practice', slot, 'meta'))
-    if (!meta) throw new RepertoireChangedError(removedHere('Nothing was saved.'))
+    const meta = await fileToChange(read, 'practice', slot, 'Nothing was saved.')
     if (meta.hash !== deck.hash) return { result: undefined }
     const progress = (await read<Progress>(slotKey('practice', slot, 'progress'))) ?? {}
     const summary = summarize(deck.deck, progress, Date.now())
@@ -616,8 +598,7 @@ export async function saveSummary(kv: KV, slot: SlotRef, deck: PracticeDeck): Pr
  */
 export async function resetProgress(kv: KV, slot: SlotRef, at = Date.now()): Promise<number> {
   return writeIfUnchanged(kv, async (read) => {
-    const meta = await read<SlotMeta>(slotKey('practice', slot, 'meta'))
-    if (!meta) throw new RepertoireChangedError(removedHere('Nothing was reset.'))
+    await fileToChange(read, 'practice', slot, 'Nothing was reset.')
     const settings = (await read<Partial<PracticeSettings>>(slotKey('practice', slot, 'settings'))) ?? { ...DEFAULT_PRACTICE }
     const resetAt = Math.max(at, progressResetTime(settings))
     return {
@@ -658,14 +639,10 @@ function validPracticeCounts(summary: PracticeSummary | undefined): summary is P
   )
 }
 
-function validReviewCounts(summary: ReduceState['summary'] | undefined): boolean {
-  return (
-    Number.isInteger(summary?.reviewed) &&
-    Number.isInteger(summary?.branches) &&
-    Number.isInteger(summary?.lines) &&
-    Number.isInteger(summary?.originalLines)
-  )
-}
+const integers = (list: unknown) => Array.isArray(list) && list.every(Number.isInteger)
+
+const validReviewCounts = (s: ReduceState['summary'] | undefined) =>
+  integers([s?.reviewed, s?.branches, s?.lines, s?.originalLines])
 
 export async function readSlotInfo(kv: KV, tool: Tool, slot: SlotRef): Promise<SlotInfo | null> {
   const meta = await readMeta(kv, tool, slot)
@@ -705,8 +682,7 @@ export async function renameSlot(kv: KV, tool: Tool, slot: Slot, fileName: strin
   const name = fileName.trim()
   if (!name) return
   await writeIfUnchanged(kv, async (read) => {
-    const meta = await read<SlotMeta>(slotKey(tool, slot, 'meta'))
-    if (!meta) throw new RepertoireChangedError(removedHere('Nothing was renamed.'))
+    const meta = await fileToChange(read, tool, slot, 'Nothing was renamed.')
     return { entries: { [slotKey(tool, slot, 'meta')]: { ...meta, fileName: name } }, result: undefined }
   })
 }
@@ -728,12 +704,10 @@ export function intactReview(s: ReduceState, hash: string): boolean {
     (s.currentId === null || Number.isInteger(s.currentId)) &&
     typeof s.atEnd === 'boolean' &&
     (s.filter === 'all' || s.filter === 'mine' || s.filter === 'theirs') &&
-    Array.isArray(s.disabled) &&
-    s.disabled.every(Number.isInteger) &&
-    Array.isArray(s.reviewed) &&
-    s.reviewed.every(Number.isInteger) &&
-    (s.decided === undefined || (Array.isArray(s.decided) && s.decided.every(Number.isInteger))) &&
-    (s.depth === undefined || (Number.isInteger(s.depth?.max) && Array.isArray(s.depth.cut) && s.depth.cut.every(Number.isInteger))) &&
+    integers(s.disabled) &&
+    integers(s.reviewed) &&
+    (s.decided === undefined || integers(s.decided)) &&
+    (s.depth === undefined || (Number.isInteger(s.depth?.max) && integers(s.depth.cut))) &&
     validReviewCounts(s.summary)
   )
 }
@@ -758,11 +732,8 @@ export async function migrateLegacy(kv: KV, ls: Pick<Storage, 'getItem' | 'remov
   const hash = hashText(text)
   if (!s || !intactReview(s, hash) || (s.color !== 'w' && s.color !== 'b') || typeof s.fileName !== 'string') return null
   const { color, fileName, ...state } = s
-  const [existing, savedText, review] = await Promise.all([
-    storedMeta(kv, 'reduce', color),
-    readText(kv, 'reduce', color),
-    readReduceState(kv, color),
-  ])
+  const readSlot = () => Promise.all([storedMeta(kv, 'reduce', color), readText(kv, 'reduce', color), readReduceState(kv, color)])
+  const [existing, savedText, review] = await readSlot()
   // Never overwrite another file or discard newer work on either side of a partial migration.
   if (existing && (existing.hash !== hash || existing.size !== text.length)) return null
   if (existing && (typeof existing.fileName !== 'string' || !Number.isFinite(existing.savedAt))) return null
@@ -789,11 +760,7 @@ export async function migrateLegacy(kv: KV, ls: Pick<Storage, 'getItem' | 'remov
   }
 
   // A matching PGN hash alone says nothing about preserved edits or review progress.
-  const [backMeta, backText, backState] = await Promise.all([
-    storedMeta(kv, 'reduce', color),
-    readText(kv, 'reduce', color),
-    readReduceState(kv, color),
-  ])
+  const [backMeta, backText, backState] = await readSlot()
   if (backText !== text || JSON.stringify(backMeta) !== JSON.stringify(meta)) return null
   if (JSON.stringify(backState) !== JSON.stringify(review ?? state)) return null
   // Another tab may have saved a different game while these transactions ran.

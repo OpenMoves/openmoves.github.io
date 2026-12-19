@@ -10,39 +10,37 @@ import { Button, Radio, TextInput } from '@mantine/core'
 import { Chess, type Move } from 'chess.js'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { arrow, TrainingBoard, type BoardProps } from '../board/TrainingBoard'
-import { useAnalysis, type Target } from '../engine/analysis'
+import { targetKey, useAnalysis, type Target } from '../engine/analysis'
 import { formatScore } from '../engine/score'
 import { uciMove } from '../engine/uci'
 import type { Color } from '../pgn/types'
-import { getLive, type PNode, type Repertoire } from '../repertoire'
+import { getLive, nextMoveNo, preparedReplies, type Repertoire } from '../repertoire'
 import { StaleDataError } from '../storage/kv'
 import { store, type PracticeSettings, type Slot } from '../storage/slots'
 import { Choice } from '../ui/Choice'
-import { ask } from '../ui/dialogs'
+import { confirm } from '../ui/dialogs'
 import { PositionNav } from '../ui/PositionNav'
 import { ProgressBar } from '../ui/ProgressBar'
 import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Tip } from '../ui/Tip'
 import { AdditionError, applyAddition, planAddition, type AdditionPlan, type Note } from './addResponse'
-import type { CheckedGame, PlayedMove } from './gameCheck'
+import { mostFirst, type Counted } from './departures'
+import type { CheckedGame } from './gameCheck'
 import { QuizTurn, type QuizVerdict } from './GameQuiz'
 import {
   assessReply,
-  byCount,
-  counted,
   evaluationPlan,
   gameId,
   gameLink,
   groupDeviations,
   MISTAKE_CP,
-  preparedReplies,
   rankMistakes,
   replyPositions,
   scanCounts,
   SCORE_DEPTHS,
-  type Counted,
   type MateChange,
   type MoveVerdict,
+  type OpponentDeviation,
   type PositionMistakes,
   type ReplyMove,
   type ReplyVisit,
@@ -67,7 +65,7 @@ interface Props {
   window: number
   /** Encounters per position: the latest visits that count, as in My deviations. */
   limit: number
-  quiz?: boolean
+  quiz: boolean
   settings: PracticeSettings
   /** Set while games are still being read or compared. */
   loading?: string
@@ -77,9 +75,8 @@ interface Props {
   parts: BookPart[]
   /** After a response was saved. The rows shown were checked before it. */
   onAdded(message: string): void
-  /** Saved games: their name. These results then fill Review's stage, with the summary and the
-   * games below the board. Without it (a PGN or custom search), they sit in its results panel. */
-  label?: string
+  /** What the games are, such as "White · Lichess". */
+  label: string
 }
 
 /** Positions handed to Stockfish at a time, most urgent first. The rest follow as these finish. */
@@ -89,7 +86,6 @@ const done = (engine: ReturnType<typeof useAnalysis>, t: Target) => {
   const a = engine.get(t)
   return !!a && a.movesDone && a.bestDone
 }
-const targetKey = (t: Target) => t.depth + '|' + t.fen + '|' + t.moves.join(',')
 
 function pawns(cp: number) {
   return (cp / 100).toFixed(cp < 1000 ? 2 : 1)
@@ -151,37 +147,21 @@ function noteText(note: Note): string {
   }
 }
 
-interface MoveHere {
-  uci: string
-  san: string
-  moveNo: number
+interface MoveHere extends ReplyMove {
   count: number
   verdict: MoveVerdict
 }
 
 /** Your moves in a position, most games first, each with Stockfish's verdict. */
-function movesAt(visits: readonly ReplyVisit[], judge: (reply: ReplyMove) => MoveVerdict): MoveHere[] {
-  const moves = new Map<string, MoveHere>()
-  for (const { reply } of visits) {
-    const move = moves.get(reply.uci)
-    if (move) move.count++
-    else moves.set(reply.uci, { uci: reply.uci, san: reply.san, moveNo: reply.moveNo, count: 1, verdict: judge(reply) })
-  }
-  return [...moves.values()].sort((a, b) => b.count - a.count)
-}
-
-type Entry = { before: PNode; played: PlayedMove }
+const movesAt = (visits: readonly ReplyVisit[], judge: (reply: ReplyMove) => MoveVerdict): MoveHere[] =>
+  mostFirst(visits.map(({ reply }) => reply), ({ uci }) => uci)
+    .map(({ value, count }) => ({ ...value, count, verdict: judge(value) }))
 
 /** Where your opponent left your repertoire on the way to these visits, most games first. */
-function deviationsOf(visits: readonly ReplyVisit[]): Counted<Entry>[] {
-  const entries = new Map<string, Counted<Entry>>()
-  for (const { deviation } of visits) {
-    counted(entries, deviation.before.key + '|' + deviation.played.san, { before: deviation.before, played: deviation.played })
-  }
-  return byCount(entries)
-}
+const deviationsOf = (visits: readonly ReplyVisit[]) =>
+  mostFirst(visits.map(({ deviation }) => deviation), ({ before, played }) => before.key + '|' + played.san)
 
-export function OpponentDeviations({ rows, color, window, limit, quiz = false, settings, loading, notices, parts, onAdded, label }: Props) {
+export function OpponentDeviations({ rows, color, window, limit, quiz, settings, loading, notices, parts, onAdded, label }: Props) {
   const engine = useAnalysis()
   const version = engine.getVersion()
   const scoring = useScoreDepth()
@@ -196,8 +176,8 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
   const [paused, setPaused] = useState(false)
   // A move you play on the board that no game of yours played there: Stockfish checks it.
   const [trying, setTrying] = useState<{ key: string; uci: string } | null>(null)
-  const plan = useMemo(() => evaluationPlan(groups, window, chosen?.key, scoring.depth),
-    [groups, window, chosen?.key, scoring.depth])
+  const plan = useMemo(() => evaluationPlan(groups, window, chosen?.key, scoring.value),
+    [groups, window, chosen?.key, scoring.value])
 
   const { judge, ranked } = useMemo(() => {
     const judge = (reply: ReplyMove) => {
@@ -229,7 +209,7 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
 
   // Your moves on the board are judged like the moves from your games, at the same depth.
   const main = current && plan.targetOf(current.position.visits[0].reply)
-  const trialOf = (uci: string): Target | undefined => main && { fen: main.fen, moves: [uci], depth: scoring.depth }
+  const trialOf = (uci: string): Target | undefined => main && { fen: main.fen, moves: [uci], depth: scoring.value }
   function verdictOf(uci: string): MoveVerdict {
     const reply = { ...current!.position.visits[0].reply, uci }
     if (main?.moves.includes(uci)) return judge(reply)
@@ -256,7 +236,7 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
   const mistakes = ranked.reduce((n, m) => n + m.mistakes.length, 0)
   const mistakeGames = new Set(ranked.flatMap((m) => m.mistakes.map((v) => gameId(v.row)))).size
   const status = (
-    <ScoreStatus total={plan.targets.length} left={left.length} paused={paused} depth={scoring.depth}
+    <ScoreStatus total={plan.targets.length} left={left.length} paused={paused} depth={scoring.value}
       onDepth={scoring.onChange} onPause={() => setPaused(true)} onResume={() => setPaused(false)} />
   )
 
@@ -272,7 +252,7 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
 
   const summary = (
     <div className="card study-panel game-summary-card deviation-summary">
-      {label && <div className="game-summary"><strong>{label}</strong></div>}
+      <div className="game-summary"><strong>{label}</strong></div>
       <p role="status" className="game-counts">
         <LoadingLabel loading={loading} />
         Opponent left prep first in {counts.opponent} of {plural(counts.games, 'game')}
@@ -325,23 +305,12 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
     )
   }
 
-  // Saved games fill the stage like the other modes: the board, then the summary and the games.
-  // In a PGN search, the search's own summary is beside these.
-  if (label) {
-    return (
-      <div className="study-panel game-results deviation-results" data-quiz={quiz || undefined}>
-        <div className="analysis-panel">{board}</div>
-        {summary}
-        {games}
-      </div>
-    )
-  }
   return (
-    <>
-      {board}
+    <div className="study-panel game-results deviation-results" data-quiz={quiz || undefined}>
+      <div className="analysis-panel">{board}</div>
       {summary}
       {games}
-    </>
+    </div>
   )
 }
 
@@ -382,8 +351,7 @@ function MistakeBoard({
   const line = lineOf(shown)
   const before = line.moves.at(-1)
   const moves = movesAt(visits, judge)
-  const scored = moves.map((m) => m.verdict).find((v) => v.status === 'scored')
-  const best = scored?.status === 'scored' ? scored.best : null
+  const best = moves.map((m) => m.verdict).find((v) => v.status === 'scored')?.best ?? null
   const arrows: DrawShape[] = []
   if (arrowsOn) {
     // The mistake you made most. The card lists every move, and the Evaluation draws Stockfish's.
@@ -524,7 +492,7 @@ interface Turn {
 function TryMove({ fen, color, settings, arrows, before, verdictOf, onTry, children }: {
   fen: string
   color: Color
-  settings?: PracticeSettings
+  settings: PracticeSettings
   /** Shown until you try a move. null: the arrows are off. */
   arrows: DrawShape[] | null
   /** The move that led here. */
@@ -565,7 +533,7 @@ function TryMove({ fen, color, settings, arrows, before, verdictOf, onTry, child
     setTried(move)
   }
 
-  const moveNo = Number(fen.split(' ')[5]) || 1
+  const moveNo = nextMoveNo(fen)
   const text = (move: Move) => moveText({ san: move.san, color: move.color, moveNo })
   const why = (move: Move, v: MoveVerdict) => v.status === 'scored' ? <>{text(move)} <VerdictChip verdict={v} /></>
     : noVerdict(text(move), v)
@@ -684,7 +652,7 @@ function ScoreStatus({ total, left, paused, depth, onDepth, onPause, onResume }:
 function AddResponse({ fen, entries, color, best, moves, parts, onAdded }: {
   /** The position right after the deviation. */
   fen: string
-  entries: Counted<Entry>[]
+  entries: Counted<OpponentDeviation>[]
   color: Color
   best: { uci: string; san: string } | null
   /** Your moves here; those graded as mistakes are labelled and not the first choice. */
@@ -736,7 +704,7 @@ function AddResponse({ fen, entries, color, best, moves, parts, onAdded }: {
         return
       }
       plan = result.plan
-      const ok = await ask({
+      const ok = await confirm({
         title: 'Add this move to ' + part.name + '?',
         body: (
           <>
@@ -746,9 +714,9 @@ function AddResponse({ fen, entries, color, best, moves, parts, onAdded }: {
             {plan.notes.map((note) => <p key={note.kind} className="small">{noteText(note)}</p>)}
           </>
         ),
-        choices: [{ id: 'cancel', label: 'Cancel', kind: 'ghost' }, { id: 'add', label: 'Add move', kind: 'primary' }],
+        ok: 'Add move',
       })
-      if (ok !== 'add') {
+      if (!ok) {
         setMessage({ error: false, text: 'Nothing was changed.' })
         return
       }

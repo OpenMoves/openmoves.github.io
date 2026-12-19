@@ -1,5 +1,6 @@
 import { Button, type ButtonProps } from '@mantine/core'
-import { useEffect, useEffectEvent, useRef, type ComponentPropsWithoutRef } from 'react'
+import { useWindowEvent } from '@mantine/hooks'
+import { useRef, type ComponentPropsWithoutRef } from 'react'
 
 const interactive = [
   'input', 'textarea', 'select', 'summary', 'a[href]', 'audio', 'video',
@@ -33,15 +34,10 @@ function pageKey(event: KeyboardEvent): string | null {
 
 /** The page's own keys (see pageKey), while this is on screen. */
 export function usePageKeys(handle: (key: string, event: KeyboardEvent) => void) {
-  const onKey = useEffectEvent((event: KeyboardEvent) => {
+  useWindowEvent('keydown', (event) => {
     const key = pageKey(event)
     if (key) handle(key, event)
   })
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => onKey(event)
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [])
 }
 
 /** The button last pressed by mouse or touch. It keeps the focus, but Space and Enter aren't meant for it. */
@@ -100,20 +96,12 @@ export function NextButton({ title = 'Next position', suspended, positionKey, ..
   usePageKeys((key, event) => {
     if (!suspended && ref.current) shortcut(key, event, ref.current)
   })
-  useEffect(() => {
-    const press = (event: PointerEvent) => {
-      pressed = event.target instanceof Element ? event.target.closest('button, [role=button]') : null
-    }
-    const tab = (event: KeyboardEvent) => {
-      if (event.key === 'Tab') pressed = null
-    }
-    window.addEventListener('pointerdown', press, true)
-    window.addEventListener('keydown', tab, true)
-    return () => {
-      window.removeEventListener('pointerdown', press, true)
-      window.removeEventListener('keydown', tab, true)
-    }
-  }, [])
+  useWindowEvent('pointerdown', (event) => {
+    pressed = event.target instanceof Element ? event.target.closest('button, [role=button]') : null
+  }, true)
+  useWindowEvent('keydown', (event) => {
+    if (event.key === 'Tab') pressed = null
+  }, true)
 
   return (
     <Button {...props} ref={ref}

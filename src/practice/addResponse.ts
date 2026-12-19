@@ -17,11 +17,12 @@ import { hashText, parseCached } from '../doc'
 import { uciMove } from '../engine/uci'
 import type { WritableNode } from '../pgn/write'
 import { writeGame } from '../pgn/write'
-import { START_FEN, type Color, type ParseResult } from '../pgn/types'
+import { START_FEN, type Color, type Game, type ParseResult } from '../pgn/types'
 import {
   buildRepertoire,
   getLive,
   positionKey,
+  preparedReplies,
   routeTo,
   syncPositions,
   totals,
@@ -110,8 +111,6 @@ async function readSnapshot(kv: KV, slot: Slot): Promise<Snapshot | null> {
   return { meta, text, source: source ?? null, state: state ?? null, draft: draft ?? null, settings, raw }
 }
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
-
 function sameSnapshot(a: Snapshot, b: Snapshot) {
   return Object.keys(a.raw).every((key) => sameStoredValue(a.raw[key], b.raw[key]))
 }
@@ -127,25 +126,17 @@ interface Step {
 
 /** Replays SAN or UCI moves from a position. Null when any move is illegal. */
 function replay(fen: string, moves: string[]): Step[] | null {
-  const chess = new Chess()
+  const steps: Step[] = []
   try {
-    chess.load(fen)
+    const chess = new Chess(fen)
+    for (const move of moves) {
+      const moveNo = chess.moveNumber()
+      const { san, after, color } = chess.move(/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move) ? uciMove(move) : move)
+      if (san === '--') return null
+      steps.push({ san, fen: after, color, moveNo })
+    }
   } catch {
     return null
-  }
-  const steps: Step[] = []
-  for (const move of moves) {
-    const [, turn, , , , full] = chess.fen().split(' ')
-    let played
-    try {
-      played = /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move)
-        ? chess.move(uciMove(move))
-        : chess.move(move)
-    } catch {
-      return null
-    }
-    if (!played || played.san === '--') return null
-    steps.push({ san: played.san, fen: played.after, color: turn === 'b' ? 'b' : 'w', moveNo: Number(full) || 1 })
   }
   return steps
 }
@@ -156,7 +147,6 @@ function rootFen(route: RNode[], at: PNode): string {
 }
 
 const livePosition = (rep: Repertoire, key: string) => getLive(rep).order.find((p) => p.key === key)
-const liveKeys = (rep: Repertoire) => new Set(getLive(rep).order.map((p) => p.key))
 
 interface Chapter {
   text: string
@@ -194,39 +184,48 @@ function appended(text: string, chapter: string) {
   return text.replace(/\s+$/, '') + '\n\n' + chapter
 }
 
+/** All of a chapter, to tell whether it is still the same. */
+const written = (game: Game) =>
+  game.startFen + '\n' + writeGame(game.headers, game.root, game.result, { comments: true, nags: true })
+
 /** The old text must read back unchanged, with exactly one more, clean chapter. */
 function checkAppend(before: ParseResult, after: ParseResult, chapterMoves: number): boolean {
-  if (after.games.length !== before.games.length + 1 || !same(after.warnings, before.warnings)) return false
-  const write = (g: ParseResult['games'][number]) =>
-    g.startFen + '\n' + writeGame(g.headers, g.root, g.result, { comments: true, nags: true })
-  for (let i = 0; i < before.games.length; i++) if (write(before.games[i]) !== write(after.games[i])) return false
+  if (after.games.length !== before.games.length + 1 || !sameStoredValue(after.warnings, before.warnings)) return false
+  if (before.games.some((game, i) => written(game) !== written(after.games[i]))) return false
   let plies = 0
   for (let node = after.games.at(-1)!.root; node.children.length === 1; node = node.children[0]) plies++
   return plies === chapterMoves
 }
 
 function hasMoves(start: PNode, tail: string[]): boolean {
-  let at: PNode | undefined = start
+  let at = start
   for (const san of tail) {
-    const next: RNode | undefined = at?.moves.find((m) => m.enabled && m.san === san)
+    const next = at.moves.find((m) => m.enabled && m.san === san)
     if (!next) return false
     at = next.pos
   }
   return true
 }
 
+/** Every position that was in the repertoire still is, and the new moves are prepared. */
+function readsBack(before: Repertoire, after: Repertoire, { start, tail }: Target): boolean {
+  const keys = new Set(getLive(after).order.map((p) => p.key))
+  const from = livePosition(after, start.key)
+  return getLive(before).order.every((p) => keys.has(p.key)) && !!from && hasMoves(from, tail)
+}
+
 // ---- Reduce switches -------------------------------------------------------------------
 
 /** Root position and move path, which survive appending a chapter. Ids do not. */
-export function signature(node: RNode): string {
+function signature(node: RNode): string {
   const sans: string[] = []
   let x = node
   for (; x.parent; x = x.parent) sans.push(x.san)
   return positionKey(x.fen) + '|' + sans.reverse().join(' ')
 }
 
-function applySwitches(rep: Repertoire, state: ReduceState) {
-  for (const id of state.disabled) rep.nodes[id].enabled = false
+function switchOff(rep: Repertoire, ids: number[]) {
+  for (const id of ids) rep.nodes[id].enabled = false
   syncPositions(rep)
 }
 
@@ -249,8 +248,7 @@ export function remapReduceState(state: ReduceState, from: Repertoire, to: Reper
   const places = (list: number[]) => list.flatMap((id) => place(id) ?? [])
   const reviewed = places(state.reviewed)
   const currentId = state.currentId == null ? null : (place(state.currentId) ?? null)
-  for (const id of disabled) to.nodes[id].enabled = false
-  syncPositions(to)
+  switchOff(to, disabled)
   const depth = state.depth && { ...state.depth, cut: state.depth.cut.map(node) }
   if (depth) to.depth = { ...depth, cut: new Set(depth.cut.map((id) => to.nodes[id])) }
   for (const id of reviewed) (state.format === 2 ? to.positions[id] : to.nodes[id].pos).reviewed = true
@@ -286,7 +284,7 @@ function locate(rep: Repertoire, request: ResponseRequest, color: Color): Target
   const [deviation, response] = steps
   const after = livePosition(rep, positionKey(deviation.fen))
   if (after) {
-    const existing = after.moves.filter((m) => m.enabled && m.from)
+    const existing = preparedReplies(after)
     if (existing.some((m) => m.san === response.san)) return { start: after, tail: [], existing: [response.san] }
     return { start: after, tail: [response.san], existing: existing.map((m) => m.san) }
   }
@@ -310,11 +308,7 @@ export async function planAddition(kv: KV, slot: Slot, request: ResponseRequest)
   if (!checkAppend(parsed, reread, chapter.plies)) {
     return { kind: 'error', message: 'Couldn’t add the move without changing the saved PGN. ' + unchanged }
   }
-  const nextRep = buildRepertoire(reread.games)
-  const before = liveKeys(rep)
-  const after = liveKeys(nextRep)
-  const start = livePosition(nextRep, found.start.key)
-  if (![...before].every((key) => after.has(key)) || !start || !hasMoves(start, found.tail)) {
+  if (!readsBack(rep, buildRepertoire(reread.games), found)) {
     return { kind: 'error', message: 'The new line did not read back as prepared. ' + unchanged }
   }
 
@@ -322,7 +316,7 @@ export async function planAddition(kv: KV, slot: Slot, request: ResponseRequest)
   if (found.existing.length) notes.push({ kind: 'second-choice', existing: found.existing })
   const tail = replay(found.start.fen, found.tail)!
   const response = tail[tail.length - 1]
-  if (before.has(positionKey(response.fen))) notes.push({ kind: 'transposes' })
+  if (livePosition(rep, positionKey(response.fen))) notes.push({ kind: 'transposes' })
 
   const entries: Record<string, unknown> = {
     [slotKey('practice', slot, 'text')]: nextText,
@@ -357,7 +351,7 @@ async function planReduced(source: PracticeSource, state: ReduceState | null, fo
   if (!state || !intactReview(state, hash) || state.nodeCount !== rep.nodes.length || state.disabled.some((id) => !rep.nodes[id])) {
     return 'The saved Reduce switches do not match this repertoire.'
   }
-  applySwitches(rep, state)
+  switchOff(rep, state.disabled)
   const start = livePosition(rep, found.start.key)
   if (!start) return 'This copy is out of step with its Reduce source. Open it in Reduce and save it again.'
   // A position you switched off in Reduce stays your decision there.
@@ -382,12 +376,7 @@ async function planReduced(source: PracticeSource, state: ReduceState | null, fo
   } catch (error) {
     return (error as Error).message
   }
-  const nextStart = livePosition(next, found.start.key)
-  const before = liveKeys(rep)
-  const after = liveKeys(next)
-  if (!nextStart || !hasMoves(nextStart, found.tail) || ![...before].every((key) => after.has(key))) {
-    return 'The Reduce source did not read back as prepared.'
-  }
+  if (!readsBack(rep, next, found)) return 'The Reduce source did not read back as prepared.'
   const chapters = source.chapters ? [...source.chapters, reread.games.length - 1] : null
   const nextSource: PracticeSource = { ...source, text: nextText, chapters }
   return { source: nextSource, state: nextState, from: rep, games: reread.games }
@@ -405,8 +394,7 @@ async function addedChapters(text: string): Promise<Map<string, string>> {
   for (const game of (await parseCached(text)).games) {
     const header = (tag: string) => game.headers.find(([k]) => k === tag)?.[1]
     if (header('Event') !== 'OpenMoves addition') continue
-    const written = game.startFen + '\n' + writeGame(game.headers, game.root, game.result, { comments: true, nags: true })
-    found.set(written, header('ChapterName') ?? 'Added in Review')
+    found.set(written(game), header('ChapterName') ?? 'Added in Review')
   }
   return found
 }
@@ -414,7 +402,7 @@ async function addedChapters(text: string): Promise<Map<string, string>> {
 /** Names of the responses added in Review to `current` that `next` would drop. */
 export async function additionsDroppedBy(current: string, next: string): Promise<string[]> {
   const kept = await addedChapters(next)
-  return [...(await addedChapters(current))].filter(([written]) => !kept.has(written)).map(([, name]) => name)
+  return [...(await addedChapters(current))].filter(([chapter]) => !kept.has(chapter)).map(([, name]) => name)
 }
 
 const changed = () => new AdditionError('This repertoire changed in the meantime. ' + unchanged + ' Try again.')

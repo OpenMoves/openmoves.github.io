@@ -12,23 +12,14 @@ import { DEFAULT_PRACTICE, mergeChapters, mergeIds, readText, saveFile, saveSett
 import { checkGames } from './pgn'
 import { guardStorage as releasedGuard } from './released/generation'
 import {
-  announcesEdits, failsWhole, keepsLosing, OTHER, P, rep, runScenario, scenarios, SICILIAN, STUDY, type Stores,
+  announcesEdits, failsWhole, inBothOrders, keepsLosing, memoryStores, OTHER, P, runScenario, scenarios, SICILIAN, STUDY,
 } from './staleWriters'
-
-let run = 0
-function memoryStores(): Stores {
-  const raw = memoryKV(true)
-  return { open: async () => raw, channel: 'openmoves-stale-test-' + run++ }
-}
+import { repertoire } from './books'
 
 describe('two tabs saving the same repertoire, in both orders', () => {
-  for (const scenario of scenarios) {
-    for (const order of ['a-first', 'b-first'] as const) {
-      it(`${scenario.name} (${order === 'a-first' ? 'A' : 'B'} saves first)`, async () => {
-        expect(await runScenario(scenario, order, memoryStores())).toEqual([])
-      })
-    }
-  }
+  it.each(inBothOrders(scenarios))('%s', async (_name, scenario, order) => {
+    expect(await runScenario(scenario, order, memoryStores())).toEqual([])
+  })
 })
 
 describe('failures', () => {
@@ -158,7 +149,7 @@ describe('updating a practice copy from Reduce', () => {
 describe('comparing games again', () => {
   it('finds no deviation where a response was added', async () => {
     const pgn = '[White "me"]\n[Black "them"]\n\n1. e4 c5 2. Nf3 a6 3. c3 Nf6 *\n'
-    const before = await checkGames(pgn, rep(STUDY), 'w', undefined, false, true)
+    const before = await checkGames(pgn, repertoire(STUDY), 'w', undefined, false, true)
     expect(episodes(before[0].deviation)).toBe(1)
     const raw = memoryKV(true)
     const guard = await guardStorage(raw, { listen: false })
@@ -166,7 +157,7 @@ describe('comparing games again', () => {
     const planned = await planAddition(guard.kv, P, SICILIAN)
     if (planned.kind !== 'plan') throw new Error(planned.kind)
     await applyAddition(guard.kv, planned.plan)
-    const updated = rep((await readText(guard.kv, 'practice', P))!)
+    const updated = repertoire((await readText(guard.kv, 'practice', P))!)
     const again = await checkGames(pgn, updated, 'w', undefined, false, true)
     expect(episodes(again[0].deviation)).toBe(0)
     expect(again[0]).toMatchObject({ number: before[0].number, white: 'me', black: 'them' })

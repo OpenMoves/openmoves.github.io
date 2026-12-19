@@ -1,7 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
-import { buildDeck } from '../src/practice/deck'
-import { buildLines } from '../src/practice/lines'
 import {
   answer,
   INTERVALS,
@@ -12,8 +9,8 @@ import {
   type Progress,
   type ScheduleSettings,
 } from '../src/practice/srs'
-import { buildRepertoire } from '../src/repertoire'
 import { SAMPLES } from '../src/sample'
+import { deckOf } from './books'
 
 describe('review pace', () => {
   it.each([
@@ -57,8 +54,7 @@ describe('review pace', () => {
   })
 })
 
-const rep = buildRepertoire(parsePgn(SAMPLES[0].pgn).games)
-const all = buildDeck(buildLines(rep, { color: 'w', chapters: null, maxMove: null }), null)
+const all = deckOf(SAMPLES[0].pgn)
 
 /** Count the other questions before the first move returns. */
 function retryAfter(outcome: 'wrong' | 'learned', settings: ScheduleSettings, knownCount?: number) {

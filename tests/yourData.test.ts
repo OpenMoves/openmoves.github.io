@@ -19,7 +19,7 @@ import {
   summarizeBackup,
   type Backup,
 } from '../src/storage/backup'
-import { activateGuard, assertWritable, guardStorage, type Guard } from '../src/storage/generation'
+import { guardStorage, type Guard } from '../src/storage/generation'
 import { readInventory } from '../src/storage/inventory'
 import { newSlot, slotKey } from '../src/storage/keys'
 import { memoryKV, StaleDataError, type KV } from '../src/storage/kv'
@@ -37,7 +37,7 @@ import {
 import { deleteAllData } from '../src/storage/reset'
 import {
   listSlots,
-  readPracticeDefaults,
+  readSavedPracticeDefaults,
   readProgress,
   readReduceState,
   readSettings,
@@ -49,33 +49,10 @@ import {
   saveSettings,
   type ReduceState,
 } from '../src/storage/slots'
+import { fakeLocal } from './fakeLocal'
 
 const PGN = '1. e4 c5 (1... e5 2. Nf3) 2. Nf3 d6 *'
 const REDUCED = '1. e4 c5 2. Nf3 d6 *'
-
-/** localStorage stand-in that can refuse chosen writes. */
-function fakeLocal(items: Record<string, string> = {}) {
-  const map = new Map(Object.entries(items))
-  const fail = { set: (_key: string) => false, remove: (_key: string) => false }
-  const store: LocalStore & { map: Map<string, string>; fail: typeof fail } = {
-    map,
-    fail,
-    getItem: (key) => map.get(key) ?? null,
-    setItem(key, value) {
-      if (fail.set(key)) throw new DOMException('Quota exceeded', 'QuotaExceededError')
-      map.set(key, value)
-    },
-    removeItem(key) {
-      if (fail.remove(key)) throw new DOMException('Blocked', 'SecurityError')
-      map.delete(key)
-    },
-    key: (i) => [...map.keys()][i] ?? null,
-    get length() {
-      return map.size
-    },
-  }
-  return store
-}
 
 const unrelated = { 'other-app.session': 'keep me', theme: 'dark' }
 
@@ -280,7 +257,7 @@ describe('backup and restore', () => {
     expect((await readSettings(kv, najdorf)).volume).toBe(0.4)
     expect(await readText(kv, 'practice', reduced)).toBe(REDUCED)
     expect((await readReduceState(kv, reduce))?.disabled).toEqual([3])
-    expect((await readPracticeDefaults(kv)).maxMove).toBe(12)
+    expect((await readSavedPracticeDefaults(kv))?.maxMove).toBe(12)
     const lichessKey = historyKey(lichess, 'w', true)
     expect((await historyInfo(kv, lichessKey, 'w', true))?.count).toBe(1)
     const saved = await readHistory(kv, validateQuery(chesscom, true), 'w')
@@ -486,6 +463,7 @@ describe('older and partial backups', () => {
     ['version 2.5', '{"app":"OpenUp","kind":"backup","version":2.5,"data":{"practice/white/text":"x"}}', /not an OpenMoves backup/],
     ['version as text', '{"app":"OpenUp","kind":"backup","version":"3","data":{"practice/white/text":"x"}}', /not an OpenMoves backup/],
     ['a newer version', '{"app":"OpenUp","kind":"backup","version":4,"data":{},"prefs":{}}', /newer version of OpenMoves/],
+    ['a much newer version without preferences', '{"app":"OpenUp","kind":"backup","version":99,"data":{}}', /newer version of OpenMoves/],
     ['version 3 without preferences', '{"app":"OpenUp","kind":"backup","version":3,"data":{"practice/white/text":"x"}}', /not an OpenMoves backup/],
     ['nothing usable', '{"app":"OpenUp","kind":"backup","version":3,"data":{"practice/white/text":5},"prefs":{}}', /damaged/],
     ['bad settings', '{"app":"OpenUp","kind":"backup","version":3,"prefs":{},"data":{"practice/white/settings":{"chapters":42}}}', /damaged/],
@@ -717,8 +695,6 @@ describe('other tabs and unfinished work', () => {
     // The other tab's next answer would have rewritten the whole history.
     await expect(saveProgress(other.kv, najdorf, { ...progress, k2: progress.k1 }, { savedAt: 3, moves: [] })).rejects.toThrow(StaleDataError)
     await expect(saveFile(here.kv, 'practice', 'w', 'After.pgn', PGN)).rejects.toThrow(StaleDataError)
-    activateGuard(other)
-    expect(() => assertWritable()).toThrow(StaleDataError)
     expect(await raw.keys()).toEqual([])
   })
 

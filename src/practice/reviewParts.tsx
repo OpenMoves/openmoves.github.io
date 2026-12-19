@@ -4,7 +4,8 @@
 
 import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
-import { cloneElement, useEffect, useEffectEvent, type ReactElement, type ReactNode, type Ref, type RefObject } from 'react'
+import { useWindowEvent } from '@mantine/hooks'
+import { cloneElement, type ReactElement, type ReactNode, type Ref, type RefObject } from 'react'
 import type { EvalArea } from '../engine/evaluation'
 import { START_FEN, type Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
@@ -18,9 +19,7 @@ import type { CheckedGame, GameRow } from './gameCheck'
 import { providers } from './gameSources'
 
 export function gameLabel(row: GameRow) {
-  const players = row.white || row.black ? ' · ' + (row.white || '?') + ' – ' + (row.black || '?') : ''
-  const date = row.date === 'Date unknown' || /\d/.test(row.date) ? ' · ' + row.date : ''
-  return (row.provider ? providers[row.provider] + ' · ' : '') + 'Game ' + row.number + players + date
+  return (row.provider ? providers[row.provider] + ' · ' : '') + `Game ${row.number} · ${row.white} – ${row.black} · ${row.date}`
 }
 
 export const gameDay = (row: CheckedGame) => (row.time == null ? 'Date unknown' : row.date.slice(0, 10))
@@ -34,7 +33,7 @@ export function dateRange(rows: readonly CheckedGame[]) {
 
 /** What is loading, at the start of a status line. */
 export function LoadingLabel({ loading }: { loading?: string }) {
-  return loading ? <strong>{loading.startsWith('Loading') ? loading : 'Loading ' + loading}… </strong> : null
+  return loading ? <strong>Loading {loading}… </strong> : null
 }
 
 /** notices: warnings and errors, shown below the board. actions: controls after the status. */
@@ -199,7 +198,7 @@ export function usePositionKeys({ index, total, covered, practicing, select }: {
   practicing: boolean
   select(next: number, keyboard: boolean): void
 }) {
-  const navigate = useEffectEvent((event: KeyboardEvent) => {
+  useWindowEvent('keydown', (event) => {
     if (!plainKey(event) || event.repeat) return
     const target = event.target instanceof HTMLElement ? event.target : null
     const list = target?.closest('.departure-groups')
@@ -220,11 +219,6 @@ export function usePositionKeys({ index, total, covered, practicing, select }: {
     event.preventDefault()
     select(positions[event.key as keyof typeof positions], true)
   })
-  useEffect(() => {
-    const handler = (event: KeyboardEvent) => navigate(event)
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [])
 }
 
 /**

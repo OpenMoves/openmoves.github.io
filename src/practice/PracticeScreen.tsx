@@ -12,7 +12,6 @@ import {
   progressResetTime, RepertoireChangedError, resetProgress, saveAnswers, saveSettings, saveSummary, slotKey,
   type PracticeSettings, type SavedAnswers, type SeenDefaults,
 } from '../storage/slots'
-import { Footer } from '../ui/Chrome'
 import { confirm } from '../ui/dialogs'
 import { Foldable } from '../ui/Foldable'
 import { plural, sideName, timeAgo } from '../ui/format'
@@ -20,10 +19,10 @@ import { ProgressCounts } from '../ui/ProgressCounts'
 import { Tip } from '../ui/Tip'
 import { whenLeaving } from '../ui/whenLeaving'
 import { buildDeck, atDepth, type Exercise } from './deck'
-import { DefaultsSeen, TrainingControls } from './TrainingControls'
+import { TrainingControls } from './TrainingControls'
 import { PracticeQuiz } from './PracticeQuiz'
 import { SavedGames, useSavedGames } from './SavedGames'
-import { StudyEnd, StudyHeader, StudySide } from './StudyParts'
+import { StudyEnd, StudyPage } from './StudyParts'
 import { sessionChoices, stillToAsk, type Session } from './session'
 import { unlockFor } from './sound'
 import { buildLines } from './lines'
@@ -200,11 +199,9 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         }
         stored.current = saved.progress
         adopt(saved, before, batch)
-      } else if (selectionEdited.current) {
-        await saveSummary(kv, doc.slot, deck)
       } else {
         // A new import may not have a library count yet.
-        const cached = await kv.get<{ moves?: unknown }>(slotKey('practice', doc.slot, 'summary'))
+        const cached = selectionEdited.current ? null : await kv.get<{ moves?: unknown }>(slotKey('practice', doc.slot, 'summary'))
         if (!Array.isArray(cached?.moves)) await saveSummary(kv, doc.slot, deck)
       }
     }))
@@ -343,13 +340,14 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         )}
         {(resetElsewhere || conflict) && <p className="warn" role="status">{resetElsewhere || conflict}</p>}
       </section>
-      <Foldable className="card live-settings" title="Study settings" open>
+      <Foldable className="card live-settings" title="Study settings">
         <div className="drill-settings">
           <TrainingControls
             settings={settings}
             onSettings={changeSettings}
             deepest={deepest}
             titles={rep.titles}
+            seen={defaultsSeen}
             onReset={Object.keys(progress).length ? reset : undefined}
           />
         </div>
@@ -368,9 +366,8 @@ export function PracticeScreen({ color, doc, guard }: Props) {
       </details>
     </>
   )
-  let page: React.ReactNode
   if (running) {
-    page = (
+    return (
       <Trainer
         color={color}
         doc={doc}
@@ -395,35 +392,24 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         {cards}
       </Trainer>
     )
-  } else {
-    page = (
-      <div className="trainer" onPointerDownCapture={() => unlockFor(settings)}>
-        <StudyHeader doc={doc} settings={settings} onSettings={changeSettings} />
-        <main className="drill-grid">
-          <StudyEnd area="practice" color={color} settings={settings} rep={rep} later={later}>
-            <h2 id="quiz-end-title" tabIndex={-1} ref={focusHeading}>
-              {notice ? 'Session finished' : counts.total ? 'Nothing due right now' : 'No moves to study'}
-            </h2>
-            <p role="status">
-              {notice ?? (counts.total ? Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'
-                : noChapters ? 'Pick at least one chapter in Study settings.'
-                : `No moves for ${sideName(color)} at this depth.`)}
-            </p>
-            <div className="row-actions session-actions">
-              {startButtons(choices[0]?.session.mode)}
-              {counts.total > 0 && <Button variant="subtle" onClick={openQuiz}>Practice</Button>}
-            </div>
-          </StudyEnd>
-          <StudySide doc={doc} practice={false} onMode={(practice) => practice && openQuiz()}>{cards}</StudySide>
-        </main>
-        <Footer />
-      </div>
-    )
   }
   return (
-    <DefaultsSeen.Provider value={defaultsSeen}>
-      {page}
-    </DefaultsSeen.Provider>
+    <StudyPage doc={doc} settings={settings} onSettings={changeSettings} onMode={openQuiz} cards={cards}>
+      <StudyEnd area="practice" color={color} settings={settings} rep={rep} later={later}>
+        <h2 id="quiz-end-title" tabIndex={-1} ref={focusHeading}>
+          {notice ? 'Session finished' : counts.total ? 'Nothing due right now' : 'No moves to study'}
+        </h2>
+        <p role="status">
+          {notice ?? (counts.total ? Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'
+            : noChapters ? 'Pick at least one chapter in Study settings.'
+            : `No moves for ${sideName(color)} at this depth.`)}
+        </p>
+        <div className="row-actions session-actions">
+          {startButtons(choices[0]?.session.mode)}
+          {counts.total > 0 && <Button variant="subtle" onClick={openQuiz}>Practice</Button>}
+        </div>
+      </StudyEnd>
+    </StudyPage>
   )
 }
 

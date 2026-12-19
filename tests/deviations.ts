@@ -3,36 +3,17 @@
 // stubbed fetch and Stockfish is a scripted worker. Nothing here reads or writes real
 // browser data. Covers saved games and an uploaded PGN.
 
-import { Chess } from 'chess.js'
-import { check, sleep, waitFor as poll } from './pageKit'
+import { after, engine, FakeStockfish, serveLichess } from './pageFakes'
+import { button, check, choose, driver, openTemporaryApp, report, sleep, snap, type, waitFor as poll } from './pageKit'
 
 const waitFor = (test: () => unknown, message: string, ms = 5000) => poll(test, message, ms, 16)
-
-function button(label: string, scope: Element = document.querySelector('#root')!) {
-  const found = Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
-  check(found instanceof HTMLButtonElement, `Missing button ${label}`)
-  return found
-}
 
 function checkWidth() {
   check(document.documentElement.scrollWidth <= window.innerWidth, 'Page scrolls horizontally')
 }
 
-function choose(select: HTMLSelectElement, value: string) {
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
-}
-
-function type(area: HTMLTextAreaElement, value: string): void
-function type(input: HTMLInputElement, value: string): void
-function type(field: HTMLInputElement | HTMLTextAreaElement, value: string) {
-  const proto = field instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-  Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(field, value)
-  field.dispatchEvent(new Event('input', { bubbles: true }))
-}
-
 const metrics: Record<string, unknown>[] = []
-;(window as unknown as { __metrics: unknown }).__metrics = metrics
+driver.__metrics = metrics
 
 /** Laid out like My deviations: the whole board is visible when the view opens, with its
  * position controls right below it and the position's details under those; the ranked positions
@@ -94,28 +75,11 @@ async function checkLayout(phase: string, phone: boolean) {
 
 const flat = (el: Element | null | undefined) => (el as HTMLElement | null | undefined)?.innerText.replace(/\s+/g, ' ').trim() ?? ''
 
-/** Lets an outside driver take a screenshot. Without one, carries on at once. */
-async function snap(name: string) {
-  const w = window as unknown as { __driver?: boolean; __snap?: string | null }
-  if (!w.__driver) return
-  w.__snap = name
-  await waitFor(() => w.__snap === null, 'Screenshot ' + name + ' timed out', 20000)
-}
-
 // ---- a scripted Stockfish ---------------------------------------------------------------
 
-const key = (fen: string) => fen.split(' ').slice(0, 4).join(' ')
-
-function after(sans: string[]) {
-  const chess = new Chess()
-  for (const san of sans) chess.move(san)
-  return key(chess.fen())
-}
-
-// Side-to-move scores (all positions here have you, White, to move): centipawns, or
-// 'mate N'. In lenient mode, other positions score 0 with the first legal move as best.
-type Value = number | `mate ${number}` | `mate -${number}`
-const SCORES: Record<string, { moves: Record<string, Value>; best: [string, Value] }> = {
+// All positions here have you, White, to move. In lenient mode, other positions score 0 with the
+// first legal move as best.
+engine.scores = {
   // 3.Bc4 is a mistake right after the deviation: a response can be added there. 3.Nc3, which no
   // game played, is only checked when you play it on the board.
   [after(['e4', 'e5', 'Nf3', 'd6'])]: { moves: { d2d4: 45, f1c4: -60, b1c3: 5 }, best: ['d2d4', 45] },
@@ -131,77 +95,6 @@ const SCORES: Record<string, { moves: Record<string, Value>; best: [string, Valu
   [after(['e4', 'e5', 'Nf3', 'd5', 'exd5', 'Qxd5'])]: { moves: { b1c3: -60 }, best: ['d2d4', 60] },
   [after(['e4', 'e5', 'Nf3', 'Nf6'])]: { moves: { f3e5: -50 }, best: ['b1c3', 60] },
   [after(['e4', 'c5', 'Nf3', 'e6'])]: { moves: { d2d4: -40 }, best: ['b1c3', 70] },
-}
-
-const rank = (v: Value) => typeof v === 'number' ? v : Number(v.slice(5)) > 0 ? 1e6 - Number(v.slice(5)) : -1e6 - Number(v.slice(5))
-const uciScore = (v: Value) => typeof v === 'number' ? 'cp ' + v : v
-
-const engine = {
-  hold: false,
-  lenient: false,
-  searches: [] as string[],
-  workers: [] as FakeStockfish[],
-}
-
-class FakeStockfish {
-  onmessage: ((event: { data: string }) => void) | null = null
-  onerror: (() => void) | null = null
-  private fen = ''
-  private multipv = 1
-  private pending: { fen: string; go: string } | null = null
-  private closed = false
-  constructor(readonly url: string) {
-    engine.workers.push(this)
-  }
-  postMessage(cmd: string) {
-    setTimeout(() => this.handle(cmd), 2)
-  }
-  terminate() {
-    this.closed = true
-  }
-  private say(text: string) {
-    if (!this.closed) this.onmessage?.({ data: text })
-  }
-  private handle(cmd: string) {
-    if (cmd === 'uci') this.say('id name FakeFish 1\nuciok')
-    else if (cmd === 'isready') this.say('readyok')
-    else if (cmd.startsWith('setoption name MultiPV value ')) this.multipv = Number(cmd.split(' ').at(-1))
-    else if (cmd.startsWith('position fen ')) this.fen = cmd.slice('position fen '.length)
-    else if (cmd.startsWith('go ')) {
-      this.pending = { fen: this.fen, go: cmd }
-      engine.searches.push(cmd + ' @ ' + key(this.fen))
-      if (!engine.hold) this.answer()
-    } else if (cmd === 'stop' && this.pending) {
-      this.pending = null
-      this.say('bestmove 0000')
-    }
-  }
-  answer() {
-    const job = this.pending
-    if (!job) return
-    this.pending = null
-    const depth = Number(/depth (\d+)/.exec(job.go)![1])
-    let entry = SCORES[key(job.fen)]
-    if (!entry && engine.lenient) {
-      const first = new Chess(job.fen).moves({ verbose: true })[0]
-      entry = { moves: {}, best: [first.from + first.to + (first.promotion ?? ''), 0] }
-    }
-    check(entry, 'Searched an unexpected position ' + job.fen)
-    const searchmoves = /searchmoves (.*)$/.exec(job.go)?.[1].split(' ')
-    if (searchmoves) {
-      check(searchmoves.length === this.multipv, 'MultiPV does not match the candidate moves')
-      const lines = searchmoves.map((m) => [m, entry.moves[m] ?? 0] as const).sort((a, b) => rank(b[1]) - rank(a[1]))
-      lines.forEach(([m, v], i) => this.say(`info depth ${depth} seldepth ${depth} multipv ${i + 1} score ${uciScore(v)} nodes 1 pv ${m}`))
-      this.say('bestmove ' + lines[0][0])
-    } else {
-      this.say(`info depth ${depth} seldepth ${depth} multipv 1 score ${uciScore(entry.best[1])} nodes 1 pv ${entry.best[0]}`)
-      this.say('bestmove ' + entry.best[0])
-    }
-  }
-  static release() {
-    engine.hold = false
-    for (const w of engine.workers) w.answer()
-  }
 }
 
 // ---- games ------------------------------------------------------------------------------
@@ -234,19 +127,9 @@ const PGN = [
 const BOOK = '[Event "Main"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n[Event "Sicilian"]\n\n1. e4 c5 2. Nf3 d6 *\n'
 
 async function run() {
-  const request: { onerror?: () => void } = {}
-  Object.defineProperty(window, 'indexedDB', { value: { open: () => request } })
-  Object.defineProperty(window, 'localStorage', { value: null })
-  Object.defineProperty(navigator, 'storage', { value: undefined })
   Object.defineProperty(window, 'Worker', { value: FakeStockfish })
-  history.replaceState(null, '', '#/practice')
-  await import('../src/main')
-  const { store, saveFile, saveProgress, readText, readProgress, readMeta } = await import('../src/storage/slots')
-  await waitFor(() => request.onerror, 'Database open did not start')
-  request.onerror!()
-  await waitFor(() => document.querySelector('.import-panel'), 'Temporary library did not open')
-  const kv = store()
-  check(!kv.persistent, 'Expected temporary storage')
+  const { kv, slots } = await openTemporaryApp('#/practice', () => document.querySelector('.import-panel'))
+  const { saveFile, saveProgress, readText, readProgress, readMeta } = slots
 
   const slot = { color: 'w', id: 'dead00000000beef' } as const
   await saveFile(kv, 'practice', slot, 'Mine.pgn', BOOK)
@@ -257,19 +140,8 @@ async function run() {
   const { saveGameUsername } = await import('../src/storage/gameUsernames')
   saveGameUsername('lichess', 'Fixture')
   saveGameUsername('chesscom', 'Fixture')
-  const fetchBefore = window.fetch
   let downloads = 0
-  window.fetch = async (input, init) => {
-    const { url } = new Request(input, init)
-    // The app's own files, such as the board's sounds.
-    if (new URL(url).origin === location.origin) return fetchBefore(input, init)
-    downloads++
-    check(url.startsWith('https://lichess.org/api/games/user/fixture?'), 'Unexpected request ' + url)
-    return new Response(GAMES.map(([id, moves], i) => JSON.stringify({
-      id, createdAt: when + i * 60_000, variant: 'standard', status: 'resign', moves,
-      players: { white: { user: { name: 'Fixture' } }, black: { user: { name: 'Opponent' + (i + 1) } } },
-    })).join('\n'))
-  }
+  const restoreFetch = serveLichess(GAMES, when, () => downloads++)
 
   try {
     location.hash = '#/games/white/' + slot.id
@@ -306,7 +178,7 @@ async function run() {
       'Scoring must start with Stockfish’s own choice in the most visited position: ' + engine.searches[0])
     button('Stop', status()).click()
     await waitFor(() => flat(status()).startsWith('Stopped 0 / 6') && button('Resume', status()), 'Stop did not stop: ' + flat(status()))
-    FakeStockfish.release()
+    engine.release()
     await sleep(100)
     check(flat(status()).startsWith('Stopped 0 / 6'), 'A stopped search produced a score')
     engine.hold = false
@@ -598,17 +470,8 @@ async function run() {
     check(Number(downloads) === 1, 'Unexpected Lichess download')
     checkWidth()
   } finally {
-    window.fetch = fetchBefore
+    restoreFetch()
   }
 }
 
-const result = document.querySelector('#result')!
-run().then(
-  () => {
-    document.title = result.textContent = 'PASS — opponent deviation tests'
-  },
-  (error: Error) => {
-    document.title = result.textContent = `FAIL — ${error.message}`
-    console.error(error)
-  },
-)
+report(run(), 'opponent deviation tests')

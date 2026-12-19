@@ -1,5 +1,5 @@
 import { Checkbox } from '@mantine/core'
-import { createContext, useContext, useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   DEFAULT_PRACTICE,
   DefaultsChangedError,
@@ -9,7 +9,6 @@ import {
   type PracticeSettings,
   type SeenDefaults,
 } from '../storage/slots'
-import { PRACTICE_DEFAULTS_KEY } from '../storage/keys'
 import { Choice, type Option } from '../ui/Choice'
 import { confirm } from '../ui/dialogs'
 import { MaxDepth } from '../ui/MaxDepth'
@@ -23,13 +22,15 @@ interface Props {
   deepest: number
   titles: string[]
   settings: PracticeSettings
+  /** The defaults for new repertoires as the page last read or saved them. */
+  seen: SeenDefaults
   onSettings(s: PracticeSettings): void
   onReset?(): void
 }
 
-function Toggle({ label, checked, change }: { label: string; checked: boolean; change(v: boolean): void }) {
-  return <Checkbox className="check" label={label} checked={checked} onChange={(e) => change(e.target.checked)} />
-}
+type Saved = Required<PracticeSettings>
+/** The settings with this type of value. */
+type Setting<Value> = { [K in keyof Saved]: Saved[K] extends Value ? K : never }[keyof Saved]
 
 const gaps = Array.from(
   { length: MAX_RETRY_GAP + 1 },
@@ -38,13 +39,22 @@ const gaps = Array.from(
 const delays: Option<number>[] = [[0, 'Automatic'], ...ADVANCE_DELAYS.map((ms) => [ms, ms / 1000 + ' s'] as const)]
 const pauses = PAUSES.map((ms, i) => [ms, ['Short', 'Normal', 'Long', 'Extra long'][i]] as const)
 
-/** Shared by setup and the live session. Only the chapter selection is file-specific. */
-export function TrainingControls({ deepest, titles, settings: s, onSettings, onReset }: Props) {
+/** Only the chapter selection is file-specific. */
+export function TrainingControls({ deepest, titles, settings: s, seen, onSettings, onReset }: Props) {
   const soundSet = s.soundSet ?? 'classic'
   const volume = s.volume ?? 100
   const sound = s.sound !== false
   useEffect(() => stopSounds, [])
   const update = (patch: Partial<PracticeSettings>) => onSettings({ ...s, ...patch })
+  const toggle = (label: string, key: Setting<boolean>, checked = s[key] !== false, onSwitch?: (on: boolean) => void) => (
+    <Checkbox className="check" label={label} checked={checked} onChange={(e) => {
+      onSwitch?.(e.target.checked)
+      update({ [key]: e.target.checked })
+    }} />
+  )
+  const choice = <K extends Setting<string | number>>(
+    label: string, key: K, value: Saved[K], options: readonly Option<Saved[K]>[], tip?: ReactNode,
+  ) => <Choice label={label} value={value} options={options} change={(value) => update({ [key]: value })} tip={tip} />
   return (
     <>
       <MaxDepth value={s.maxMove} deepest={deepest} onChange={(maxMove) => update({ maxMove })} />
@@ -55,153 +65,68 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
         <summary>Advanced settings</summary>
         <details>
           <summary>Playback</summary>
-          <Choice
-            label="Before a new move"
-            value={s.newMoveStart ?? 'play'}
-            options={[
-              ['play', 'Warm up from start'],
-              ['watch', 'Watch from start'],
-              ['skip', 'Direct to position'],
-            ]}
-            change={(newMoveStart) => update({ newMoveStart })}
-          />
-          <Choice
-            label="Before a review"
-            value={s.replayScope ?? 'two'}
-            options={[
-              ['last', 'Replay last branch'],
-              ['two', 'Replay last 2 branches'],
-              ['full', 'Watch from start'],
-              ['play', 'Warm up from start'],
-              ['skip', 'Direct to position'],
-            ]}
-            change={(replayScope) => update({ replayScope })}
-          />
-          <Choice
-            label="Playback speed"
-            value={playbackSpeed(s.playbackSpeed)}
-            options={PLAYBACK_SPEEDS.map((v) => [v, v + '×'] as const)}
-            change={(playbackSpeed) => update({ playbackSpeed })}
-          />
+          {choice('Before a new move', 'newMoveStart', s.newMoveStart ?? 'play', [
+            ['play', 'Warm up from start'],
+            ['watch', 'Watch from start'],
+            ['skip', 'Direct to position'],
+          ])}
+          {choice('Before a review', 'replayScope', s.replayScope ?? 'two', [
+            ['last', 'Replay last branch'],
+            ['two', 'Replay last 2 branches'],
+            ['full', 'Watch from start'],
+            ['play', 'Warm up from start'],
+            ['skip', 'Direct to position'],
+          ])}
+          {choice('Playback speed', 'playbackSpeed', playbackSpeed(s.playbackSpeed), PLAYBACK_SPEEDS.map((v) => [v, v + '×'] as const))}
         </details>
         <details>
           <summary>Hints</summary>
-          <Toggle label="Show new moves" checked={s.showNew} change={(showNew) => update({ showNew })} />
-          <Choice
-            label="Show answer"
-            value={s.revealMove ?? 'default'}
-            options={[
-              ['default', 'Automatic'],
-              ['first', 'After 1 mistake'],
-              ['second', 'After 2 mistakes'],
-              ['manual', 'Only on request'],
-            ]}
-            change={(revealMove) => update({ revealMove })}
-          />
+          {toggle('Show new moves', 'showNew', s.showNew)}
+          {choice('Show answer', 'revealMove', s.revealMove ?? 'default', [
+            ['default', 'Automatic'],
+            ['first', 'After 1 mistake'],
+            ['second', 'After 2 mistakes'],
+            ['manual', 'Only on request'],
+          ])}
         </details>
         <details>
           <summary>Review settings</summary>
-          <Toggle
-            label="Pause when the reply changes"
-            checked={s.pauseOnChange !== false}
-            change={(pauseOnChange) => update({ pauseOnChange })}
-          />
-          {s.pauseOnChange !== false && (
-            <Choice
-              label="Pause length"
-              value={s.pauseMs ?? 340}
-              options={pauses}
-              change={(pauseMs) => update({ pauseMs })}
-            />
-          )}
-          <Toggle
-            label="Study positions I mix up"
-            checked={s.comparePositions !== false}
-            change={(comparePositions) => update({ comparePositions })}
-          />
+          {toggle('Pause when the reply changes', 'pauseOnChange')}
+          {s.pauseOnChange !== false && choice('Pause length', 'pauseMs', s.pauseMs ?? 340, pauses)}
+          {toggle('Study positions I mix up', 'comparePositions')}
           {s.comparePositions !== false && (
             <>
-              <Toggle
-                label="Include move-order comparisons"
-                checked={s.compareMoveOrders === true}
-                change={(compareMoveOrders) => update({ compareMoveOrders })}
-              />
-              <Choice
-                label="Compare up to"
-                value={s.compareSquares ?? 4}
-                options={[
-                  [2, '2 changed squares'],
-                  [4, '4 changed squares'],
-                  [6, '6 changed squares'],
-                ]}
-                change={(compareSquares) => update({ compareSquares })}
-                tip={
-                  <Tip label="About changed squares">
-                    The number of squares whose contents differ between two positions. Lookalikes that differ on
-                    more squares aren’t compared.
-                  </Tip>
-                }
-              />
+              {toggle('Include move-order comparisons', 'compareMoveOrders', s.compareMoveOrders === true)}
+              {choice('Compare up to', 'compareSquares', s.compareSquares ?? 4, [2, 4, 6].map((n) => [n, n + ' changed squares'] as const), (
+                <Tip label="About changed squares">
+                  The number of squares whose contents differ between two positions. Lookalikes that differ on
+                  more squares aren’t compared.
+                </Tip>
+              ))}
             </>
           )}
         </details>
         <details>
           <summary>Review schedule</summary>
-          <Choice
-            label="After a miss"
-            value={s.retryGap ?? 2}
-            options={gaps}
-            change={(retryGap) => update({ retryGap })}
-            tip={
-              <Tip label="About question gaps">
-                Both gaps count the other questions asked before a missed move, or one you were shown, comes up
-                again. A small selection can make them shorter.
-              </Tip>
-            }
-          />
-          <Choice
-            label="After a shown move"
-            value={s.shownGap ?? 3}
-            options={gaps}
-            change={(shownGap) => update({ shownGap })}
-          />
-          <Choice
-            label="Review frequency"
-            value={s.reviewPace ?? 'standard'}
-            options={[
-              ['frequent', 'Twice as often'],
-              ['standard', 'Standard'],
-              ['relaxed', 'Half as often'],
-            ]}
-            change={(reviewPace) => update({ reviewPace })}
-          />
+          {choice('After a miss', 'retryGap', s.retryGap ?? 2, gaps, (
+            <Tip label="About question gaps">
+              Both gaps count the other questions asked before a missed move, or one you were shown, comes up
+              again. A small selection can make them shorter.
+            </Tip>
+          ))}
+          {choice('After a shown move', 'shownGap', s.shownGap ?? 3, gaps)}
+          {choice('Review frequency', 'reviewPace', s.reviewPace ?? 'standard', [
+            ['frequent', 'Twice as often'],
+            ['standard', 'Standard'],
+            ['relaxed', 'Half as often'],
+          ])}
         </details>
         <details>
           <summary>Board &amp; sound</summary>
-          <Toggle
-            label="Coordinates"
-            checked={s.coordinates !== false}
-            change={(coordinates) => update({ coordinates })}
-          />
-          <Toggle
-            label="Show legal moves"
-            checked={s.showLegalMoves !== false}
-            change={(showLegalMoves) => update({ showLegalMoves })}
-          />
-          <Toggle
-            label="Highlight last move"
-            checked={s.highlightLastMove !== false}
-            change={(highlightLastMove) => update({ highlightLastMove })}
-          />
-          <Toggle
-            label="Sound"
-            checked={sound}
-            change={(enabled) => {
-              if (enabled) unlockAudio(soundSet)
-              else stopSounds()
-              update({ sound: enabled })
-            }}
-          />
+          {toggle('Coordinates', 'coordinates')}
+          {toggle('Show legal moves', 'showLegalMoves')}
+          {toggle('Highlight last move', 'highlightLastMove')}
+          {toggle('Sound', 'sound', sound, (on) => (on ? unlockAudio(soundSet) : stopSounds()))}
           {sound && (
             <>
               <Choice label="Board sound" value={soundSet} options={[['classic', 'Standard'], ['soft', 'Soft']]}
@@ -236,21 +161,10 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
         <details>
           <summary>Timing</summary>
           <p className="muted small">For Next, press →, ↓, Space or Enter.</p>
-          <Toggle
-            label="Advance automatically"
-            checked={s.autoNext === true}
-            change={(autoNext) => update({ autoNext })}
-          />
-          {s.autoNext === true && (
-            <Choice
-              label="Next position"
-              value={s.advanceDelay ?? 0}
-              options={delays}
-              change={(advanceDelay) => update({ advanceDelay })}
-            />
-          )}
+          {toggle('Advance automatically', 'autoNext', s.autoNext === true)}
+          {s.autoNext === true && choice('Next position', 'advanceDelay', s.advanceDelay ?? 0, delays)}
         </details>
-        <Defaults settings={s} onSettings={onSettings} />
+        <Defaults settings={s} seen={seen} onSettings={onSettings} />
         {onReset && (
           <button className="link small danger-text" onClick={onReset}>
             Reset progress
@@ -261,20 +175,16 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
   )
 }
 
-/** The defaults for new repertoires as the practice page last read or saved them. */
-export const DefaultsSeen = createContext<SeenDefaults | null>(null)
-
 /** Saves over the defaults the page last saw, or asks before replacing ones saved elsewhere. */
-async function saveDefaults(settings: PracticeSettings, seen: SeenDefaults | null): Promise<boolean> {
-  const own = seen ?? { value: await store().get(PRACTICE_DEFAULTS_KEY) }
+async function saveDefaults(settings: PracticeSettings, seen: SeenDefaults): Promise<boolean> {
   for (;;) {
     try {
-      await savePracticeDefaults(store(), settings, own)
+      await savePracticeDefaults(store(), settings, seen)
       return true
     } catch (error) {
       if (!(error instanceof DefaultsChangedError)) throw error
       // Asked about these: they count as seen whatever the answer.
-      own.value = error.current
+      seen.value = error.current
       const replace = await confirm({
         title: 'Replace the defaults saved in another tab?',
         body: (
@@ -290,8 +200,7 @@ async function saveDefaults(settings: PracticeSettings, seen: SeenDefaults | nul
   }
 }
 
-function Defaults({ settings, onSettings }: Pick<Props, 'settings' | 'onSettings'>) {
-  const seen = useContext(DefaultsSeen)
+function Defaults({ settings, seen, onSettings }: Pick<Props, 'settings' | 'seen' | 'onSettings'>) {
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const apply = async (action: 'save' | 'load' | 'restore') => {
@@ -304,7 +213,7 @@ function Defaults({ settings, onSettings }: Pick<Props, 'settings' | 'onSettings
         }
         setMessage(store().persistent ? 'Saved for new repertoires.' : 'Saved until you close this page.')
       } else {
-        const prefs = action === 'restore' ? DEFAULT_PRACTICE : await readSavedPracticeDefaults(store(), seen ?? undefined)
+        const prefs = action === 'restore' ? DEFAULT_PRACTICE : await readSavedPracticeDefaults(store(), seen)
         if (!prefs) {
           setMessage('No saved defaults yet.')
           return

@@ -5,14 +5,14 @@
 // Synthetic games only; nothing is stored except the engine's depth preference.
 
 import { analysis } from '../src/engine/analysis'
-import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
 import { episodeVerdict, type EpisodeVerdict } from './episodes'
+import { driver, log, report, sleep } from './pageKit'
 import { checkGames } from './pgn'
 import {
   assessReply, evaluationPlan, groupDeviations, type MoveVerdict, type ReplyMove,
 } from '../src/practice/opponentDeviations'
-import { buildRepertoire } from '../src/repertoire'
+import { repertoire } from './books'
 
 const WHITE = '[Event "Ruy"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n[Event "Sicilian"]\n\n1. e4 c5 2. Nf3 d6 *\n\n[Event "French"]\n\n1. e4 e6 2. d4 d5 *\n'
 const BLACK = '[Event "Open"]\n\n1. e4 e5 2. Nf3 Nc6 *\n'
@@ -46,11 +46,6 @@ const cases: { color: Color; book: string; pgn: string; name: string; want: Expe
     pgn: game(6, 'them', 'me', '1. e4 e5 2. Qh5 Nc6 3. Bc4 *'), want: { status: 'clean', loss: 'under' } },
 ]
 
-const log = (line: string) => {
-  console.info(line)
-  document.querySelector('#log')!.textContent += line + '\n'
-}
-
 function describe(v: MoveVerdict) {
   if (v.status !== 'scored') return v.status
   const score = (s: { cp?: number; mate?: number }) => (s.mate !== undefined ? '#' + s.mate : String(s.cp))
@@ -59,7 +54,7 @@ function describe(v: MoveVerdict) {
 }
 
 async function verdicts(color: Color, book: string, pgn: string, deadline: number): Promise<EpisodeVerdict[]> {
-  const rep = buildRepertoire(parsePgn(book).games)
+  const rep = repertoire(book)
   const rows = await checkGames(pgn, rep, color, undefined, false, true)
   const checked = rows.flatMap((row) => (row.result ? [{ ...row, result: row.result }] : []))
   const groups = groupDeviations(checked)
@@ -74,7 +69,7 @@ async function verdicts(color: Color, book: string, pgn: string, deadline: numbe
     const list = groups.flatMap((g) => g.episodes.map(({ deviation }) => episodeVerdict(deviation, WINDOW, judge)))
     if (!list.some((v) => v.status === 'pending')) return list
     if (performance.now() > deadline) throw new Error('Stockfish did not finish in time (status ' + analysis.status + ')')
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await sleep(200)
   }
 }
 
@@ -104,17 +99,8 @@ async function run() {
     }
   }
   analysis.focus([])
-  ;(window as unknown as { __metrics: unknown }).__metrics = { depth: DEPTH, window: WINDOW, results, problems }
+  driver.__metrics = { depth: DEPTH, window: WINDOW, results, problems }
   if (problems.length) throw new Error(problems.join(' | '))
 }
 
-const output = document.querySelector('#result')!
-run().then(
-  () => {
-    document.title = output.textContent = 'PASS — opponent deviations with the real Stockfish'
-  },
-  (error: Error) => {
-    document.title = output.textContent = `FAIL — ${error.message}`
-    console.error(error)
-  },
-)
+report(run(), 'opponent deviations with the real Stockfish')

@@ -1,9 +1,9 @@
 import { Button, Checkbox, SegmentedControl } from '@mantine/core'
+import { useDocumentTitle } from '@mantine/hooks'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
 import { providers } from '../practice/gameSources'
 import { GameResults, type GameBatch } from '../practice/GameResults'
-import type { CheckedGame } from '../practice/gameCheck'
 import { OpponentDeviations, type BookPart } from '../practice/DeviationReview'
 import { AdvancedSettings, ComparisonMode, ReplyWindowSettings, useEncounterSetting, useReplyWindow } from '../practice/ReviewOptions'
 import { combineBooks, createReview, extendsReview, sourceKey } from '../practice/reviewGames'
@@ -18,7 +18,7 @@ import { ModeSwitch } from '../ui/ModeSwitch'
 import { Tip } from '../ui/Tip'
 import { repertoireName, sideName } from '../ui/format'
 import { openPractice, useSlotInfos } from './actions'
-import { LoadingScreen, useTitle } from './common'
+import { LoadingScreen } from './common'
 import './games.css'
 
 type Book = { rep: Repertoire; settings: PracticeSettings; parts: BookPart[] }
@@ -33,7 +33,7 @@ function initialSelection(color: Color, route: Route): string[] | null {
 
 export function GamesPage({ route }: { route: Route }) {
   const { infos, failed, refresh } = useSlotInfos('practice')
-  useTitle('OpenMoves · Review mistakes')
+  useDocumentTitle('OpenMoves · Review mistakes')
   if (!infos) return (
     <LoadingScreen page="games" title="Opening repertoires" progress={null}
       error={failed ? 'Couldn’t read your repertoires.' : null} retry={refresh} />
@@ -58,9 +58,8 @@ function Workspace({ route, infos, refresh }: { route: Route; infos: SlotInfo[];
   const [retry, setRetry] = useState(0)
   // After a repertoire is saved, the same selection is read again. Until then, keep showing
   // the book that is open, so an open search and its results stay on screen.
-  const ids = selected.map(slotId).join('\n')
-  const current = opened?.selected === selected || (!!opened?.book && opened.selected.map(slotId).join('\n') === ids)
-  const book = current ? opened?.book : undefined
+  const ids = selected.map(slotId)
+  const book = opened?.selected.map(slotId).join('\n') === ids.join('\n') ? opened.book : undefined
   const error = opened?.selected === selected ? opened.error : undefined
 
   // Read the playable PGNs only when the book selection changes. Never save
@@ -108,8 +107,7 @@ function Workspace({ route, infos, refresh }: { route: Route; infos: SlotInfo[];
           <div className="book-list">
             {books.map((info) => {
               const id = slotId(info)
-              const checked = selected.includes(info)
-              const ids = selected.map(slotId)
+              const checked = ids.includes(id)
               return (
                 <Checkbox className="check" key={id} label={repertoireName(info.meta.fileName)} checked={checked}
                   onChange={() => changeSelection(checked ? ids.filter((key) => key !== id) : [...ids, id])} />
@@ -226,7 +224,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   const [opponent, setOpponent] = useState(() => preference('comparison') === 'opponent')
   const encounters = useEncounterSetting()
   const replies = useReplyWindow()
-  const { limit } = encounters
+  const limit = encounters.value
   const [quiz, setQuiz] = useState(false)
   const [notice, setNotice] = useState('')
   const [narrow, setNarrow] = useState(() => matchMedia('(max-width: 800px)').matches)
@@ -258,10 +256,8 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   const compareLimit = opponent ? undefined : limit
   const compare = useMemo(() => book && createReview(book.rep, color, !opponent, compareLimit, opponent),
     [book, color, compareLimit, opponent, filterKey])
-  const job = useMemo(() => {
-    if (!compare || invalid) return null
-    return sources.length ? { sources, compare, color } : null
-  }, [sources, compare, color, invalid])
+  const job = useMemo(() => compare && !invalid && sources.length ? { sources, compare } : null,
+    [sources, compare, invalid])
   // Finish a valid prefix even if more games arrive during a slow comparison.
   // The next pass takes only the newest pending snapshot. Changed filters,
   // withdrawn records and other non-prefix replacements invalidate it at once.
@@ -271,14 +267,11 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   const [result, setResult] = useState<{ job: NonNullable<typeof job>; batch: GameBatch }>()
   const current = job && result?.job.compare === compare ? result : null
   const batch = current ? { ...current.batch, quiz,
-    loading: loading || (current.job !== job ? 'Loading comparison' : undefined) } : null
-  // Opponent deviations groups these again whenever the list itself changes.
-  const checked = useMemo(() => current?.batch.rows.filter((row): row is CheckedGame => !!row.result) ?? [],
-    [current?.batch.rows])
+    loading: loading || (current.job !== job ? 'comparison' : undefined) } : null
   function change(next: GameBatch) {
     // The latest snapshot may have landed between an interaction and this update.
     setResult(prev => prev && prev.job.compare === compare ? {
-      ...prev, batch: { ...next, rows: prev.batch.rows, local: prev.batch.local },
+      ...prev, batch: { ...next, local: prev.batch.local },
     } : prev)
   }
   const drill = useDrill(route, batch, change)
@@ -315,7 +308,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
     }
     const controller = new AbortController()
     const { signal } = controller
-    const { sources, compare, color } = active
+    const { sources, compare } = active
     const timer = setTimeout(async () => {
       setRunning(active)
       try {
@@ -338,9 +331,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             const group = local.recent?.groups.find(g => g.key === key)
             keep = group ? { ...keep, group, detail: undefined } : undefined
           }
-          return { job: active, batch: {
-            ...keep, rows: local.rows, local: { ...local, label },
-          } }
+          return { job: active, batch: { ...keep, local: { ...local, label } } }
         })
       } catch (err) {
         if (signal.aborted) return
@@ -357,8 +348,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
   }, [active])
 
   // An account's own card says what went wrong with it, when it is on screen.
-  const failed = showFilters ? [] : included.filter(a => a.error)
-  const errors = failed.map(a => siteMessage(siteOf(a), a.error))
+  const errors = showFilters ? [] : included.filter(a => a.error).map(a => siteMessage(siteOf(a), a.error))
   if (error) errors.push(error)
   const progress = showFilters ? [] : accounts.filter(a => !duplicate(a) && (a.busy || a.message))
   const notices = progress.length || errors.length || notice ? (
@@ -458,15 +448,15 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
       <div className="review-stage" ref={stage} tabIndex={-1} role="region" aria-label="Game review">
         {/* Always mounted, so a new error is announced. */}
         <div className="review-live" aria-live="polite" aria-atomic="true">{errors.join(' ')}</div>
-        {batch?.local && book && opponent ? (
-          <OpponentDeviations rows={checked} label={batch.local.label} quiz={quiz}
-            color={color} window={replies.window} limit={limit} settings={book.settings} loading={batch.loading}
+        {batch && book && opponent ? (
+          <OpponentDeviations rows={batch.local.rows} label={batch.local.label} quiz={quiz}
+            color={color} window={replies.value} limit={limit} settings={book.settings} loading={batch.loading}
             parts={book.parts} notices={notices}
             onAdded={(message) => {
               setNotice(message + ' Games through this position now count as prepared.')
               onChanged()
             }} />
-        ) : batch?.local && book ? (
+        ) : batch && book ? (
           <GameResults batch={batch} notices={notices}
             rep={book.rep} settings={book.settings} color={color} onChange={change}
             practicing={drill.practicing} onPractice={drill.start} />

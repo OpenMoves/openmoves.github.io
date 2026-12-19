@@ -1,4 +1,5 @@
-import { moveCounts, type DepartureGroup } from './departures'
+import { preparedReplies } from '../repertoire'
+import { mostFirst, type DepartureGroup, type YourTurn } from './departures'
 import type { CheckedGame, Encounter } from './gameCheck'
 
 export const defaultEncounterLimit = 10
@@ -18,34 +19,29 @@ export interface RecentSummary {
 interface Visit extends Encounter {
   game: CheckedGame
   time: number
-  order: number
 }
 
+// Games arrive newest first, so of two at the same time, the first one counts as newer.
 function newestFirst(a: Visit, b: Visit) {
-  return b.time - a.time || b.order - a.order || b.ply - a.ply
+  return b.time - a.time || a.game.number - b.game.number || b.ply - a.ply
 }
 
 // Only materialize the board and move details for retained encounters. The
 // original game's first departure may be in a completely different position.
-function asGame({ game, position, ply }: Visit): CheckedGame {
+function asTurn({ game, position, ply }: Visit): YourTurn {
   const { start, moves } = game.result
   const played = moves[ply]
-  const prepared = position.moves.filter((move) => move.enabled && move.from)
+  const prepared = preparedReplies(position)
   const kind = prepared.some((move) => move.san === played.san) ? 'prepared' : 'own'
   return { ...game, result: { start, moves, played, prepared, position, ply, kind } }
 }
 
 function groupFor(key: string, visits: Visit[]): DepartureGroup | null {
-  const encounters = visits.map(asGame)
-  const games = encounters.filter((game) => game.result.kind === 'own')
+  const encounters = visits.map(asTurn)
+  const games = encounters.filter(({ result }) => result.kind === 'own')
   if (!games.length) return null
-  const counts = new Map<string, number>()
-  for (const { result } of games) {
-    if (result.kind !== 'own') continue
-    const san = result.played.san
-    counts.set(san, (counts.get(san) ?? 0) + 1)
-  }
-  return { key, games, moves: moveCounts(counts), encounters }
+  const moves = mostFirst(games.map(({ result }) => result.played.san), (san) => san)
+  return { key, games, moves: moves.map(({ value, count }) => ({ san: value, count })), encounters }
 }
 
 /** Both importers deduplicate before handing games to this accumulator.
@@ -59,13 +55,11 @@ export class RecentEncounters {
     this.limit = encounterLimit(limit)
   }
 
-  // Games arrive newest first, so of two at the same time, the first one counts as newer.
   add(game: CheckedGame, time: number) {
-    const order = -game.number
     for (const { position, ply } of game.encounters ?? []) {
       this.encounters++
       const visits = this.positions.get(position.key)?.visits ?? []
-      const visit = { game, time, order, position, ply }
+      const visit = { game, time, position, ply }
       if (visits.length === this.limit && newestFirst(visit, visits[this.limit - 1]) >= 0) continue
       visits.push(visit)
       visits.sort(newestFirst)

@@ -6,19 +6,17 @@ import { plural, timeAgo } from '../ui/format'
 import type { Exercise } from './deck'
 import { practiceLine } from './lines'
 import { pairedReview, type ReviewPick } from './pairedReview'
-import { countMoves, MAX_RETRY_GAP, moveStatus, pickNext, summarize, type Attempt, type Progress } from './srs'
+import { byUrgency, countMoves, MAX_RETRY_GAP, moveStatus, pickNext, summarize, weakestFirst, type Attempt, type Progress } from './srs'
 
 export interface Session {
-  mode: 'review' | 'learn' | 'extra' | 'target'
+  mode: 'review' | 'learn' | 'extra'
   items: Exercise[]
-  /** A single unscored position from a game. Any prepared answer counts. */
-  replies?: Exercise[]
 }
 
-/** Use the actual source path of each reply, even outside the current depth
- * or chapter selection. The player's game never becomes part of the deck. */
-export function positionSession(prepared: RNode[]): Session {
-  const replies = prepared.map((move): Exercise => {
+/** Every prepared reply to one position from a game, each with its actual source path, even outside
+ * the current depth or chapter selection. The player's game never becomes part of the deck. */
+export function positionReplies(prepared: RNode[]): Exercise[] {
+  return prepared.map((move) => {
     const moves = pathTo(move)
     const chapter = move.chapters[0]
     const line = practiceLine(moves[0].parent!.pos, moves, move.color, chapter, null)
@@ -34,23 +32,15 @@ export function positionSession(prepared: RNode[]): Session {
       opponentForks: new Map(),
     }
   })
-  return { mode: 'target', items: [replies[0]], replies }
 }
 
 const REVIEW_SIZE = 10
 
-/** Moves due now, most urgent first: moves just shown or missed (stage zero), then by due date. */
+/** Moves due now, most urgent first. */
 function dueMoves(deck: Exercise[], progress: Progress, now: number): Exercise[] {
   return deck
-    .filter((item) => {
-      const card = progress[item.key]
-      return !!card && card.due <= now
-    })
-    .sort((a, b) => {
-      const x = progress[a.key]
-      const y = progress[b.key]
-      return Number(y.stage === 0) - Number(x.stage === 0) || x.due - y.due
-    })
+    .filter(({ key }) => moveStatus(progress[key], now) === 'due')
+    .sort((a, b) => byUrgency(progress[a.key], progress[b.key]))
 }
 
 /** Offer due and new material separately. Use the scheduler's priority for a
@@ -71,13 +61,7 @@ export function sessionChoices(deck: Exercise[], progress: Progress, now: number
     choices.push({ session: { mode: 'learn', items: fresh }, label: 'Learn ' + plural(fresh.length, 'new move') })
   }
   if (!choices.length && deck.length) {
-    const items = [...deck]
-      .sort((a, b) => {
-        const x = progress[a.key]
-        const y = progress[b.key]
-        return x.stage - y.stage || x.last - y.last
-      })
-      .slice(0, REVIEW_SIZE)
+    const items = [...deck].sort((a, b) => weakestFirst(progress[a.key], progress[b.key])).slice(0, REVIEW_SIZE)
     choices.push({ session: { mode: 'extra', items }, label: 'Extra review · ' + plural(items.length, 'move') })
   }
   return choices
@@ -130,7 +114,6 @@ export function nextInSession(
   settings: PracticeSettings,
   now: number,
 ): ReviewPick {
-  if (session.replies) return { item: history.length ? null : session.items[0] }
   const { remaining, retries } = sessionProgress(session, history)
   const eligible = (item: Exercise) => remaining.has(item.key) || retries.has(item.key)
   const available = deck.filter(eligible)

@@ -1,11 +1,10 @@
 import { expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
 import { readPgnGames } from '../src/practice/gameCheck'
-import { buildRepertoire } from '../src/repertoire'
 import { checkGame, checkGames, reviewPgn } from './pgn'
+import { repertoire } from './books'
 
-const rep = buildRepertoire(parsePgn('1.e4 e5 2.Nf3 (2.Nc3) Nc6 *').games)
+const rep = repertoire('1.e4 e5 2.Nf3 (2.Nc3) Nc6 *')
 const game = (moves: string, white = 'Robin', black = 'Pat') =>
   `[White "${white}"]\n[Black "${black}"]\n\n${moves} *`
 
@@ -102,7 +101,7 @@ it('retains original game numbers and skips entire malformed games without losin
 })
 
 it('uses the single-game transposition rule independently for each game and leaves the book untouched', async () => {
-  const book = buildRepertoire(parsePgn('1.Nf3 d5 2.d4 Nf6 3.c4 *').games)
+  const book = repertoire('1.Nf3 d5 2.d4 Nf6 3.c4 *')
   const text = game('1.d4 d5 2.Nf3 Nf6 3.e3')
   const rows = await checkGames(game('1.d4 d5 2.Nf3') + '\n\n' + text, book, 'w')
   expect(rows[0].result).toMatchObject({ kind: 'covered' })

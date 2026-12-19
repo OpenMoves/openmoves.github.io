@@ -4,6 +4,7 @@
 import { randomId } from '../storage/keys'
 import type { KV } from '../storage/kv'
 import { PGN_FILE_PREFIX, parsePgnFileKey } from '../storage/registry'
+import { mostFirst } from './departures'
 import { gameIssue, invalidMoves, ownerOf, readPgnGames, type PgnGame } from './gameCheck'
 import type { ReviewGame } from './reviewGames'
 
@@ -93,24 +94,15 @@ export function pgnFileGames(kv: KV, id: string): Promise<PgnGames> {
  * with a date, on that day, and without one, before every dated game.
  */
 export function pgnRecords(file: string, games: PgnGame[]): PgnGames {
-  const counts = new Map<string, { name: string; games: number }>()
-  const records = games.map(({ number, sourceId, white, black, date, time, line }, i): ReviewGame => {
+  const records = games.map(({ number, sourceId, white, black, date, time, line }, i): ReviewGame => ({
+    id: sourceId ?? 'pgn:' + file + ':' + number,
+    time: time === undefined ? i + 1 : date.length === 10 ? time + i : time,
+    date, white, black, pgn: '',
     // One reason for every unreadable game, as for an account's, so skipped games add up.
-    const error = typeof line === 'string' ? invalidMoves : ''
-    if (!gameIssue({ white, black, error })) {
-      for (const name of [white, black].filter(Boolean)) {
-        const count = counts.get(name.toLowerCase()) ?? { name, games: 0 }
-        count.games++
-        counts.set(name.toLowerCase(), count)
-      }
-    }
-    return {
-      id: sourceId ?? 'pgn:' + file + ':' + number,
-      time: time === undefined ? i + 1 : date.length === 10 ? time + i : time,
-      date, white, black, pgn: '', error,
-      ...typeof line !== 'string' && { line },
-    }
-  })
-  const names = [...counts.values()].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name)).map((c) => c.name)
+    ...typeof line === 'string' ? { error: invalidMoves } : { error: '', line },
+  }))
+  const players = records.filter((game) => !gameIssue(game)).flatMap(({ white, black }) => [white, black].filter(Boolean))
+  const names = mostFirst(players, (name) => name.toLowerCase())
+    .sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)).map(({ value }) => value)
   return { games: records, names, owner: ownerOf(records) }
 }

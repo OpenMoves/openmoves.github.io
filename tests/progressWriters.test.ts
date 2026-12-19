@@ -10,30 +10,19 @@ import { GENERATION_KEY } from '../src/storage/registry'
 import {
   DEFAULT_PRACTICE, readSavedPracticeDefaults, readSettings, resetProgress, saveFile, savePracticeDefaults, saveSettings,
 } from '../src/storage/slots'
-import { answersFailWhole, answersKeepLosing, runScenario, scenarios } from './progressWriters'
+import { answersFailWhole, answersKeepLosing, currentWriters, runScenario, scenarios } from './progressWriters'
 import { guardStorage as releasedGuard } from './released/generation'
-import { P, STUDY, type Stores } from './staleWriters'
-import { currentWriters } from './writers'
-
-let run = 0
-function memoryStores(): Stores {
-  const raw = memoryKV(true)
-  return { open: async () => raw, channel: 'openmoves-progress-test-' + run++ }
-}
+import { inBothOrders, memoryStores, P, STUDY } from './staleWriters'
 
 describe('two tabs saving progress, defaults and games, in both orders', () => {
-  for (const scenario of scenarios) {
-    for (const order of ['a-first', 'b-first'] as const) {
-      it(`${scenario.name} (${order === 'a-first' ? 'A' : 'B'} saves first)`, async () => {
-        expect(await runScenario(scenario, order, memoryStores(), currentWriters)).toEqual([])
-      })
-    }
-  }
+  it.each(inBothOrders(scenarios))('%s', async (_name, scenario, order) => {
+    expect(await runScenario(scenario, order, memoryStores())).toEqual([])
+  })
   it('gives up after repeated conflicts, keeping the other tab’s answers', async () => {
-    expect(await answersKeepLosing(memoryStores(), currentWriters)).toEqual([])
+    expect(await answersKeepLosing(memoryStores())).toEqual([])
   })
   it('writes nothing, not even the revision, when the save itself fails', async () => {
-    expect(await answersFailWhole(memoryStores(), currentWriters)).toEqual([])
+    expect(await answersFailWhole(memoryStores())).toEqual([])
   })
 })
 

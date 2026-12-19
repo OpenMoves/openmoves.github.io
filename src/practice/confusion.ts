@@ -1,7 +1,7 @@
 import { Chess, type Square } from 'chess.js'
 import { boardKey, similarDecisions, SIMILAR_SQUARES, uciOf, type PNode } from '../repertoire'
 import type { Exercise } from './deck'
-import type { MoveCard, Progress } from './srs'
+import type { Progress } from './srs'
 
 export function comparisonLimit(maxSquares?: number) {
   return maxSquares === 2 || maxSquares === 6 ? maxSquares : SIMILAR_SQUARES
@@ -16,12 +16,6 @@ export function changedSquares(a: Exercise, b: Exercise): string[] {
     if (left[i] !== right[i]) squares.push('abcdefgh'[i % 8] + (8 - Math.floor(i / 8)))
   }
   return squares
-}
-
-function stronger(a: MoveCard, b: MoveCard): boolean {
-  if (a.stage !== b.stage) return a.stage > b.stage
-  if (a.right !== b.right) return a.right > b.right
-  return a.last > b.last
 }
 
 /** Check the exact move, including the origin, promotion, pins and special rights. */
@@ -62,7 +56,7 @@ export function findConfusion(
   progress: Progress,
   target: Exercise,
   playedUci: string,
-  maxSquares = SIMILAR_SQUARES,
+  maxSquares?: number,
   compareMoveOrders = false,
 ): Exercise | null {
   const expected = uciOf(target.move)
@@ -77,34 +71,16 @@ export function findConfusion(
   }
   if (!candidates.size) return null
 
-  // Reuse Reduce's search to exclude ancestors and descendants, even through
-  // transpositions. Results are ordered by the number of different squares.
+  // Reuse Reduce's search to exclude ancestors and descendants, even through transpositions.
   const choices = Array.from(candidates, ([pos, item]) => ({ pos, move: item.move }))
-  let best: Exercise | null = null
-  let nearest = Infinity
-  let order: Exercise | null = null
-  let orderDistance = Infinity
-  for (const match of similarDecisions(target.position, choices, comparisonLimit(maxSquares))) {
-    if (match.distance === 0) continue
-    if (match.distance > nearest) break
-    const item = candidates.get(match.pos)!
-    const kind = comparisonKind(target, item)
-    if (!kind) continue
-    if (kind === 'order') {
-      // A genuine choice between two legal moves takes priority over a move order.
-      if (
-        compareMoveOrders &&
-        (!order || (match.distance === orderDistance && stronger(progress[item.key], progress[order.key])))
-      ) {
-        order = item
-        orderDistance = match.distance
-      }
-      continue
-    }
-    if (!best || stronger(progress[item.key], progress[best.key])) {
-      best = item
-      nearest = match.distance
-    }
-  }
-  return best ?? order
+  const found = similarDecisions(target.position, choices, comparisonLimit(maxSquares)).flatMap(({ pos, distance }) => {
+    const item = candidates.get(pos)!
+    const kind = distance ? comparisonKind(target, item) : null
+    return kind === 'choice' || (kind === 'order' && compareMoveOrders) ? [{ item, kind, distance, card: progress[item.key] }] : []
+  })
+  // A genuine choice between two legal moves takes priority over a move order. Then the
+  // closest position counts, and then the move you know best.
+  found.sort((a, b) => Number(a.kind === 'order') - Number(b.kind === 'order') || a.distance - b.distance ||
+    b.card.stage - a.card.stage || b.card.right - a.card.right || b.card.last - a.card.last)
+  return found[0]?.item ?? null
 }

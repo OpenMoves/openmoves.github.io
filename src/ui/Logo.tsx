@@ -2,7 +2,7 @@
 export function Logo() {
   return (
     <svg className="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
-      <rect width="32" height="32" rx="8" fill="var(--logo-bg, #2e7d4f)" />
+      <rect width="32" height="32" rx="8" fill="#2e7d4f" />
       <path d="M16 25v-7l-6.5-8.5" fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
       <path
         d="M16 18l6.5-8.5"

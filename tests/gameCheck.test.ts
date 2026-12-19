@@ -1,14 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { parsePgn, parsePgnAsync } from '../src/pgn/parse'
 import { ownerOf } from '../src/practice/gameCheck'
-import { buildRepertoire, moveComments, setMove } from '../src/repertoire'
+import { moveComments, setMove } from '../src/repertoire'
 import { checkGame } from './pgn'
-
-function repertoire(pgn: string) {
-  const { games, warnings } = parsePgn(pgn)
-  expect(warnings).toEqual([])
-  return buildRepertoire(games)
-}
+import { repertoire } from './books'
 
 const opening = '1.e4 e5 2.Nf3 {Develop the knight.} (2.Nc3) Nc6 *'
 

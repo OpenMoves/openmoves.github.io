@@ -5,14 +5,12 @@ import type { PracticeSettings } from '../storage/slots'
 import { lineText, moveText, plural, sideName } from '../ui/format'
 import { ExploreLines } from './ExploreLines'
 import { DepartureBoard } from './DepartureBoard'
-import type { DepartureGroup } from './departures'
-import type { CheckedGame, GameCheck, GameRow } from './gameCheck'
+import type { DepartureGroup, YourTurn } from './departures'
 import { gameLabel, LoadingLabel, quizSequence, RecentEncounters, StartingBoard } from './reviewParts'
 import type { ReviewResult } from './reviewGames'
 
 /** My deviations in the saved games, and what is open on the board. */
 export interface GameBatch {
-  rows: GameRow[]
   local: ReviewResult & { label: string }
   quiz?: boolean
   quizOrder?: string[]
@@ -20,15 +18,9 @@ export interface GameBatch {
   // the newest game, the rank changes or more recent turns clear it.
   group?: DepartureGroup
   loading?: string
-  detail?: CheckedGame
+  detail?: YourTurn
   // Browser Forward must not start a drill after new games or a changed filter.
   canResume?: boolean
-}
-
-/** An encounter: your move at a position in your repertoire. */
-function outcome(result: GameCheck) {
-  if (result.kind !== 'own' && result.kind !== 'prepared') return ''
-  return (result.kind === 'own' ? 'You left prep · ' : 'In prep · ') + moveText(result.played)
 }
 
 interface Props {
@@ -81,13 +73,9 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
     if (box && (box.top < 0 || box.top > innerHeight * 0.35)) panel.current?.scrollIntoView({ block: 'start' })
   }, [detail, practicing, line])
 
-  function open(game: CheckedGame) {
+  function open(game: YourTurn) {
     setLine(null)
-    const { result } = game
-    const group = result.kind === 'own' || result.kind === 'prepared'
-      ? groups.find((g) => g.key === result.position.key)
-      : batch.group
-    onChange({ ...batch, group, detail: game })
+    onChange({ ...batch, group: groups.find((g) => g.key === game.result.position.key), detail: game })
   }
 
   function closeGame() {
@@ -96,8 +84,7 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
   }
 
   // A new batch can renumber games without changing which one is open.
-  const openDetail = detail && (displayed.find(g => sameVisit(g, detail)) ?? detail)
-  const game = quiz ? undefined : openDetail
+  const game = quiz ? undefined : detail && (displayed.find(g => sameVisit(g, detail)) ?? detail)
   const extra = !practicing && !quiz && line ? (
     <section className="card study-panel game-extra">
       <button className="link" onClick={() => setLine(null)}>← Back to game</button>
@@ -128,11 +115,11 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
             detail={game}
             score={game && (
               <>
-                {summary && detail && !displayed.some((visit) => sameVisit(visit, detail)) && (
+                {summary && !displayed.includes(game) && (
                   <p className="muted">{summary.limit === 1 ? 'This is no longer the latest turn here.'
                     : `This turn is now outside the last ${summary.limit} encounters.`}</p>
                 )}
-                <GameDetail game={game} onClose={detail && closeGame} />
+                <GameDetail game={game} onClose={closeGame} />
               </>
             )}
             onMatches={() => {
@@ -189,14 +176,14 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
         <RecentEncounters count={displayed.length} headingRef={list} label="Game results">
           {displayed.map((game) => (
             <button
-              key={game.sourceId + '-' + ('ply' in game.result ? game.result.ply : '')}
+              key={game.sourceId + '-' + game.result.ply}
               className="game-row"
               ref={sameVisit(game, detail) ? active : null}
               aria-pressed={sameVisit(game, detail)}
               onClick={() => open(game)}
             >
               <span>{gameLabel(game)}</span>
-              <strong>{outcome(game.result)} →</strong>
+              <strong>{(game.result.kind === 'own' ? 'You left prep · ' : 'In prep · ') + moveText(game.result.played)} →</strong>
             </button>
           ))}
         </RecentEncounters>
@@ -205,27 +192,20 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
   )
 }
 
-function sameVisit(game: CheckedGame, selected?: CheckedGame) {
-  if (!selected) return false
-  const same = game.sourceId ? game.sourceId === selected.sourceId : game.number === selected.number
-  return same && (!('ply' in game.result) ||
-    ('ply' in selected.result && game.result.ply === selected.result.ply))
-}
+const sameVisit = (a: YourTurn, b?: YourTurn) => a.sourceId === b?.sourceId && a.result.ply === b?.result.ply
 
 /** One of your turns at the position on the board, in one game. */
-function GameDetail({ game, onClose }: { game: CheckedGame; onClose?: () => void }) {
-  const { result } = game
-  if (result.kind !== 'own' && result.kind !== 'prepared') return null
-  const { played, ply, moves } = result
+function GameDetail({ game, onClose }: { game: YourTurn; onClose(): void }) {
+  const { kind, played, ply, moves } = game.result
   return (
     <section className="selected-game">
       <div className="game-summary">
-        {onClose && <button className="link" onClick={onClose}>← Back to games</button>}
+        <button className="link" onClick={onClose}>← Back to games</button>
         <span className="muted">{gameLabel(game)}</span>
       </div>
       <div role="status">
         <h3>You played {moveText(played)}</h3>
-        <p>{result.kind === 'prepared' ? 'In your current repertoire.' : 'This move is outside your current repertoire.'}</p>
+        <p>{kind === 'prepared' ? 'In your current repertoire.' : 'This move is outside your current repertoire.'}</p>
       </div>
       <div className="game-score" tabIndex={0}>
         {lineText(moves.slice(0, ply))} <strong>{moveText(played)}</strong> {lineText(moves.slice(ply + 1))}

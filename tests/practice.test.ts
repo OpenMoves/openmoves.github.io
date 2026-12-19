@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
-import { buildLines, type LineOptions, type PracticeLine } from '../src/practice/lines'
-import { atDepth, buildDeck, replayStart, type Exercise } from '../src/practice/deck'
+import type { PracticeLine } from '../src/practice/lines'
+import { atDepth, replayStart, type Exercise } from '../src/practice/deck'
 import { planTurns, playbackDelay, playbackSpeed } from '../src/practice/playback'
 import {
   answer,
@@ -14,22 +13,13 @@ import {
   type Progress,
 } from '../src/practice/srs'
 import { SAMPLES } from '../src/sample'
-import { buildRepertoire } from '../src/repertoire'
 import { lineText } from '../src/ui/format'
-
-function lines(pgn: string, opts: Partial<LineOptions> = {}): PracticeLine[] {
-  const rep = buildRepertoire(parsePgn(pgn).games)
-  return buildLines(rep, { color: 'w', maxMove: null, chapters: null, ...opts })
-}
+import { deckOf, linesOf } from './books'
 
 const texts = (ls: PracticeLine[]) => ls.map((l) => lineText(l.moves))
 
-function exercises(pgn: string, opts: Partial<LineOptions> = {}) {
-  return buildDeck(lines(pgn, opts), opts.chapters ?? null)
-}
-
 describe('replay before a decision', () => {
-  const deck = exercises('1.e4 e5 (1...c5 2.Nf3 d6 3.d4) 2.Nf3 Nc6 3.Bb5 (3.Bc4) *')
+  const deck = deckOf('1.e4 e5 (1...c5 2.Nf3 d6 3.d4) 2.Nf3 Nc6 3.Bb5 (3.Bc4) *')
   const [e4, open, sicilian, bb5, bc4, d4] = deck
 
   it('starts at the root on entry and when switching variations', () => {
@@ -53,9 +43,9 @@ describe('replay before a decision', () => {
   })
 
   it('plays White’s first move for Black and honors custom starting positions', () => {
-    const [black] = exercises('1.e4 c6 *', { color: 'b' })
+    const [black] = deckOf('1.e4 c6 *', { color: 'b' })
     expect(replayStart(black, null)).toBe(0)
-    const [fromFen] = exercises('[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]\n1...c5 2.Nf3 *')
+    const [fromFen] = deckOf('[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]\n1...c5 2.Nf3 *')
     expect(replayStart(fromFen, null)).toBe(0)
     expect(fromFen.line.moves.slice(0, fromFen.ply).map((move) => move.san)).toEqual(['c5'])
   })
@@ -63,7 +53,7 @@ describe('replay before a decision', () => {
 
 describe('learning a new move', () => {
   const pgn = '1.e4 e5 (1...c5 2.Nf3 d6 3.d4) 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 *'
-  const deck = exercises(pgn)
+  const deck = deckOf(pgn)
 
   it('requires all earlier moves on our side, stopping at the chosen move', () => {
     const [e4, nf3, , bb5] = deck
@@ -83,14 +73,14 @@ describe('learning a new move', () => {
   })
 
   it('plays White first for Black unless the PGN starts with Black to move', () => {
-    const [c6, d5] = exercises('1.e4 c6 2.d4 d5 3.Nc3 dxe4 *', { color: 'b' })
+    const [c6, d5] = deckOf('1.e4 c6 2.d4 d5 3.Nc3 dxe4 *', { color: 'b' })
     const turns = planTurns(d5, true, 0)
     expect(turns.map((t) => t.key)).toEqual([c6.key, d5.key])
     expect(turns.map((t) => t.playback)).toEqual([
       { kind: 'reply', ply: 0 },
       { kind: 'reply', ply: 2 },
     ])
-    const [start, next] = exercises(
+    const [start, next] = deckOf(
       '[FEN "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"]\n1...c5 2.Nf3 d6 *',
       { color: 'b' },
     )
@@ -123,37 +113,37 @@ describe('learning a new move', () => {
 
 describe('practice lines', () => {
   it('has one line per way through the file, ending on your own move', () => {
-    const ls = lines('1. e4 e5 (1... c5 2. Nf3 d6 3. d4) 2. Nf3 Nc6 3. Bb5 a6 *')
+    const ls = linesOf('1. e4 e5 (1... c5 2. Nf3 d6 3. d4) 2. Nf3 Nc6 3. Bb5 a6 *')
     expect(texts(ls)).toEqual(['1.e4 e5 2.Nf3 Nc6 3.Bb5', '1.e4 c5 2.Nf3 d6 3.d4'])
     expect(ls[0].mine).toEqual([0, 2, 4])
     expect(ls[0].cards).toHaveLength(3)
   })
 
   it('works for Black: White moves first and Black ends the line', () => {
-    const ls = lines('1. e4 c6 2. d4 d5 (2... g6) 3. e5 *', { color: 'b' })
+    const ls = linesOf('1. e4 c6 2. d4 d5 (2... g6) 3. e5 *', { color: 'b' })
     expect(texts(ls)).toEqual(['1.e4 c6 2.d4 d5', '1.e4 c6 2.d4 g6'])
     expect(ls[0].mine).toEqual([1, 3])
   })
 
   it('drops a line whose only difference is an opponent move you have no answer to', () => {
-    const ls = lines('1. e4 e5 2. Nf3 Nc6 (2... d6) 3. Bb5 *')
+    const ls = linesOf('1. e4 e5 2. Nf3 Nc6 (2... d6) 3. Bb5 *')
     expect(texts(ls)).toEqual(['1.e4 e5 2.Nf3 Nc6 3.Bb5'])
   })
 
   it('keeps every one of your moves when the file has several (an unreduced file)', () => {
-    const ls = lines('1. e4 (1. d4 d5 2. c4) 1... e5 2. Nf3 (2. Bc4) *')
+    const ls = linesOf('1. e4 (1. d4 d5 2. c4) 1... e5 2. Nf3 (2. Bc4) *')
     expect(texts(ls)).toEqual(['1.e4 e5 2.Nf3', '1.e4 e5 2.Bc4', '1.d4 d5 2.c4'])
   })
 
   it('stops at the chosen move number and merges lines that only differ later', () => {
     const pgn = '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5 4. c3) 3... a6 4. Ba4 *'
-    expect(texts(lines(pgn, { maxMove: 2 }))).toEqual(['1.e4 e5 2.Nf3'])
-    expect(texts(lines(pgn, { maxMove: 3 }))).toEqual(['1.e4 e5 2.Nf3 Nc6 3.Bb5', '1.e4 e5 2.Nf3 Nc6 3.Bc4'])
-    expect(lines(pgn)).toHaveLength(2)
+    expect(texts(linesOf(pgn, { maxMove: 2 }))).toEqual(['1.e4 e5 2.Nf3'])
+    expect(texts(linesOf(pgn, { maxMove: 3 }))).toEqual(['1.e4 e5 2.Nf3 Nc6 3.Bb5', '1.e4 e5 2.Nf3 Nc6 3.Bc4'])
+    expect(linesOf(pgn)).toHaveLength(2)
   })
 
   it('stops a transposing move order where it joins a line practiced earlier', () => {
-    const ls = lines('1. d4 d5 2. c4 c6 3. Nc3 (3. Nf3 Nf6 4. e3 Bf5 5. Nc3) 3... Nf6 4. e3 Bf5 5. Nf3 e6 6. Nh4 *')
+    const ls = linesOf('1. d4 d5 2. c4 c6 3. Nc3 (3. Nf3 Nf6 4. e3 Bf5 5. Nc3) 3... Nf6 4. e3 Bf5 5. Nf3 e6 6. Nh4 *')
     expect(texts(ls)).toEqual([
       '1.d4 d5 2.c4 c6 3.Nc3 Nf6 4.e3 Bf5 5.Nf3 e6 6.Nh4',
       '1.d4 d5 2.c4 c6 3.Nf3 Nf6 4.e3 Bf5 5.Nc3',
@@ -165,13 +155,13 @@ describe('practice lines', () => {
 
   it('can be limited to some chapters', () => {
     const pgn = `[Event "A"]\n\n1. e4 e5 2. Nf3 *\n\n[Event "B"]\n\n1. d4 d5 2. c4 *`
-    expect(texts(lines(pgn, { chapters: [1] }))).toEqual(['1.d4 d5 2.c4'])
-    expect(lines(pgn, { chapters: [1] })[0].chapter).toBe(1)
-    expect(lines(pgn)).toHaveLength(2)
+    expect(texts(linesOf(pgn, { chapters: [1] }))).toEqual(['1.d4 d5 2.c4'])
+    expect(linesOf(pgn, { chapters: [1] })[0].chapter).toBe(1)
+    expect(linesOf(pgn)).toHaveLength(2)
   })
 
   it('has nothing to practice when the file only has opponent moves', () => {
-    expect(lines('1. e4 *', { color: 'b' })).toEqual([])
+    expect(linesOf('1. e4 *', { color: 'b' })).toEqual([])
   })
 })
 
@@ -200,7 +190,7 @@ describe('position practice', () => {
   const tree = '1. e4 e5 (1... c5 2. Nf3 d6 3. d4) 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 *'
 
   it('teaches a shared prefix once, then mixes replies before going deeper', () => {
-    const deck = exercises(tree)
+    const deck = deckOf(tree)
     expect(deck.map((i) => i.move.san)).toEqual(['e4', 'Nf3', 'Nf3', 'Bb5', 'd4', 'Ba4'])
     expect(deck[1].key).not.toBe(deck[2].key)
     const progress: Progress = {}
@@ -217,7 +207,7 @@ describe('position practice', () => {
   })
 
   it('alternates variations at equal depth, keeping multiple book moves as distinct prompts', () => {
-    const deck = exercises('1. e4 e5 (1... c5 2. c3) 2. Nf3 (2. Bc4) *')
+    const deck = deckOf('1. e4 e5 (1... c5 2. c3) 2. Nf3 (2. Bc4) *')
     const progress = { [deck[0].key]: answer(undefined, 'right', 1), [deck[1].key]: answer(undefined, 'right', 2) }
     expect(pickNext(deck, progress, 3, [{ item: deck[1], outcome: 'right' }])?.move.san).toBe('c3')
     expect(deck[1].position).toBe(deck[2].position)
@@ -225,7 +215,7 @@ describe('position practice', () => {
   })
 
   it('uses a transposed continuation only once and attaches its real preceding position', () => {
-    const deck = exercises(
+    const deck = deckOf(
       '1. d4 d5 2. c4 c6 3. Nc3 (3. Nf3 Nf6 4. e3 Bf5 5. Nc3) 3... Nf6 4. e3 Bf5 5. Nf3 e6 6. Nh4 *',
     )
     expect(deck.filter((i) => i.move.san === 'Nh4')).toHaveLength(1)
@@ -233,17 +223,17 @@ describe('position practice', () => {
   })
 
   it('enforces a live depth cap for both sides and preserves deeper cards when restored', () => {
-    const deck = exercises(tree)
+    const deck = deckOf(tree)
     const last = deck.at(-1)!
     const progress = { [last.key]: answer(undefined, 'wrong', 1) }
     expect(atDepth(deck, 2)).toHaveLength(3)
     expect(pickNext(atDepth(deck, 2), progress, 2)).toBe(deck[0])
     expect(pickNext(atDepth(deck, null), progress, 2)).toBe(last)
-    expect(atDepth(exercises(tree, { color: 'b' }), 1).map((i) => i.move.san)).toEqual(['e5', 'c5'])
+    expect(atDepth(deckOf(tree, { color: 'b' }), 1).map((i) => i.move.san)).toEqual(['e5', 'c5'])
   })
 
   it('limits prompts to selected chapters and keeps chapter metadata for shared moves', () => {
-    const deck = exercises('[Event "A"]\n1.e4 e5 2.Nf3 *\n[Event "B"]\n1.e4 e6 2.d4 *', { chapters: [1] })
+    const deck = deckOf('[Event "A"]\n1.e4 e5 2.Nf3 *\n[Event "B"]\n1.e4 e6 2.d4 *', { chapters: [1] })
     expect(deck.map((i) => i.move.san)).toEqual(['e4', 'd4'])
     expect(deck.every((i) => i.chapter === 1)).toBe(true)
   })
@@ -252,7 +242,7 @@ describe('position practice', () => {
     ['wrong', 2],
     ['learned', 3],
   ] as const)('leaves a gap after a %s answer', (outcome, gap) => {
-    const deck = exercises(tree)
+    const deck = deckOf(tree)
     const item = deck[0]
     const recent: Attempt[] = [{ item, outcome }]
     const progress: Progress = { [item.key]: answer(undefined, outcome, 1) }
@@ -266,7 +256,7 @@ describe('position practice', () => {
   })
 
   it('shortens spacing for a single question and stops once it is recalled', () => {
-    const deck = exercises('1. e4 *')
+    const deck = deckOf('1. e4 *')
     const item = deck[0]
     const recent: Attempt[] = [{ item, outcome: 'learned' }]
     const progress = { [item.key]: answer(undefined, 'learned', 0) }
@@ -278,7 +268,7 @@ describe('position practice', () => {
   })
 
   it('prioritizes overdue cards before new ones and offers weak moves for extra practice', () => {
-    const deck = exercises(tree)
+    const deck = deckOf(tree)
     const progress: Progress = {}
     const right = (item: Exercise, now: number) => {
       progress[item.key] = answer(progress[item.key], 'right', now)
@@ -297,7 +287,7 @@ describe('position practice', () => {
   })
 
   it('counts due dates per move and reads summaries from old backups', () => {
-    const deck = exercises(tree)
+    const deck = deckOf(tree)
     const progress = { [deck[0].key]: answer(undefined, 'learned', 0), [deck[1].key]: answer(undefined, 'right', 1) }
     const snapshot = summarize(deck, progress, 2)
     expect(countMoves(snapshot, 2)).toMatchObject({ total: 6, due: 1, fresh: 4, learned: 1, nextDue: 1 + INTERVALS[0] })
@@ -317,7 +307,7 @@ describe('position practice', () => {
   })
 
   it('uses a weak known move to space a retry when there are no new moves left', () => {
-    const deck = exercises('1.e4 e5 2.Nf3 Nc6 3.Bc4 *')
+    const deck = deckOf('1.e4 e5 2.Nf3 Nc6 3.Bc4 *')
     const progress: Progress = {}
     for (const item of deck) progress[item.key] = answer(undefined, 'right', 1)
     progress[deck[2].key] = answer(progress[deck[2].key], 'wrong', 2)
@@ -327,7 +317,7 @@ describe('position practice', () => {
 
   it('finishes both sample books with guided moves and independent recall', () => {
     for (const [index, sample] of SAMPLES.entries()) {
-      const deck = exercises(sample.pgn, { color: index ? 'b' : 'w' })
+      const deck = deckOf(sample.pgn, { color: index ? 'b' : 'w' })
       const progress: Progress = {}
       const recent: Attempt[] = []
       for (let i = 1; i <= deck.length * 2 + 3; i++) {

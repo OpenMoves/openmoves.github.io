@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import { buildDeck } from '../src/practice/deck'
 import { buildLines } from '../src/practice/lines'
 import {
@@ -10,14 +9,9 @@ import {
   type ReviewPick,
 } from '../src/practice/pairedReview'
 import { answer, pickNext, type Attempt, type Progress } from '../src/practice/srs'
-import { buildRepertoire } from '../src/repertoire'
+import { deckOf, repertoire } from './books'
 
-function exercises(pgn = '1.e4 e5 (1...e6 2.d4) 2.Nf3 *') {
-  const rep = buildRepertoire(parsePgn(pgn).games)
-  return buildDeck(buildLines(rep, { color: 'w', maxMove: null, chapters: null }), null)
-}
-
-const deck = exercises()
+const deck = deckOf('1.e4 e5 (1...e6 2.d4) 2.Nf3 *')
 const [root, missed, known] = deck
 const progress: Progress = {
   [root.key]: answer(undefined, 'right', 10),
@@ -39,9 +33,7 @@ describe('paired reviews', () => {
   })
 
   it('does not keep a warm-up when a chapter filter changes the route to the same decision', () => {
-    const rep = buildRepertoire(
-      parsePgn('[Event "A"]\n1.Nf3 d5 2.d4 Nf6 3.c4 *\n[Event "B"]\n1.d4 Nf6 2.Nf3 d5 3.c4 *').games,
-    )
+    const rep = repertoire('[Event "A"]\n1.Nf3 d5 2.d4 Nf6 3.c4 *\n[Event "B"]\n1.d4 Nf6 2.Nf3 d5 3.c4 *')
     const chapter = (n: number) => buildDeck(buildLines(rep, { color: 'w', maxMove: null, chapters: [n] }), [n])
     const item = chapter(0).find((p) => p.move.san === 'c4')!
     const other = chapter(1)
@@ -101,14 +93,14 @@ describe('paired reviews', () => {
   })
 
   it('rechecks the saved pair if a new PGN now accepts both moves', () => {
-    const revised = exercises('1.e4 e5 (1...e6 2.d4) 2.Nf3 (2.d4) *')
+    const revised = deckOf('1.e4 e5 (1...e6 2.d4) 2.Nf3 (2.d4) *')
     const item = revised.find((p) => p.key === missed.key)!
     expect(pairedReview(revised, progress, item, null, false)).toEqual({ item })
   })
 })
 
 describe('move-order comparisons', () => {
-  const cards = exercises('1.d4 d5 2.c4 e6 (2...dxc4 3.Nf3) 3.Nf3 dxc4 4.e3 *')
+  const cards = deckOf('1.d4 d5 2.c4 e6 (2...dxc4 3.Nf3) 3.Nf3 dxc4 4.e3 *')
   const earlier = cards.find((p) => p.move.san === 'Nf3' && p.line.moves[p.ply - 1].san === 'dxc4')!
   const later = cards.find((p) => p.move.san === 'e3')!
   const saved: Progress = {
@@ -151,7 +143,7 @@ describe('move-order comparisons', () => {
 })
 
 describe('live review settings', () => {
-  const cards = exercises(
+  const cards = deckOf(
     '1.e4 e5 (1...c5 2.d4 cxd4 3.c3 dxc3 4.Nxc3 d6 5.Nf3) 2.Nf3 Nc6 3.Bc4 Nf6 4.d3 d6 5.O-O Be7 6.Nc3 O-O 7.Be3 *',
   )
   const [start, error, similar] = cards

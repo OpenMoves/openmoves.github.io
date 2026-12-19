@@ -1,21 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import { readGameLine } from './pgn'
 import type { HistoryGame } from '../src/practice/gameHistory'
 import { combineBooks, createReview, reviewGames, type ReviewSource } from '../src/practice/reviewGames'
-import { buildRepertoire, moveComments, setMove } from '../src/repertoire'
+import { moveComments, setMove } from '../src/repertoire'
+import { repertoire } from './books'
 
 const start = Date.parse('2024-02-29T00:00:00Z')
 const end = Date.parse('2024-03-01T00:00:00Z')
 const lichess = { provider: 'lichess', username: ' Wren ' } as const
 const chesscom = { provider: 'chesscom', username: 'Robin' } as const
 const signal = new AbortController().signal
-
-function book(pgn: string) {
-  const { games, warnings } = parsePgn(pgn)
-  expect(warnings).toEqual([])
-  return buildRepertoire(games)
-}
 
 function game(id: string, pgn: string, time = start, white = 'wren', black = 'Pat'): HistoryGame {
   return { id, white, black, time, pgn, error: '' }
@@ -28,8 +22,8 @@ function source(...games: HistoryGame[]): ReviewSource {
 afterEach(() => vi.unstubAllGlobals())
 
 it('accepts a move from any selected repertoire and keeps every prepared reply and note for review', async () => {
-  const a = book('[Event "A"]\n1.e4 {A note} e5 2.Nf3 *')
-  const b = book('[Event "B"]\n1.e4 {B note} e5 2.Bc4 *\n\n[Event "C"]\n1.d4 d5 *')
+  const a = repertoire('[Event "A"]\n1.e4 {A note} e5 2.Nf3 *')
+  const b = repertoire('[Event "B"]\n1.e4 {B note} e5 2.Bc4 *\n\n[Event "C"]\n1.d4 d5 *')
   const inputs = [source(game('1', 'e4 e5 Bc4'), game('2', 'e4 e5 d4'), game('3', 'd4 d5'))]
   const combined = combineBooks([a, b])
   expect(combined.titles).toEqual(['A', 'B', 'C'])
@@ -45,8 +39,8 @@ it('accepts a move from any selected repertoire and keeps every prepared reply a
 })
 
 it('merges transpositions and continues past a line ending when another selected book has a continuation', async () => {
-  const a = book('1.d4 d5 2.Nf3 Nf6 *')
-  const b = book('1.Nf3 d5 2.d4 Nf6 3.c4 *')
+  const a = repertoire('1.d4 d5 2.Nf3 Nf6 *')
+  const b = repertoire('1.Nf3 d5 2.d4 Nf6 3.c4 *')
   const games = [source(game('1', 'd4 d5 Nf3 Nf6 c4'), game('2', 'd4 d5 Nf3 Nf6 g3'), game('3', 'Nf3 d5 d4 Nf6 e3'))]
   const first = await reviewGames(games, a, 'w', false, signal)
   expect(first.rows[0].result.kind).toBe('end')
@@ -61,9 +55,9 @@ it('merges transpositions and continues past a line ending when another selected
 })
 
 it('keeps disabled continuations out unless another selected book independently allows them', async () => {
-  const a = book('1.e4 e5 (1...c5 2.Nf3) 2.Nf3 *')
-  const b = book('1.e4 c5 2.c3 *')
-  const c = book('1.e4 c5 2.Nf3 *')
+  const a = repertoire('1.e4 e5 (1...c5 2.Nf3) 2.Nf3 *')
+  const b = repertoire('1.e4 c5 2.c3 *')
+  const c = repertoire('1.e4 c5 2.Nf3 *')
   const games = [source(game('1', 'e4 c5 Nf3'))]
   setMove(a, a.positions[1].moves[1], false)
   const hidden = await reviewGames(games, combineBooks([a]), 'w', false, signal)
@@ -87,7 +81,7 @@ it('filters each source by its own UTC window and username, with independent gam
       game('late', 'd4', end + 1000, 'Robin'),
     ],
   }
-  const rep = book('1.e4 e5 *')
+  const rep = repertoire('1.e4 e5 *')
   const result = await reviewGames([a, b], rep, 'w', false, signal)
   expect(result).toMatchObject({ checked: 3, received: 6, skipped: {
     'Duplicate games': 1, 'You played Black': 1, 'Different players': 1,
@@ -111,7 +105,7 @@ it('uses the latest five encounters across providers, with on-prep alternatives 
     account: chesscom, start, end,
     games: [game('4', 'd4', start + 3, 'Robin'), game('2', 'd4', start + 1, 'Robin'), game('6', 'd4', start + 5, 'Robin')],
   }
-  const prep = combineBooks([book('1.e4 *'), book('1.d4 *')])
+  const prep = combineBooks([repertoire('1.e4 *'), repertoire('1.d4 *')])
   const all = await reviewGames([a, b], prep, 'w', true, signal, undefined, 5)
   expect(all).toMatchObject({ checked: 6, recent: { positions: 1, encounters: 6, groups: [] } })
   const wide = await reviewGames([a, b], prep, 'w', true, signal, undefined, 6)
@@ -131,20 +125,20 @@ it('skips records it can’t use, and takes the players from the site, not from 
     game('1', '1.e4 e5 2.Qz9 *'), game('2', '[White "SomeoneElse"]\n1.e4 *'), game('3', '', NaN),
     game('4', 'e4', start, 'Wren', 'Wren'), game('5', 'd4'), game('', 'c4'),
   )
-  const result = await reviewGames([broken], book('1.e4 *'), 'w', true, signal)
+  const result = await reviewGames([broken], repertoire('1.e4 *'), 'w', true, signal)
   expect(result).toMatchObject({ checked: 2, received: 6, skipped: {
     'Invalid game or moves': 1, 'Invalid game date': 1,
     'Same name on both sides': 1, 'Missing game ID': 1,
   } })
   expect(result.recent!.groups[0].moves).toEqual([{ san: 'd4', count: 1 }])
-  await expect(reviewGames([{ ...broken, end: start }], book('1.e4 *'), 'w', false, signal)).rejects.toThrow(/range/)
+  await expect(reviewGames([{ ...broken, end: start }], repertoire('1.e4 *'), 'w', false, signal)).rejects.toThrow(/range/)
 })
 
 it('compares all saved lines without the online range limit and honours cancellation', async () => {
   const line = (await readGameLine('1.d4 *'))!
   const games = source(...Array.from({ length: 503 }, (_, i) => ({ ...game(String(i), ''), line })))
   const progress = vi.fn()
-  const rep = book('1.e4 *')
+  const rep = repertoire('1.e4 *')
   const result = await reviewGames([games], rep, 'w', false, signal, progress)
   expect(result.checked).toBe(503)
   expect(result.rows).toHaveLength(503)
@@ -155,7 +149,7 @@ it('compares all saved lines without the online range limit and honours cancella
 })
 
 it.each([true, false])('extends simultaneous sources, discarding changed prefixes and resetting filters (recent=%s)', async recent => {
-  const rep = book('1.e4 e5 2.Nf3 *')
+  const rep = repertoire('1.e4 e5 2.Nf3 *')
   const compare = createReview(rep, 'w', recent, 2)
   const a = game('1', 'd4', start + 1)
   const b = game('1', 'e4 e5 Nc3', start + 2, 'Robin')

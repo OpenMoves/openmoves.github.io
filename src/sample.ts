@@ -75,5 +75,3 @@ export const SAMPLES: Sample[] = [
   { id: 'white-e4', label: '1.e4', fileName: 'sample-1e4-white.pgn', pgn: WHITE_E4 },
   { id: 'black-caro', label: 'Caro-Kann', fileName: 'sample-caro-kann-black.pgn', pgn: BLACK_CARO },
 ]
-
-export const SAMPLE_PGN = WHITE_E4 + '\n' + BLACK_CARO

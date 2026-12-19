@@ -9,11 +9,9 @@
 //   window.__snap = name      a screenshot <label>-<name>.png
 //   window.__click = [x, y]   a trusted tap at viewport pixels: a mouse click, or a touch on a
 //                             mobile viewport (board libraries such as chessground ignore untrusted events)
-//   window.__key = 'Tab'      one trusted key press on whatever has focus
-//   window.__keys = [...]     several, in order
+//   window.__keys = [...]     trusted key presses, in order, on whatever has focus
 // Keys: Tab, Shift+Tab, Enter, Space or ' ', Escape, ArrowUp, ArrowDown, ArrowLeft, ArrowRight.
-// The driver clears each request when done. It merges the copies the pages were written against
-// (cdp-run.mjs, and its trusted-key variants with window.__key or window.__keys).
+// The driver clears each request when done. tests/pageKit.ts has the pages' side of this.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -110,13 +108,13 @@ let title = ''
 const files = []
 while (Date.now() < deadline) {
   await new Promise((resolve) => setTimeout(resolve, 150))
-  const state = await evaluate('JSON.stringify({ title: document.title, snap: window.__snap ?? null, click: window.__click ?? null, key: window.__key ?? null, keys: window.__keys ?? null })').catch(() => null)
+  const state = await evaluate('JSON.stringify({ title: document.title, snap: window.__snap ?? null, click: window.__click ?? null, keys: window.__keys ?? null })').catch(() => null)
   if (!state) continue
-  const { title: t, snap, click, key, keys } = JSON.parse(state)
+  const { title: t, snap, click, keys } = JSON.parse(state)
   title = t
-  if (key || keys) {
-    for (const name of key ? [key] : keys) await press(name)
-    await evaluate(key ? 'window.__key = null' : 'window.__keys = null')
+  if (keys) {
+    for (const name of keys) await press(name)
+    await evaluate('window.__keys = null')
     continue
   }
   if (click) {

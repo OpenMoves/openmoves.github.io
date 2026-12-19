@@ -9,6 +9,7 @@ import { TrainingBoard } from '../board/TrainingBoard'
 import { Dialog } from './Dialog'
 import { EvalFrame, EvalLine } from './Evaluation'
 import { plural, sideName } from './format'
+import { ErrorText } from './Warnings'
 
 /** Imports into the page it is on. */
 export function BrowseOpenings({ tool }: { tool: Tool }) {
@@ -46,34 +47,35 @@ function OpeningDialog({ tool, onClose }: { tool: Tool; onClose(): void }) {
       cancel()
       onClose()
     }}>
-        <OpeningPicker
-          color={color}
-          onColor={(side) => {
-            setColor(side)
-            clearError()
-          }}
-          search={search}
-          onSearch={(value) => {
-            setSearch(value)
-            clearError()
-          }}
-          busy={!!busy}
-          onImport={(study) => void upload(study.color, { kind: 'study', url: study.id, chapterOnly: false })}
-        />
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {busy && (
-          <div className="import-progress">
-            <span role="status">{busy}</span>
-            <button type="button" className="link" onClick={cancel}>
-              Cancel
-            </button>
-          </div>
-        )}
+      <OpeningPicker
+        color={color}
+        onColor={(side) => {
+          setColor(side)
+          clearError()
+        }}
+        search={search}
+        onSearch={(value) => {
+          setSearch(value)
+          clearError()
+        }}
+        busy={!!busy}
+        onImport={(study) => void upload(study.color, { kind: 'study', url: study.id, chapterOnly: false })}
+      />
+      <ErrorText error={error} />
+      {busy && <ImportProgress busy={busy} cancel={cancel} />}
     </Dialog>
+  )
+}
+
+/** What an import is doing, and a way to stop it. */
+export function ImportProgress({ busy, cancel }: { busy: string; cancel(): void }) {
+  return (
+    <div className="import-progress">
+      <span role="status">{busy}</span>
+      <button type="button" className="link" onClick={cancel}>
+        Cancel
+      </button>
+    </div>
   )
 }
 
@@ -105,6 +107,7 @@ export function OpeningPicker({
     setAnalyzing({ study, opener })
   }, [])
   const searchUrl = 'https://lichess.org/study/search?q=' + encodeURIComponent(query.trim() || 'opening')
+  const count = <span className="muted small" role="status">{plural(matches.length, 'study', 'studies')}</span>
 
   useLayoutEffect(() => {
     if (results.current) results.current.scrollTop = 0
@@ -115,9 +118,7 @@ export function OpeningPicker({
       {inline && (
         <div className="opening-filters">
           <strong>Lichess openings</strong>
-          <span className="muted small" role="status">
-            {plural(matches.length, 'study', 'studies')}
-          </span>
+          {count}
         </div>
       )}
       <TextInput
@@ -145,9 +146,7 @@ export function OpeningPicker({
           <SegmentedControl aria-label="Study side" disabled={busy} value={color ?? ''}
             data={[{ value: '', label: 'All' }, { value: 'w', label: sideName('w') }, { value: 'b', label: sideName('b') }]}
             onChange={(side) => onColor((side || undefined) as Color | undefined)} />
-          <span className="muted small" role="status">
-            {plural(matches.length, 'study', 'studies')}
-          </span>
+          {count}
         </div>
       )}
       <ul

@@ -25,6 +25,11 @@ export interface MoveCard {
 
 export type Progress = Record<string, MoveCard>
 
+/** Orders due cards: moves just shown or missed (stage zero), then by due date. */
+export const byUrgency = (a: MoveCard, b: MoveCard) => Number(b.stage === 0) - Number(a.stage === 0) || a.due - b.due
+/** Orders known cards: the lowest rung, then the one not asked for longest. */
+export const weakestFirst = (a: MoveCard, b: MoveCard) => a.stage - b.stage || a.last - b.last
+
 export interface ScheduleSettings {
   /** Intervening questions before retrying a miss or a guided move. */
   retryGap?: number
@@ -196,8 +201,7 @@ export function pickNext(
     const card = progress[item.key]
     if (card && card.due > now) {
       if (avoid.has(item.key)) continue
-      const best = weakest && progress[weakest.key]
-      if (!best || card.stage < best.stage || (card.stage === best.stage && card.last < best.last)) weakest = item
+      if (!weakest || weakestFirst(card, progress[weakest.key]) < 0) weakest = item
       continue
     }
 
@@ -212,9 +216,7 @@ export function pickNext(
 
     if (card) {
       // Re-test recent misses as soon as the gap is up. Otherwise respect the due date.
-      const best = review && progress[review.key]
-      const samePriority = best && (card.stage === 0) === (best.stage === 0)
-      if (!best || (samePriority ? card.due < best.due : card.stage === 0)) review = item
+      if (!review || byUrgency(card, progress[review.key]) < 0) review = item
     } else if (!item.prerequisite || progress[item.prerequisite]) {
       // The deck is shallowest first. At the same depth, vary the reply we face.
       if (!fresh || (fresh.ply === item.ply && fresh.branch === previous?.branch && item.branch !== previous.branch)) {

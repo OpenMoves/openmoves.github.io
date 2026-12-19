@@ -15,34 +15,23 @@ export interface WritableNode {
 export interface WriteOptions {
   comments: boolean
   nags: boolean
-  width?: number
-  /** Which children to write. Defaults to all of them. */
-  include?: (node: WritableNode) => boolean
-  /** The children to write for a node, in order (overrides `include`). */
+  /** The children to write for a node, in order. Defaults to all of them. */
   childrenOf?: (node: WritableNode) => readonly WritableNode[]
 }
 
-function kidsOf(node: WritableNode, opts: Pick<WriteOptions, 'include' | 'childrenOf'>): readonly WritableNode[] {
-  if (opts.childrenOf) return opts.childrenOf(node)
-  return opts.include ? node.children.filter(opts.include) : node.children
-}
+const WIDTH = 80
 
 class LineWriter {
   private readonly lines: string[] = []
   private cur = ''
   private prefix = ''
-  private readonly width: number
-
-  constructor(width: number) {
-    this.width = width
-  }
 
   word(text: string): void {
     const w = this.prefix + text
     this.prefix = ''
     if (!this.cur) {
       this.cur = w
-    } else if (this.cur.length + 1 + w.length > this.width && !/^[[%]/.test(w)) {
+    } else if (this.cur.length + 1 + w.length > WIDTH && !/^[[%]/.test(w)) {
       // Never start a line with "[" or "%" (other readers take it for a tag or an escape).
       this.lines.push(this.cur)
       this.cur = w
@@ -56,13 +45,11 @@ class LineWriter {
   }
 
   closeParen(): void {
-    if (this.cur) this.cur += ')'
-    else if (this.lines.length) this.lines[this.lines.length - 1] += ')'
-    else this.cur = ')'
+    this.cur += ')'
   }
 
   toString(): string {
-    return (this.cur ? [...this.lines, this.cur] : this.lines).join('\n')
+    return [...this.lines, this.cur].join('\n')
   }
 }
 
@@ -93,14 +80,9 @@ function emitMove(w: LineWriter, node: WritableNode, ply: number, force: boolean
   const san = node.san + glyph
   w.word(ply % 2 === 0 ? `${num}. ${san}` : force ? `${num}... ${san}` : san)
   for (const e of extra) w.word(e)
-  let hadComment = false
-  if (opts.comments) {
-    for (const c of node.commentsAfter) {
-      emitComment(w, c)
-      hadComment = true
-    }
-  }
-  return hadComment
+  if (!opts.comments) return false
+  for (const c of node.commentsAfter) emitComment(w, c)
+  return node.commentsAfter.length > 0
 }
 
 /**
@@ -111,7 +93,7 @@ function writeLine(w: LineWriter, start: WritableNode, ply: number, force: boole
   let node = start
   let f = force
   for (;;) {
-    const kids = kidsOf(node, opts)
+    const kids = opts.childrenOf?.(node) ?? node.children
     if (!kids.length) return
     const main = kids[0]
     const hadComment = emitMove(w, main, ply, f, opts)
@@ -128,7 +110,7 @@ function writeLine(w: LineWriter, start: WritableNode, ply: number, force: boole
   }
 }
 
-export function escapeTagValue(v: string): string {
+function escapeTagValue(v: string): string {
   return v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ')
 }
 
@@ -139,7 +121,7 @@ export function writeGame(
   opts: WriteOptions,
 ): string {
   const head = headers.map(([k, v]) => `[${k} "${escapeTagValue(v)}"]`).join('\n')
-  const w = new LineWriter(opts.width ?? 80)
+  const w = new LineWriter()
   if (opts.comments) for (const c of root.commentsAfter) emitComment(w, c)
   const [, turn, , , , number] = root.fen.split(' ')
   writeLine(w, root, 2 * (Number(number) || 1) + (turn === 'b' ? 1 : 0), true, opts)
@@ -149,13 +131,8 @@ export function writeGame(
 }
 
 /** Number of half-moves in the main line (for the PlyCount tag). */
-export function mainlinePlies(root: WritableNode, opts: Pick<WriteOptions, 'include' | 'childrenOf'> = {}): number {
+export function mainlinePlies(root: WritableNode, childrenOf: (node: WritableNode) => readonly WritableNode[]): number {
   let n = 0
-  let node = root
-  for (;;) {
-    const next = kidsOf(node, opts)[0]
-    if (!next) return n
-    n++
-    node = next
-  }
+  for (let node = childrenOf(root)[0]; node; node = childrenOf(node)[0]) n++
+  return n
 }

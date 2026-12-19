@@ -31,8 +31,6 @@ export interface Guard {
   readonly changes: KV
   stale(): StaleState | null
   subscribe(listener: () => void): () => void
-  /** Throws a StaleDataError once this tab is out of date. */
-  assertCurrent(): void
   /** Compares the stored generation with this tab's. Resolves false when out of date. */
   check(): Promise<boolean>
   /** After restoring or deleting here: stop writing and tell the other tabs. */
@@ -40,14 +38,13 @@ export interface Guard {
   close(): void
 }
 
-
 /** Adopts the stored generation, or starts one. Undefined when the store can't be written. */
 async function claim(raw: KV): Promise<string | undefined> {
+  const adopt = (stored: unknown) => typeof stored === 'string' && stored ? expectedPart(stored, true) as string : undefined
   try {
     const existing = await raw.get<unknown>(GENERATION_KEY)
-    if (typeof existing === 'string' && existing) return expectedPart(existing, true) as string
+    if (existing !== undefined) return adopt(existing)
     const generation = randomId()
-    if (existing !== undefined) return undefined
     const expect = { key: GENERATION_KEY, value: undefined }
     await raw.put({ [GENERATION_KEY]: generation }, { expect })
     return generation
@@ -122,10 +119,6 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
     )
   }
 
-  const assertCurrent = () => {
-    if (state) throw new StaleDataError()
-  }
-
   const changes: KV = {
     persistent: raw.persistent,
     get: (key) => raw.get(key),
@@ -136,7 +129,7 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
       return (await raw.entries()).filter(([key]) => key !== GENERATION_KEY)
     },
     async put(entries, options = {}) {
-      assertCurrent()
+      if (state) throw new StaleDataError()
       if (!generation) throw new Error('Couldn’t verify the saved data. Reload before making changes.')
       try {
         await raw.put(entries, { ...options, expect: { key: GENERATION_KEY, value: generation, base: true } })
@@ -171,7 +164,6 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    assertCurrent,
     check,
     announce(reason) {
       mark(reason, true)
@@ -197,24 +189,8 @@ export function activateGuard(guard: Guard): void {
   active = guard
 }
 
-/** For localStorage preferences: throws once this tab is out of date, so that it can't write. */
-export function assertWritable(): void {
-  active?.assertCurrent()
-}
-
-// Notification delivery is asynchronous. Use the same serialized IDB transaction
-// as repertoire writes, even for a preference that only lives in localStorage.
-// A write queued before a replacement either runs first or fails its generation
-// check. In particular it cannot sneak in after a delete with messages blocked.
-export function writePreference(write: () => void): boolean | Promise<boolean> {
-  if (!active) {
-    // Standalone helpers in non-browser tests. The app always initializes first.
-    if (typeof window !== 'undefined') return false
-    try { write(); return true } catch { return false }
-  }
-  if (!active.kv.persistent) return false
-  return active.kv.put({}, { local: write }).then(() => true, () => false)
-}
+/** Null until the app has opened its store. */
+export const activeGuard = () => active
 
 /** A localStorage value, or null when there is none or the browser blocks storage. */
 export function readLocal(key: string): string | null {
@@ -225,10 +201,18 @@ export function readLocal(key: string): string | null {
   }
 }
 
-/** Sets a localStorage value, or removes it for null, through writePreference. */
+/** Sets a localStorage value, or removes it for null. False when it couldn't. */
 export function writeLocal(key: string, value: string | null): boolean | Promise<boolean> {
-  return writePreference(() => {
-    if (value === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, value)
-  })
+  const write = () => (value === null ? localStorage.removeItem(key) : localStorage.setItem(key, value))
+  if (!active) {
+    // Standalone helpers in non-browser tests. The app always initializes first.
+    if (typeof window !== 'undefined') return false
+    try { write(); return true } catch { return false }
+  }
+  if (!active.kv.persistent) return false
+  // Notification delivery is asynchronous. Use the same serialized IDB transaction
+  // as repertoire writes, even for a preference that only lives in localStorage.
+  // A write queued before a replacement either runs first or fails its generation
+  // check. In particular it cannot sneak in after a delete with messages blocked.
+  return active.kv.put({}, { local: write }).then(() => true, () => false)
 }

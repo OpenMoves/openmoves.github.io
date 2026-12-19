@@ -12,7 +12,7 @@ import {
   listSlots,
   migrateLegacy,
   readMeta,
-  readPracticeDefaults,
+  readSavedPracticeDefaults,
   readProgress,
   readReduceState,
   readSettings,
@@ -29,18 +29,10 @@ import {
   type PracticeSettings,
   type ReduceState,
 } from '../src/storage/slots'
+import { fakeLocal } from './fakeLocal'
 
 const { memoryKV } = kvStorage
 const PGN = '1. e4 e5 (1... c5 2. Nf3) 2. Nf3 *'
-
-function fakeLocalStorage(items: Record<string, string>) {
-  const map = new Map(Object.entries(items))
-  return {
-    map,
-    getItem: (k: string) => map.get(k) ?? null,
-    removeItem: (k: string) => void map.delete(k),
-  }
-}
 
 function state(hash: string, extra: Partial<ReduceState> = {}): ReduceState {
   return {
@@ -277,12 +269,12 @@ describe('practice defaults', () => {
 
   it('never copies a chapter filter into defaults or lists defaults as a repertoire', async () => {
     const kv = memoryKV()
-    expect(await readPracticeDefaults(kv)).toEqual(DEFAULT_PRACTICE)
+    expect(await readSavedPracticeDefaults(kv)).toBeNull()
     await savePracticeDefaults(kv, { ...custom, chapters: [1] })
     expect(await kv.get(PRACTICE_DEFAULTS_KEY)).toEqual(custom)
     expect(await listSlots(kv, 'practice')).toEqual([])
     await kv.put({ [PRACTICE_DEFAULTS_KEY]: { chapters: [], volume: 40 } })
-    expect(await readPracticeDefaults(kv)).toEqual({ ...DEFAULT_PRACTICE, volume: 40 })
+    expect(await readSavedPracticeDefaults(kv)).toEqual({ ...DEFAULT_PRACTICE, volume: 40 })
   })
 
   it('copies defaults once per import, including practice copies from Reduce', async () => {
@@ -295,7 +287,7 @@ describe('practice defaults', () => {
     await saveFile(kv, 'practice', b, 'Second', PGN)
     const local = { ...custom, chapters: [0], volume: 80 }
     await saveSettings(kv, a, local)
-    expect(await readPracticeDefaults(kv)).toEqual(custom)
+    expect(await readSavedPracticeDefaults(kv)).toEqual(custom)
     const updated = { ...custom, maxMove: 12, showNew: true }
     await savePracticeDefaults(kv, updated)
     await saveFile(kv, 'practice', c, 'Reduced', PGN, newSlot('b').id)
@@ -341,7 +333,7 @@ describe('practice defaults', () => {
     const to = memoryKV(true)
     await restoreBackup(to, null, backup)
     expect(await readSettings(to, slot)).toEqual(local)
-    expect(await readPracticeDefaults(to)).toEqual(custom)
+    expect(await readSavedPracticeDefaults(to)).toEqual(custom)
     await saveFile(to, 'practice', 'b', 'Next import', PGN)
     expect(await readSettings(to, 'b')).toEqual(custom)
   })
@@ -357,7 +349,7 @@ describe('practice defaults', () => {
     await savePracticeDefaults(to, custom)
     await restoreBackup(to, null, backup)
     expect(await readSettings(to, slot)).toEqual(legacy)
-    expect(await readPracticeDefaults(to)).toEqual(DEFAULT_PRACTICE)
+    expect(await readSavedPracticeDefaults(to)).toBeNull()
     await saveFile(to, 'practice', 'b', 'Next import', PGN)
     expect(await readSettings(to, 'b')).toEqual(DEFAULT_PRACTICE)
   })
@@ -365,7 +357,7 @@ describe('practice defaults', () => {
 
 describe('moving data from older versions', () => {
   const legacy = (color: 'w' | 'b', text = PGN) =>
-    fakeLocalStorage({
+    fakeLocal({
       [LEGACY_TEXT_KEY]: text,
       [LEGACY_STATE_KEY]: JSON.stringify({ ...state(hashText(text)), fileName: 'slav.pgn', color }),
     })
@@ -399,7 +391,7 @@ describe('moving data from older versions', () => {
   it('retains old node IDs when the save predates the review order and position format', async () => {
     const kv = memoryKV(true)
     const review = state(hashText(PGN), { format: undefined, order: undefined })
-    const ls = fakeLocalStorage({
+    const ls = fakeLocal({
       [LEGACY_TEXT_KEY]: PGN,
       [LEGACY_STATE_KEY]: JSON.stringify({ ...review, fileName: 'Old.pgn', color: 'w' }),
     })
@@ -432,7 +424,7 @@ describe('moving data from older versions', () => {
 
   it('leaves the old data alone when it does not belong together or the slot holds another file', async () => {
     const kv = memoryKV(true)
-    const mismatched = fakeLocalStorage({
+    const mismatched = fakeLocal({
       [LEGACY_TEXT_KEY]: PGN,
       [LEGACY_STATE_KEY]: JSON.stringify({ ...state('other'), fileName: 'x.pgn', color: 'w' }),
     })
@@ -445,7 +437,7 @@ describe('moving data from older versions', () => {
     expect(ls.map.size).toBe(2)
     expect((await readMeta(kv, 'reduce', 'w'))?.fileName).toBe('mine.pgn')
 
-    const broken = fakeLocalStorage({ [LEGACY_TEXT_KEY]: PGN, [LEGACY_STATE_KEY]: '{not json' })
+    const broken = fakeLocal({ [LEGACY_TEXT_KEY]: PGN, [LEGACY_STATE_KEY]: '{not json' })
     expect(await migrateLegacy(kv, broken)).toBeNull()
     expect(broken.map.size).toBe(2)
   })
@@ -514,7 +506,7 @@ describe('moving data from older versions', () => {
   })
 
   it('does nothing when there is nothing to move', async () => {
-    expect(await migrateLegacy(memoryKV(true), fakeLocalStorage({}))).toBeNull()
+    expect(await migrateLegacy(memoryKV(true), fakeLocal())).toBeNull()
     expect(await migrateLegacy(memoryKV(true), null)).toBeNull()
   })
 })
@@ -532,20 +524,6 @@ describe('which side a file is for', () => {
 })
 
 describe('backup', () => {
-  function prefs(items: Record<string, string> = {}) {
-    const map = new Map(Object.entries(items))
-    return {
-      map,
-      getItem: (k: string) => map.get(k) ?? null,
-      setItem: (k: string, v: string) => void map.set(k, v),
-      removeItem: (k: string) => void map.delete(k),
-      key: (i: number) => [...map.keys()][i] ?? null,
-      get length() {
-        return map.size
-      },
-    }
-  }
-
   it('restores and re-exports a pre-rename backup with the original IDs and preferences', async () => {
     const original = {
       app: 'OpenUp',
@@ -561,7 +539,7 @@ describe('backup', () => {
       prefs: { 'openup.prefs.v1': '{"order":"line"}', 'openup.engine.v1': '{"enabled":false}' },
     }
     const kv = memoryKV(true)
-    const p = prefs()
+    const p = fakeLocal()
     await restoreBackup(kv, p, parseBackup(JSON.stringify(original)))
     const slot = { color: 'w', id: '0123456789abcdef' } as const
     expect(await readText(kv, 'practice', slot)).toBe(PGN)
@@ -582,12 +560,12 @@ describe('backup', () => {
       { k: { stage: 3, due: 9, right: 3, wrong: 1, last: 2 } },
       { savedAt: 2, lines: [[9, 0]] },
     )
-    const backup = await makeBackup(from, prefs({ 'openup.prefs.v1': '{"order":"line"}', unrelated: 'x' }), new Date(0))
+    const backup = await makeBackup(from, fakeLocal({ 'openup.prefs.v1': '{"order":"line"}', unrelated: 'x' }), new Date(0))
     const text = JSON.stringify(backup)
 
     const to = memoryKV(true)
     await saveFile(to, 'reduce', 'b', 'old.pgn', '1. d4 *') // replaced, not merged
-    const p = prefs()
+    const p = fakeLocal()
     const parsed = parseBackup(text)
     expect(describeBackup(parsed)).toEqual(['Reduce, White: white', 'Study, Black: black'])
     await restoreBackup(to, p, parsed)
@@ -632,24 +610,16 @@ describe('backup', () => {
 
   it('allows export from temporary storage but refuses restore before replacing files or preferences', async () => {
     const temporary = memoryKV(false)
-    const p = prefs({ 'openup.engine.v1': '{"enabled":false}' })
+    const p = fakeLocal({ 'openup.engine.v1': '{"enabled":false}' })
     await saveFile(temporary, 'practice', 'b', 'Temporary.pgn', PGN)
     const original = await makeBackup(temporary, p, new Date(0))
     expect(describeBackup(original)).toEqual(['Study, Black: Temporary'])
     const durable = memoryKV(true)
     await saveFile(durable, 'reduce', 'w', 'Saved.pgn', '1.d4 *')
-    const incoming = await makeBackup(durable, prefs())
+    const incoming = await makeBackup(durable, fakeLocal())
     await expect(restoreBackup(temporary, p, incoming)).rejects.toThrow('Restore requires browser storage')
     expect(await makeBackup(temporary, p, new Date(0))).toEqual(original)
     await restoreBackup(durable, null, original)
     expect(await readText(durable, 'practice', 'b')).toBe(PGN)
-  })
-
-  it('refuses files that are not backups', () => {
-    expect(() => parseBackup('not json')).toThrow(/not an OpenMoves backup/)
-    expect(() => parseBackup('{"app":"Other"}')).toThrow(/not an OpenMoves backup/)
-    expect(() => parseBackup('{"app":"OpenUp","kind":"backup","version":99,"data":{}}')).toThrow(
-      /newer version of OpenMoves/,
-    )
   })
 })

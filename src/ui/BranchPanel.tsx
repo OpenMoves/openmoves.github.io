@@ -7,13 +7,15 @@ import {
   moveComments,
   moveNags,
   routeTo,
-  subtreeStats,
+  linesAfter,
+  keptMoves,
+  uciOf,
   type PNode,
   type Repertoire,
   type RNode,
   type SimilarDecision,
 } from '../repertoire'
-import { engineChoice, targetOf, uciOf, useAnalysis, type MoveEval } from '../engine/analysis'
+import { engineChoice, targetOf, useAnalysis, type MoveEval } from '../engine/analysis'
 import { useEvaluationSwitch } from '../engine/evaluation'
 import { formatScore, grade, moverValue, QUALITY_LABEL, type Quality } from '../engine/score'
 import { releaseFocus } from './NextButton'
@@ -46,7 +48,7 @@ export function BranchPanel({
     () =>
       node.moves.map((c) => ({
         c,
-        lines: subtreeStats(c).lines,
+        lines: linesAfter(c),
         cont: mainContinuation(c, 6),
         comments: moveComments(c),
         nags: splitNags(moveNags(c)),
@@ -54,7 +56,7 @@ export function BranchPanel({
     // Switches are edited in place, so `version` (not the node) says when stats are stale.
     [node, version],
   )
-  const kept = node.moves.filter((c) => c.enabled).length
+  const kept = keptMoves(node).length
   const came = arrival(rep, node)
 
   // Stockfish, while the Evaluation is on: a score per candidate (White's point of view), graded
@@ -63,11 +65,7 @@ export function BranchPanel({
   const evaluation = useEvaluationSwitch('reduce')
   const target = useMemo(() => targetOf(node), [node])
   const result = evaluation ? engine.get(target) : undefined
-  const evals = node.moves.map((c): MoveEval | undefined => {
-    const uci = uciOf(c)
-    return uci ? result?.moves.get(uci) : undefined
-  })
-  const scored = evals.filter((e): e is MoveEval => !!e)
+  const evals = node.moves.map((c) => result?.moves.get(uciOf(c) ?? ''))
   const choice = evaluation ? engineChoice(node) : null
   // Wait for all displayed candidates at the selected depth. The open
   // search may later find a stronger move that Only this cannot select.
@@ -75,13 +73,10 @@ export function BranchPanel({
     evals.every((e, i) => e && e.uci === uciOf(node.moves[i]) && e.depth >= engine.settled &&
       Number.isFinite(moverValue(e.score, node.turn)) && e.score.mate !== 0)
   const settled = ranked && result.bestDone
-  const bestInFile = Math.max(...scored.map(e => moverValue(e.score, node.turn)))
+  const bestInFile = Math.max(...evals.flatMap(e => e ? moverValue(e.score, node.turn) : []))
   const top = choice ? Math.max(bestInFile, moverValue(choice.score, node.turn)) : bestInFile
-  const quality = (e: MoveEval | undefined): Quality | undefined =>
-    e && settled ? grade(top - moverValue(e.score, node.turn)) : undefined
-
   const preferred = evals.map(e => ranked && e && moverValue(e.score, node.turn) === bestInFile)
-  const grades = evals.map(quality)
+  const grades = evals.map(e => e && settled ? grade(top - moverValue(e.score, node.turn)) : undefined)
 
   return (
     <div className="card branch">
@@ -266,7 +261,7 @@ export function SimilarBox({
   onPreview(n: RNode | null): void
   onUse(c: RNode): void
 }) {
-  const kept = node.moves.filter((c) => c.enabled)
+  const kept = keptMoves(node)
   return (
     <section className="card similar">
       <h2>Similar positions</h2>

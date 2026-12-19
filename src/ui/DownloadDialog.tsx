@@ -3,14 +3,12 @@ import { useMemo, useState } from 'react'
 import { exportPgn, reducedFileName, type ExportOptions } from '../export'
 import { chapterSurvival, type Repertoire } from '../repertoire'
 import { Dialog } from './Dialog'
-import { downloadText } from './download'
+import { downloadBlob } from './download'
 import { formatSize, plural } from './format'
 
 interface Props {
   rep: Repertoire
   fileName: string
-  /** Event name of the game when chapters are merged. */
-  title: string
   /** Sends this exact text to Practice. */
   onPractice(text: string, mode: ExportOptions['mode']): void
   practiceLabel: string
@@ -20,18 +18,18 @@ interface Props {
 
 const PREVIEW_CHARS = 12000
 
-export function DownloadDialog({ rep, fileName, title, onPractice, practiceLabel, practiceIssue, onClose }: Props) {
+export function DownloadDialog({ rep, fileName, onPractice, practiceLabel, practiceIssue, onClose }: Props) {
   const [mode, setMode] = useState<ExportOptions['mode']>('chapters')
   const [comments, setComments] = useState(true)
   const [nags, setNags] = useState(true)
   const [copied, setCopied] = useState(false)
 
+  // The event name of the game when chapters are merged.
+  const title = `${fileName.replace(/\.pgn$/i, '')} (reduced)`
   const result = useMemo(() => exportPgn(rep, { mode, comments, nags }, title), [rep, mode, comments, nags, title])
   const keptChapters = useMemo(() => chapterSurvival(rep).filter(Boolean).length, [rep])
-  const bytes = useMemo(() => new Blob([result.text]).size, [result])
+  const file = useMemo(() => new Blob([result.text], { type: 'application/x-chess-pgn;charset=utf-8' }), [result])
   const outName = reducedFileName(fileName)
-
-  const download = () => downloadText(outName, result.text, 'application/x-chess-pgn;charset=utf-8')
 
   const copy = async () => {
     try {
@@ -54,7 +52,7 @@ export function DownloadDialog({ rep, fileName, title, onPractice, practiceLabel
         <Button variant="subtle" onClick={copy}>
           {copied ? 'Copied ✓' : 'Copy PGN'}
         </Button>
-        <Button onClick={download} title={outName}>
+        <Button onClick={() => downloadBlob(outName, file)} title={outName}>
           Download PGN
         </Button>
         <Button variant="filled" disabled={!!practiceIssue} onClick={() => onPractice(result.text, mode)}
@@ -64,7 +62,7 @@ export function DownloadDialog({ rep, fileName, title, onPractice, practiceLabel
       </>
     )}>
       <p className="dl-summary">
-        {plural(result.lines, 'line')} in {plural(result.games, 'game')} · {formatSize(bytes)}
+        {plural(result.lines, 'line')} in {plural(result.games, 'game')} · {formatSize(file.size)}
       </p>
 
       <div className="dl-options">

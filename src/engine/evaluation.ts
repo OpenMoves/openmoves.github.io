@@ -1,11 +1,11 @@
-// Evaluation bars: Stockfish's view of the position a board shows, like Lichess's
-// analysis board. Off by default, except in Reduce, where it also scores the moves to
-// choose from, and in Opponent deviations, which is about what Stockfish thinks of your moves. The switches only live in memory, so a test board never starts
-// revealing scores after a reload.
+// Evaluation bars: Stockfish's view of the position a board shows, like Lichess's analysis
+// board. Off by default, except in Reduce, where it also scores the moves to choose from, and in
+// Opponent deviations, which is about what Stockfish thinks of your moves. The switches only live
+// in memory, so a test board never starts revealing scores after a reload.
 
 import { Chess } from 'chess.js'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { analysis, type Analysis, type PositionLines } from './analysis'
+import { analysis, useAnalysis, type Analysis, type PositionLines } from './analysis'
 import type { Score } from './uci'
 
 /**
@@ -115,7 +115,7 @@ export const WATCH_DELAY = 120
  * rests on it: its top `count` lines, or without a count its evaluation.
  */
 function useWatched(fen: string, on: boolean, count?: number) {
-  useSyncExternalStore(analysis.subscribe, analysis.getVersion, analysis.getVersion)
+  useAnalysis()
   const position = useMemo(() => inspectPosition(fen), [fen])
   const search = on && position.kind === 'play'
   useEffect(() => {

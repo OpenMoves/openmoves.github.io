@@ -6,11 +6,10 @@
 import { hashText } from '../src/doc'
 import { parsePgn } from '../src/pgn/parse'
 import { AdditionError, applyAddition, planAddition, type ResponseRequest } from '../src/practice/addResponse'
-import { buildRepertoire, type Repertoire } from '../src/repertoire'
 import { makeBackup, restoreBackup, type Backup } from '../src/storage/backup'
 import { guardStorage } from '../src/storage/generation'
 import { slotKey, type Slot } from '../src/storage/keys'
-import type { KV } from '../src/storage/kv'
+import { memoryKV, type KV } from '../src/storage/kv'
 import { GENERATION_KEY, LEGACY_STATE_KEY, LEGACY_TEXT_KEY } from '../src/storage/registry'
 import { deleteAllData } from '../src/storage/reset'
 import {
@@ -30,6 +29,8 @@ import {
   type ReduceState,
 } from '../src/storage/slots'
 import { guardStorage as releasedGuard } from './released/generation'
+import { repertoire } from './books'
+import { fakeLocal } from './fakeLocal'
 
 export const STUDY =
   '[Event "Openings: Ruy"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n' +
@@ -39,12 +40,8 @@ export const OTHER = '[Event "Other"]\n\n1. d4 d5 2. c4 *\n'
 export const P: Slot = { color: 'w', id: 'a1b2c3d4e5f60708' }
 export const R: Slot = { color: 'w', id: 'b1b2c3d4e5f60708' }
 
-export function rep(text: string): Repertoire {
-  return buildRepertoire(parsePgn(text).games)
-}
-
 function positionAfter(moves: string, text = STUDY) {
-  let p = rep(text).roots[0].pos
+  let p = repertoire(text).roots[0].pos
   for (const san of moves.split(' ')) p = p.moves.find((m) => m.san === san)!.pos
   return p
 }
@@ -52,10 +49,11 @@ function positionAfter(moves: string, text = STUDY) {
 function nodeAfter(moves: string, text = STUDY) {
   const sans = moves.split(' ')
   const last = sans.pop()!
-  const p = sans.length ? positionAfter(sans.join(' '), text) : rep(text).roots[0].pos
+  const p = sans.length ? positionAfter(sans.join(' '), text) : repertoire(text).roots[0].pos
   return p.moves.find((m) => m.san === last)!.id
 }
 
+const HASH = hashText(STUDY)
 export const SICILIAN: ResponseRequest = { before: positionAfter('e4 c5 Nf3').key, deviation: 'a6', response: 'c3' }
 const RUY_A6 = nodeAfter('e4 e5 Nf3 Nc6 Bb5 a6')
 const SICILIAN_D4 = nodeAfter('e4 c5 Nf3 d6 d4')
@@ -66,7 +64,7 @@ const TWO = STUDY.slice(0, STUDY.indexOf('[Event "Openings: French"]')).trimEnd(
 
 export function review(text: string, disabled: number[] = [], reviewed: number[] = []): ReduceState {
   return {
-    format: 2, hash: hashText(text), nodeCount: rep(text).nodes.length, filter: 'all', order: 'depth',
+    format: 2, hash: hashText(text), nodeCount: repertoire(text).nodes.length, filter: 'all', order: 'depth',
     currentId: null, atEnd: false, disabled, reviewed, savedAt: 1,
     summary: { reviewed: reviewed.length, branches: 3, lines: 3, originalLines: 3 },
   }
@@ -76,10 +74,8 @@ const reduction = (text: string, chapters: number[] | null): PracticeReduction =
   ({ original: { text, chapters }, state: review(text) })
 
 /** localStorage as versions before the White/Black slots left it: one file and its review. */
-function legacyStorage(text: string, state: ReduceState) {
-  const map = new Map([[LEGACY_TEXT_KEY, text], [LEGACY_STATE_KEY, JSON.stringify({ ...state, fileName: 'Old.pgn', color: 'w' })]])
-  return { map, getItem: (key: string) => map.get(key) ?? null, removeItem: (key: string) => void map.delete(key) }
-}
+const legacyStorage = (text: string, state: ReduceState) =>
+  fakeLocal({ [LEGACY_TEXT_KEY]: text, [LEGACY_STATE_KEY]: JSON.stringify({ ...state, fileName: 'Old.pgn', color: 'w' }) })
 
 // ---- tabs ---------------------------------------------------------------------------------
 
@@ -98,37 +94,44 @@ export interface Stores {
   channel: string
 }
 
-type Version = 'current' | 'released'
+/** A store in memory, with connections that don't hear those of another one. */
+export function memoryStores(): Stores {
+  const raw = memoryKV(true)
+  return { open: async () => raw, channel: crypto.randomUUID() }
+}
 
-async function openTab(stores: Stores, version: Version = 'current', listen = false): Promise<TabGuard> {
+export type Version = 'current' | 'released'
+
+export async function openTab(stores: Stores, version: Version = 'current', listen = false): Promise<TabGuard> {
   const raw = await stores.open()
   const options = { channel: stores.channel, listen }
   return version === 'current' ? guardStorage(raw, options) : releasedGuard(raw, options)
 }
 
+/** A tab's store where `before` runs ahead of each of its writes. */
+export const beforeWrites = (kv: KV, before: () => Promise<unknown>): KV => ({
+  ...kv,
+  async put(entries, options) {
+    await before()
+    return kv.put(entries, options)
+  },
+})
+
 /** The tab's first write waits until `before` has finished: it read first and writes last. */
-function holdFirstWrite(tab: TabGuard, before: () => Promise<unknown>): TabGuard {
+function holdFirstWrite<T extends TabGuard>(tab: T, before: () => Promise<unknown>): T {
   let fired = false
-  const wrap = (kv: KV): KV => ({
-    persistent: kv.persistent,
-    get: <T,>(key: string) => kv.get<T>(key),
-    keys: () => kv.keys(),
-    entries: () => kv.entries(),
-    async put(entries, options) {
-      if (!fired) {
-        fired = true
-        await before()
-      }
-      return kv.put(entries, options)
-    },
-  })
-  return { ...tab, kv: wrap(tab.kv), changes: wrap(tab.changes) }
+  const once = async () => {
+    if (fired) return
+    fired = true
+    await before()
+  }
+  return { ...tab, kv: beforeWrites(tab.kv, once), changes: beforeWrites(tab.changes, once) }
 }
 
 export type Outcome = { ok: true; value: unknown } | { ok: false; error: unknown }
 export type Order = 'a-first' | 'b-first'
 
-const settle = (write: () => Promise<unknown>): Promise<Outcome> =>
+export const settle = (write: () => Promise<unknown>): Promise<Outcome> =>
   write().then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }))
 
 export function errorName(error: unknown): string {
@@ -136,11 +139,11 @@ export function errorName(error: unknown): string {
   return error instanceof Error ? error.name : String(error)
 }
 
-interface Context {
+export interface Context<T extends TabGuard = TabGuard> {
   /** Reads what is stored now. */
   kv: KV
-  a: TabGuard
-  b: TabGuard
+  a: T
+  b: T
   order: Order
   out: { a: Outcome; b: Outcome }
   /** What was stored before either tab saved. */
@@ -149,31 +152,42 @@ interface Context {
   failed(o: Outcome, name: string): boolean
 }
 
-interface Seed {
-  hash: string
+export interface Seed {
   meta?: unknown
   backup?: Backup
   legacy?: ReturnType<typeof legacyStorage>
 }
 
-export interface Scenario {
+export interface Scenario<T extends TabGuard = TabGuard> {
   name: string
   /** Tab B's version. */
   b?: Version
   seed(kv: KV): Promise<Seed>
   /** What each tab reads (and plans) before either saves. Returns their writes. */
-  open(a: TabGuard, b: TabGuard, seed: Seed): Promise<{ a: () => Promise<unknown>; b: () => Promise<unknown> }>
-  check(c: Context): Promise<void>
+  open(a: T, b: T, seed: Seed): Promise<{ a: () => Promise<unknown>; b: () => Promise<unknown> }>
+  check(c: Context<T>): Promise<void>
 }
 
-/** Runs one scenario in one order on a fresh store. Resolves to the problems found. */
-export async function runScenario(scenario: Scenario, order: Order, stores: Stores): Promise<string[]> {
+/** Every scenario in both orders, each with a name for the run. */
+export const inBothOrders = <T extends TabGuard>(scenarios: Scenario<T>[]) => scenarios.flatMap((scenario) => [
+  [scenario.name + ' (A saves first)', scenario, 'a-first'] as const,
+  [scenario.name + ' (B saves first)', scenario, 'b-first'] as const,
+])
+
+/**
+ * Runs one scenario in one order, with the tabs `open` returns. A write may be refused with one of
+ * the `expected` errors only. Resolves to the problems found.
+ */
+export async function runTabs<T extends TabGuard>(
+  scenario: Scenario<T>, order: Order, open: (version?: Version) => Promise<T>, expected: RegExp,
+): Promise<string[]> {
   const problems: string[] = []
-  const a = await openTab(stores)
-  const seed = await scenario.seed(a.kv)
-  // B opens after the data was saved, like a tab opened later.
-  const b = await openTab(stores, scenario.b)
+  const a = await open()
+  let b: T | null = null
   try {
+    const seed = await scenario.seed(a.kv)
+    // B opens after the data was saved, like a tab opened later.
+    b = await open(scenario.b)
     let first: (() => Promise<unknown>) | null = null
     const out: Partial<Record<'a' | 'b', Outcome>> = {}
     const held = order === 'a-first' ? 'b' : 'a'
@@ -181,36 +195,36 @@ export async function runScenario(scenario: Scenario, order: Order, stores: Stor
     const release = async () => {
       out[lead] = await settle(first!)
     }
-    const tabs = {
-      a: held === 'a' ? holdFirstWrite(a, release) : a,
-      b: held === 'b' ? holdFirstWrite(b, release) : b,
-    }
-    const writes = await scenario.open(tabs.a, tabs.b, seed)
+    const writes = await scenario.open(
+      held === 'a' ? holdFirstWrite(a, release) : a, held === 'b' ? holdFirstWrite(b, release) : b, seed)
     first = writes[lead]
     out[held] = await settle(writes[held])
     if (!out[lead]) problems.push(`${held.toUpperCase()} never wrote, so the order wasn't tested`)
-    const context: Context = {
+    for (const tab of ['a', 'b'] as const) {
+      const o = out[tab]
+      if (o && !o.ok && !expected.test(errorName(o.error))) {
+        problems.push(`${tab.toUpperCase()} failed unexpectedly: ${errorName(o.error)}: ${(o.error as Error)?.message}`)
+      }
+    }
+    await scenario.check({
       kv: a.kv, a, b, order, seed, out: out as Context['out'],
       want(ok, problem) {
         if (!ok) problems.push(problem)
       },
       failed: (o, name) => !o.ok && errorName(o.error) === name,
-    }
-    for (const tab of ['a', 'b'] as const) {
-      const o = out[tab]
-      if (o && !o.ok && !/^(AdditionError|RepertoireChangedError|StaleDataError)$/.test(errorName(o.error))) {
-        problems.push(`${tab.toUpperCase()} failed unexpectedly: ${errorName(o.error)}: ${(o.error as Error)?.message}`)
-      }
-    }
-    await scenario.check(context)
+    })
   } catch (error) {
     problems.push('Scenario threw: ' + ((error as Error)?.stack ?? String(error)))
   } finally {
     a.close()
-    b.close()
+    b?.close()
   }
   return problems
 }
+
+/** Runs one of the scenarios below on a fresh store. */
+export const runScenario = (scenario: Scenario, order: Order, stores: Stores) =>
+  runTabs(scenario, order, (version) => openTab(stores, version), /^(AdditionError|RepertoireChangedError|StaleDataError)$/)
 
 // ---- reading and writing ------------------------------------------------------------------
 
@@ -233,12 +247,18 @@ async function addAgain(c: Context) {
 
 const games = async (kv: KV, slot = P) => parsePgn((await readText(kv, 'practice', slot)) ?? '').games.length
 const chapters = async (kv: KV, slot = P) => (await readSettings(kv, slot)).chapters
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 async function seedPractice(kv: KV, selected: number[] | null = [0, 1, 2], withSource = false): Promise<Seed> {
   await saveFile(kv, 'practice', P, 'Mine.pgn', STUDY, undefined, withSource ? reduction(STUDY, [0, 1, 2]) : undefined)
   await saveSettings(kv, P, { ...DEFAULT_PRACTICE, chapters: selected })
-  return { hash: hashText(STUDY), meta: await kv.get(slotKey('practice', P, 'meta')) }
+  return { meta: await kv.get(slotKey('practice', P, 'meta')) }
+}
+
+async function seedReduce(kv: KV): Promise<Seed> {
+  await saveFile(kv, 'reduce', R, 'Mine.pgn', STUDY)
+  await saveReduceState(kv, R, review(STUDY))
+  return {}
 }
 
 // ---- the scenarios ------------------------------------------------------------------------
@@ -305,10 +325,10 @@ export const scenarios: Scenario[] = [
   {
     name: 'Reduce save to the practice copy vs an added response',
     seed: (kv) => seedPractice(kv, [0, 1, 2], true),
-    async open(a, b, seed) {
+    async open(a, b) {
       const add = await addition(a.kv)
       const saved: PracticeReduction = { original: { text: STUDY, chapters: [0, 1] }, state: review(STUDY, [FRENCH_E6]) }
-      return { a: add, b: () => saveFile(b.kv, 'practice', P, 'Mine.pgn', TWO, undefined, saved, seed.hash) }
+      return { a: add, b: () => saveFile(b.kv, 'practice', P, 'Mine.pgn', TWO, undefined, saved, HASH) }
     },
     async check(c) {
       if (c.order === 'a-first') {
@@ -330,8 +350,8 @@ export const scenarios: Scenario[] = [
   {
     name: 'Replace (import) vs an added response',
     seed: (kv) => seedPractice(kv),
-    async open(a, b, seed) {
-      return { a: await addition(a.kv), b: () => saveFile(b.kv, 'practice', P, 'Other.pgn', OTHER, undefined, undefined, seed.hash) }
+    async open(a, b) {
+      return { a: await addition(a.kv), b: () => saveFile(b.kv, 'practice', P, 'Other.pgn', OTHER, undefined, undefined, HASH) }
     },
     async check(c) {
       const text = await readText(c.kv, 'practice', P)
@@ -383,11 +403,7 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'Two Reduce tabs switch different moves',
-    async seed(kv) {
-      await saveFile(kv, 'reduce', R, 'Mine.pgn', STUDY)
-      await saveReduceState(kv, R, review(STUDY))
-      return { hash: hashText(STUDY) }
-    },
+    seed: seedReduce,
     async open(a, b) {
       const [one, two] = await Promise.all([readReduceState(a.kv, R), readReduceState(b.kv, R)])
       return {
@@ -406,16 +422,12 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'Reduce autosave vs a replaced file',
-    async seed(kv) {
-      await saveFile(kv, 'reduce', R, 'Mine.pgn', STUDY)
-      await saveReduceState(kv, R, review(STUDY))
-      return { hash: hashText(STUDY) }
-    },
-    async open(a, b, seed) {
+    seed: seedReduce,
+    async open(a, b) {
       const base = await readReduceState(a.kv, R)
       return {
         a: () => saveReduceState(a.kv, R, review(STUDY, [RUY_A6]), base!),
-        b: () => saveFile(b.kv, 'reduce', R, 'New.pgn', OTHER, undefined, undefined, seed.hash),
+        b: () => saveFile(b.kv, 'reduce', R, 'New.pgn', OTHER, undefined, undefined, HASH),
       }
     },
     async check(c) {
@@ -431,7 +443,7 @@ export const scenarios: Scenario[] = [
     name: 'Moving old saved data vs a review saved in another tab',
     async seed(kv) {
       await saveFile(kv, 'reduce', 'w', 'Old.pgn', STUDY)
-      return { hash: hashText(STUDY), legacy: legacyStorage(STUDY, review(STUDY, [RUY_A6])) }
+      return { legacy: legacyStorage(STUDY, review(STUDY, [RUY_A6])) }
     },
     async open(a, b, seed) {
       return {
@@ -527,14 +539,8 @@ export async function keepsLosing(stores: Stores): Promise<string[]> {
   try {
     await seedPractice(a.kv, [0, 1])
     let n = 0
-    const busy: KV = {
-      ...a.kv,
-      get: <T,>(key: string) => a.kv.get<T>(key),
-      async put(entries, options) {
-        await b.kv.put({ [slotKey('practice', P, 'settings')]: { ...DEFAULT_PRACTICE, chapters: [0, 1], volume: ++n } })
-        return a.kv.put(entries, options)
-      },
-    }
+    const busy = beforeWrites(a.kv, () =>
+      b.kv.put({ [slotKey('practice', P, 'settings')]: { ...DEFAULT_PRACTICE, chapters: [0, 1], volume: ++n } }))
     const view = await settingsTab(a.kv)
     const out = await settle(() => saveSettings(busy, P, { ...view.base, chapters: [0, 1, 2] }, view))
     if (out.ok || errorName(out.error) !== 'ConflictError') problems.push('expected a ConflictError, got ' + (out.ok ? 'success' : errorName(out.error)))

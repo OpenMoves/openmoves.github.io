@@ -15,7 +15,7 @@ import { historyBounds, lastDays, rangeOf } from './reviewWindow'
 
 interface Loaded {
   history: AccountHistory
-  bounds: NonNullable<ReturnType<typeof historyBounds>>
+  bounds: GameDates
   /** The ones that count. */
   dates: GameDates
 }

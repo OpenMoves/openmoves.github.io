@@ -20,6 +20,13 @@ export interface Route {
   drill?: true
 }
 
+/** The last part of an address that opens a page's other mode, and the route's name for that mode. */
+const MODES = {
+  reduce: ['practice', 'editPractice'],
+  practice: ['quiz', 'quiz'],
+  games: ['practice', 'drill'],
+} as const
+
 export function parseRoute(hash: string): Route {
   const parts = hash.split('?')[0].replace(/^#\/?/, '').replace(/\/$/, '').split('/')
   if (parts[0] === 'data') return { page: 'data', color: null }
@@ -30,47 +37,28 @@ export function parseRoute(hash: string): Route {
     parts[0] = 'games'
     parts.pop()
   }
-  if (parts[0] === 'games') {
-    const drill = !moved && parts.at(-1) === 'practice'
-    if (drill) parts.pop()
-    const [, side, id, extra] = parts
-    const color = side === 'white' ? 'w' : side === 'black' ? 'b' : null
-    if ((side && !color) || extra != null || (id != null && !validId(id))) return { page: 'games', color: null }
-    return { page: 'games', color, ...(id ? { id } : {}), ...(drill ? { drill: true as const } : {}) }
-  }
-  const editPractice = parts[0] === 'reduce' && parts.length >= 3 && parts.at(-1) === 'practice'
-  if (editPractice) parts.pop()
-  const quiz = parts[0] === 'practice' && parts.length >= 3 && parts.at(-1) === 'quiz'
-  if (quiz) parts.pop()
-  const [page, side, id, extra] = parts
+  const page = parts[0] === 'reduce' || parts[0] === 'games' ? parts[0] : 'practice'
+  const [word, mode] = MODES[page]
+  // Only Review has its other mode without a side too.
+  const on = !moved && parts[0] === page && parts.at(-1) === word && (page === 'games' || parts.length >= 3)
+  if (on) parts.pop()
+  const [, side, id, extra] = parts
   const color = side === 'white' ? 'w' : side === 'black' ? 'b' : null
-  const badPath = extra != null || (id != null && !validId(id))
-  return {
-    page: page === 'reduce' ? 'reduce' : 'practice',
-    color: badPath ? null : color,
-    ...(color && id && !badPath ? { id } : {}),
-    ...(color && editPractice && !badPath ? { editPractice: true as const } : {}),
-    ...(color && quiz && !badPath ? { quiz: true as const } : {}),
-  }
+  const badPath = extra != null || (id != null && !validId(id)) || (!color && (page !== 'games' || !!side))
+  if (badPath) return { page, color: null }
+  return { page, color, ...(id && { id }), ...(on && { [mode]: true }) }
 }
 
 export function routeHref(r: Route): string {
   const slot = `#/${r.page}` + (r.color ? `/${sideSlug(r.color)}${r.id ? `/${r.id}` : ''}` : '')
-  if (r.page === 'games') return slot + (r.drill ? '/practice' : '')
-  if (!r.color) return slot
-  if (r.page === 'reduce') return r.editPractice ? slot + '/practice' : slot
-  return r.quiz ? slot + '/quiz' : slot
+  if (r.page === 'data' || (!r.color && r.page !== 'games')) return slot
+  const [word, mode] = MODES[r.page]
+  return r[mode] ? `${slot}/${word}` : slot
 }
 
-const listeners = new Set<() => void>()
-
 function subscribe(cb: () => void): () => void {
-  listeners.add(cb)
   window.addEventListener('hashchange', cb)
-  return () => {
-    listeners.delete(cb)
-    window.removeEventListener('hashchange', cb)
-  }
+  return () => window.removeEventListener('hashchange', cb)
 }
 
 export function navigate(r: Route, { replace = false } = {}): void {
@@ -78,7 +66,8 @@ export function navigate(r: Route, { replace = false } = {}): void {
   if (location.hash === href) return
   if (replace) {
     history.replaceState(history.state, '', href)
-    for (const cb of listeners) cb()
+    // The browser only says so itself for a new history entry.
+    window.dispatchEvent(new Event('hashchange'))
   } else {
     location.hash = href
   }

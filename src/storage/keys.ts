@@ -2,7 +2,12 @@ import type { Color } from '../pgn/types'
 
 export type Tool = 'reduce' | 'practice'
 export const PRACTICE_DEFAULTS_KEY = 'practice/defaults'
-export type Part = 'meta' | 'text' | 'original' | 'state' | 'draft' | 'settings' | 'progress' | 'summary'
+/** What is kept of a repertoire, each part under its own key (see slots.ts). */
+export const PARTS = {
+  reduce: ['meta', 'text', 'state'],
+  practice: ['meta', 'text', 'original', 'state', 'draft', 'settings', 'progress', 'summary'],
+} as const
+export type Part = (typeof PARTS)['practice'][number]
 
 /** Files saved before the library was introduced have no id. Keep their keys and URLs intact. */
 export interface Slot {
@@ -28,12 +33,11 @@ export function slotKey(tool: Tool, slot: Slot | Color, part: Part): string {
   return [tool, sideSlug(color), id, part].filter(Boolean).join('/')
 }
 
+const SLOT_KEY = new RegExp(`^(reduce|practice)/(white|black)/(?:([a-f0-9]{16})/)?(${PARTS.practice.join('|')})$`)
+
 export function parseSlotKey(key: string): { tool: Tool; slot: Slot; part: Part } | null {
-  const match = /^(reduce|practice)\/(white|black)\/(?:([^/]+)\/)?(meta|text|original|state|draft|settings|progress|summary)$/.exec(
-    key,
-  )
+  const match = SLOT_KEY.exec(key)
   if (!match) return null
   const [, tool, side, id, part] = match
-  if (id && !validId(id)) return null
   return { tool: tool as Tool, slot: { color: side === 'white' ? 'w' : 'b', id }, part: part as Part }
 }

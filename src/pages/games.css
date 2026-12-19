@@ -21,15 +21,12 @@
   gap: 0.7rem;
   scroll-margin-block: 0.75rem;
 }
-.review-stage > :is(.game-results, .comparison-mode) {
+.review-stage > .game-results {
   min-width: 0;
 }
 /* Both names fit the narrowest left column. */
 .comparison-mode .mantine-SegmentedControl-label {
   padding-inline: 0.35rem;
-}
-.review-stage > p {
-  margin: 0;
 }
 .review-notices {
   display: grid;
@@ -40,14 +37,6 @@
   margin: 0;
 }
 /* Announces new warnings and errors wherever they are shown. */
-.review-live {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 .review-warning {
   display: flex;
   flex-wrap: wrap;
@@ -182,9 +171,6 @@
 .pgn-card > .game-summary > .check {
   flex: 1;
   min-width: 0;
-}
-.pgn-name {
-  overflow-wrap: anywhere;
 }
 .pgn-name > span {
   display: block;
@@ -337,10 +323,6 @@
 .ctx-move {
   background: var(--surface-2);
 }
-.add-response {
-  border-top: 1px solid var(--border);
-  padding-top: 0.7rem;
-}
 .add-response form {
   display: grid;
   gap: 0.55rem;
@@ -352,7 +334,4 @@
   padding: 0;
   display: grid;
   gap: 0.1rem;
-}
-.add-response p {
-  margin: 0.45rem 0 0;
 }

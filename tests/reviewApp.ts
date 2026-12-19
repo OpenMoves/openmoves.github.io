@@ -6,6 +6,7 @@
 // `?variant=changed` adds one more game with unreadable moves for SynthA.
 
 import { Chess } from 'chess.js'
+import { UciWorker } from './pageFakes'
 
 const variant = new URLSearchParams(location.search).get('variant') ?? 'base'
 const harness = window as unknown as {
@@ -115,41 +116,20 @@ window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 // Opponent deviations score your moves at depth 12, apart from Reduce and Evaluation (18): there,
 // a move that isn't the engine's choice scores well below it, so there are mistakes to show.
 
-class ScriptedStockfish {
-  onmessage: ((event: { data: string }) => void) | null = null
-  onerror: (() => void) | null = null
-  private fen = ''
-  private multipv = 1
-  private closed = false
-  constructor(readonly url: string) {}
-  postMessage(cmd: string) {
-    setTimeout(() => this.handle(cmd), 2)
-  }
-  terminate() {
-    this.closed = true
-  }
-  private say(text: string) {
-    if (!this.closed) this.onmessage?.({ data: text })
-  }
-  private handle(cmd: string) {
-    if (cmd === 'uci') this.say('id name ScriptedFish 1\nuciok')
-    else if (cmd === 'isready') this.say('readyok')
-    else if (cmd.startsWith('setoption name MultiPV value ')) this.multipv = Number(cmd.split(' ').at(-1))
-    else if (cmd.startsWith('position fen ')) this.fen = cmd.slice('position fen '.length).split(' moves ')[0]
-    else if (cmd.startsWith('go ')) {
-      harness.__searches.push(cmd)
-      const depth = Number(/depth (\d+)/.exec(cmd)?.[1] ?? 12)
-      const legalMoves = new Chess(this.fen).moves({ verbose: true }).map((m) => m.from + m.to + (m.promotion ?? ''))
-      const asked = /searchmoves (.*)$/.exec(cmd)?.[1].split(' ') ?? legalMoves.slice(0, this.multipv)
-      if (!asked.length) {
-        this.say('info depth 0 score mate 0')
-        this.say('bestmove (none)')
-        return
-      }
-      const top = depth === 12 && cmd.includes(' searchmoves ') ? -90 : 30
-      asked.forEach((m, i) => this.say(`info depth ${depth} seldepth ${depth} multipv ${i + 1} score cp ${top - i * 60} nodes 1 pv ${m}`))
-      this.say('bestmove ' + asked[0])
+class ScriptedStockfish extends UciWorker {
+  protected go(cmd: string) {
+    harness.__searches.push(cmd)
+    const depth = Number(/depth (\d+)/.exec(cmd)?.[1] ?? 12)
+    const asked = /searchmoves (.*)$/.exec(cmd)?.[1].split(' ') ??
+      new Chess(this.fen).moves({ verbose: true }).slice(0, this.multipv).map((m) => m.lan)
+    if (!asked.length) {
+      this.say('info depth 0 score mate 0')
+      this.say('bestmove (none)')
+      return
     }
+    const top = depth === 12 && cmd.includes(' searchmoves ') ? -90 : 30
+    asked.forEach((m, i) => this.say(`info depth ${depth} seldepth ${depth} multipv ${i + 1} score cp ${top - i * 60} nodes 1 pv ${m}`))
+    this.say('bestmove ' + asked[0])
   }
 }
 Object.defineProperty(window, 'Worker', { value: ScriptedStockfish })

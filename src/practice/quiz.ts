@@ -1,7 +1,7 @@
 // Practice: a random quiz over the positions in the selected repertoire and scope.
 // It reads the same deck as Study but never touches the spaced-repetition schedule.
 
-import { uciOf, type PNode, type RNode } from '../repertoire'
+import { preparedReplies, uciOf, type PNode, type RNode } from '../repertoire'
 import type { Exercise } from './deck'
 
 export interface QuizPosition {
@@ -35,7 +35,7 @@ export function quizPositions(deck: readonly Exercise[]): QuizPosition[] {
     const scoped = quiz.items.map((item) => item.move)
     const moves = new Set(scoped.map(uciOf))
     // Moves from other chapters are still prepared replies here.
-    const others = quiz.position.moves.filter((m) => m.enabled && !!m.from && !moves.has(uciOf(m)))
+    const others = preparedReplies(quiz.position).filter((m) => !moves.has(uciOf(m)))
     quiz.accepted = [...scoped, ...others]
   }
   return [...found.values()]
@@ -70,12 +70,8 @@ export function quizRound(keys: readonly string[], random: Random = Math.random,
 
 /** First-try results of a round. A position counts once, even after retries. */
 export function quizTally(order: readonly string[], results: Readonly<Record<string, QuizResult>>) {
-  let correct = 0
-  let missed = 0
-  for (const key of order) {
-    if (results[key] === 'correct') correct++
-    else if (results[key] === 'missed') missed++
-  }
+  const correct = order.filter((key) => results[key] === 'correct').length
+  const missed = missedKeys(order, results).length
   return { correct, missed, left: order.length - correct - missed }
 }
 

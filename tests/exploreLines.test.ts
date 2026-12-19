@@ -2,19 +2,17 @@ import { Chess } from 'chess.js'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import type { MoveNode } from '../src/pgn/types'
 import { moveTree, placeAfter } from '../src/practice/ExploreLines'
 import { stillToAsk } from '../src/practice/session'
 import { answer } from '../src/practice/srs'
-import { buildRepertoire, type PNode, type RNode } from '../src/repertoire'
+import type { PNode, RNode } from '../src/repertoire'
+import { repertoire } from './books'
 
-const rep = buildRepertoire(
-  parsePgn(`[Event "One"]
+const rep = repertoire(`[Event "One"]
 1.d4 d5 (1...Nf6 2.Bf4 {Same setup.} e6 (2...g6 3.Nc3 d5) (2...c5)) (1...e6 2.Bf4 d6 (2...c5 3.e3) 3.e3) 2.Bf4!? Nf6 3.e3 *
 [Event "Two"]
-1.d4 (1.c4) f5 2.Nc3 *`).games,
-)
+1.d4 (1.c4) f5 2.Nc3 *`)
 const root = (chapter: number) => rep.nodeOf.get(rep.games[chapter].root)!.pos
 type Hides = (move: RNode) => boolean
 const html = (root: MoveNode, hides?: Hides) => renderToStaticMarkup(createElement('div', null, moveTree(rep, root, hides)))

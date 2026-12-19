@@ -16,25 +16,16 @@ import type { Score } from '../src/engine/uci'
 import { BoardPanel, lineMoves } from '../src/ui/Evaluation'
 import { Theme } from '../src/ui/theme'
 import '../src/styles.css'
-import { check, waitFor as poll } from './pageKit'
+import { fenAfter } from './pageFakes'
+import { check, driver, log, report, sleep, waitFor as poll } from './pageKit'
 
 const waitFor = (test: () => unknown, message: string | (() => string), ms: number) => poll(test, message, ms, 50)
 
 const DEPTH = 14
-const fenAfter = (sans: string[]) => {
-  const chess = new Chess()
-  for (const san of sans) chess.move(san)
-  return chess.fen()
-}
 const RUY = fenAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5']) // Black to move
 const ITALIAN = fenAfter(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5']) // White to move
 const MATE = fenAfter(['e4', 'f6', 'd4', 'g5']) // 3.Qh5#
 const OVER = fenAfter(['e4', 'f6', 'd4', 'g5', 'Qh5#'])
-
-const log = (line: string) => {
-  console.info(line)
-  document.querySelector('#log')!.textContent += line + '\n'
-}
 
 /** White's view, mates beyond any score. */
 const value = (s: Score) => s.mate !== undefined ? (s.mate > 0 ? 1e6 - s.mate : -1e6 - s.mate) : s.cp!
@@ -80,7 +71,7 @@ function Harness() {
 }
 
 const metrics: Record<string, unknown>[] = []
-;(window as unknown as { __metrics: unknown }).__metrics = metrics
+driver.__metrics = metrics
 
 async function run() {
   const inside = analysis as unknown as { watched: Map<string, number>; watchedLines: Map<string, unknown> }
@@ -107,7 +98,7 @@ async function run() {
 
   // Off: the switch only, and no engine.
   check(!toggle().checked && !document.querySelector('.engine-lines'), 'Not off at first')
-  await new Promise((resolve) => setTimeout(resolve, 400))
+  await sleep(400)
   check(analysis.status === 'off', 'The engine started while off: ' + analysis.status)
 
   // On: three legal lines for the position, best first, and the score of the first.
@@ -181,13 +172,4 @@ async function run() {
   metrics.push({ releasedAfterUnmount: Math.round(performance.now() - gone) })
 }
 
-const output = document.querySelector('#result')!
-run().then(
-  () => {
-    document.title = output.textContent = 'PASS — Stockfish lines with the real engine'
-  },
-  (error: Error) => {
-    document.title = output.textContent = `FAIL — ${error.message}`
-    console.error(error)
-  },
-)
+report(run(), 'Stockfish lines with the real engine')

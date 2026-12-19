@@ -1,18 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { makeBackup, restoreBackup, summarizeBackup } from '../src/storage/backup'
 import { memoryKV } from '../src/storage/kv'
+import { fakeLocal } from './fakeLocal'
 
 function setup() {
-  const values = new Map<string, string>()
-  const storage = {
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => { values.set(key, value) },
-    removeItem: (key: string) => { values.delete(key) },
-    key: (i: number) => [...values.keys()][i] ?? null,
-    get length() { return values.size },
-  }
+  const storage = fakeLocal()
   vi.stubGlobal('localStorage', storage)
-  return { values, storage }
+  return { values: storage.map, storage }
 }
 
 afterEach(() => {

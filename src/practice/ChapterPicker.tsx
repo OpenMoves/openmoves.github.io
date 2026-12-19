@@ -9,11 +9,11 @@ export function ChapterPicker({ titles, value, onChange }: {
 }) {
   const id = useId()
   // Used when the list closes, so that ticking several doesn't restart the session each time.
-  const [draft, setDraft] = useState<{ picked: number[] | null } | null>(null)
-  const picked = draft ? draft.picked : value
+  const [draft, setDraft] = useState<number[] | null>()
+  const picked = draft === undefined ? value : draft
   const toggle = (i: number) => {
     const next = titles.map((_, j) => j).filter((j) => (!picked || picked.includes(j)) !== (j === i))
-    setDraft({ picked: next.length === titles.length ? null : next })
+    setDraft(next.length === titles.length ? null : next)
   }
   const summary = !picked ? `All ${titles.length}`
     : !picked.length ? 'None'
@@ -27,12 +27,12 @@ export function ChapterPicker({ titles, value, onChange }: {
       <div id={id} popover="auto" className="menu chapter-list" role="group" aria-labelledby={id + '-label'}
         style={{ positionAnchor: '--' + id } as CSSProperties}
         onBeforeToggle={(e) => {
-          if (e.newState === 'open') return setDraft({ picked: value })
-          setDraft(null)
+          if (e.newState === 'open') return setDraft(value)
+          setDraft(undefined)
           if (String(picked) !== String(value)) onChange(picked)
         }}>
         <Checkbox className="chapter-all" label="All chapters" checked={!picked} indeterminate={!!picked?.length}
-          onChange={() => setDraft({ picked: picked ? null : [] })} />
+          onChange={() => setDraft(picked ? null : [])} />
         {titles.map((title, i) => (
           <Checkbox key={i} label={title} checked={!picked || picked.includes(i)} onChange={() => toggle(i)} />
         ))}

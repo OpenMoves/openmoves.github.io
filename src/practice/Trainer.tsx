@@ -5,22 +5,21 @@ import type { Move } from 'chess.js'
 import { arrow, TrainingBoard, type BoardProps } from '../board/TrainingBoard'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
-import { uciOf, type Repertoire, type RNode } from '../repertoire'
+import { preparedReplies, uciOf, type Repertoire, type RNode } from '../repertoire'
 import { store, type PracticeSettings } from '../storage/slots'
-import { Footer } from '../ui/Chrome'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { moveText, sideName, timeAgo } from '../ui/format'
 import { Dialog } from '../ui/Dialog'
 import { ProgressBar } from '../ui/ProgressBar'
 import { NextButton, usePageKeys } from '../ui/NextButton'
 import { useAutoAdvance } from './useAutoAdvance'
-import { moreReview, nextInSession, positionSession, reviewFinished, sessionProgress, stillToAsk, type Session } from './session'
+import { moreReview, nextInSession, positionReplies, reviewFinished, sessionProgress, stillToAsk, type Session } from './session'
 import type { Exercise } from './deck'
 import { comparisonKind, findConfusion } from './confusion'
 import { MovePath, MovesCard, useExplore } from './ExploreLines'
 import { isPaired, keepReviewPick, withinComparisonLimit } from './pairedReview'
 import { PositionComparison } from './PositionComparison'
-import { StudyHeader, StudySide } from './StudyParts'
+import { StudyPage } from './StudyParts'
 import { positionBefore } from './lines'
 import { questionNotes } from './notes'
 import {
@@ -32,7 +31,7 @@ import {
   revealAfterMiss,
   reviewStart,
 } from './playback'
-import { playFor, unlockFor } from './sound'
+import { playFor } from './sound'
 import { fromGames, moveStatus, type Attempt, type Outcome, type Progress } from './srs'
 
 interface Props {
@@ -76,25 +75,21 @@ export function Trainer({
 
   // Changing filters during Learn can open up more new moves. Keep the
   // original progress snapshot so due cards never enter and retries stay eligible.
-  const [start] = useState({ progress })
+  const [before] = useState(progress)
   // A review that runs out goes on with the moves due now that it hasn't asked yet.
-  const [more, setMore] = useState<Exercise[]>([])
-  const session = useMemo(() => {
-    const base = initialSession.mode !== 'learn' ? initialSession
-      : { ...initialSession, items: deck.filter(({ key }) => !start.progress[key] && !fromGames(progress[key])) }
-    return more.length ? { ...base, items: [...base.items, ...more] } : base
-  }, [initialSession, deck, progress, start, more])
+  const [items, setItems] = useState(initialSession.items)
+  const session = useMemo(() => ({
+    ...initialSession,
+    items: initialSession.mode === 'learn' ? deck.filter(({ key }) => !before[key] && !fromGames(progress[key])) : items,
+  }), [initialSession, deck, progress, before, items])
 
-  const replies = useRef(new Map<string, string>())
-  const [round, setRound] = useState(() => {
-    const pick = nextInSession(session, deck, progress, [], null, settings, Date.now())
-    return {
-      pick,
-      id: 0,
-      from: pick.item ? reviewStart(pick.item, null, settings.replayScope) : null,
-      changes: pick.item ? deviationPlies(pick.item, new Map()) : new Set<number>(),
-    }
-  })
+  const [seenReplies] = useState(() => new Map<string, string>())
+  const [round, setRound] = useState(() => ({
+    id: 0,
+    pick: nextInSession(session, deck, progress, [], null, settings, Date.now()),
+    /** The question just answered. */
+    solved: null as Exercise | null,
+  }))
   const { item, compareWith } = round.pick
   const partner = compareWith ?? round.pick.pending?.second
   const paired = useMemo(
@@ -109,36 +104,29 @@ export function Trainer({
     [item, partner, round.pick, settings.comparePositions, settings.compareSquares, settings.compareMoveOrders],
   )
   const [history, setHistory] = useState<Attempt[]>([])
-  const { completed } = sessionProgress(session, history)
-  const later = useMemo(
-    () => stillToAsk(deck, progress, Date.now(), sessionProgress(session, history).remaining),
-    [deck, progress, session, history],
-  )
+  const { remaining, completed } = useMemo(() => sessionProgress(session, history), [session, history])
+  const later = useMemo(() => stillToAsk(deck, progress, Date.now(), remaining), [deck, progress, remaining])
 
   const advance = (solved: Exercise | null = null) => {
     const now = Date.now()
     let pick = nextInSession(session, deck, progress, history, round.pick, settings, now)
-    if (!pick.item && session.mode === 'review' && !session.replies) {
+    if (!pick.item && session.mode === 'review') {
       // No stop between rounds. Moves asked in this review, including misses, wait for the next one.
       const batch = moreReview(deck, progress, now, new Set(history.map((a) => a.item.key)))
       if (batch.length) {
-        setMore([...more, ...batch])
-        pick = nextInSession({ ...session, items: [...session.items, ...batch] }, deck, progress, history, round.pick, settings, now)
+        const items = [...session.items, ...batch]
+        setItems(items)
+        pick = nextInSession({ ...session, items }, deck, progress, history, round.pick, settings, now)
       }
     }
-    setRound({
-      pick,
-      id: round.id + 1,
-      from: pick.item ? reviewStart(pick.item, solved, settings.replayScope) : null,
-      changes: pick.item ? deviationPlies(pick.item, replies.current) : new Set<number>(),
-    })
+    setRound({ id: round.id + 1, pick, solved })
   }
 
   // Narrowing depth or chapters can remove the current question, and so can finding the move in
   // your games. That happens only before it is answered.
   const known = session.mode === 'learn' && !!item && fromGames(progress[item.key])
   const adjust = useEffectEvent(() => {
-    if (!item || session.replies || (deck.includes(item) && !known && !round.pick.pending && !compareWith)) return
+    if (!item || (deck.includes(item) && !known && !round.pick.pending && !compareWith)) return
     const pick = !known && keepReviewPick(deck, round.pick)
     if (pick) setRound({ ...round, pick })
     else advance()
@@ -159,7 +147,6 @@ export function Trainer({
   }, [item, session, completed, leaving, onExit])
 
   const miss = (key: string, playedUci?: string) => {
-    if (session.replies) return false
     const target = key === item?.key ? item : deck.find((p) => p.key === key)
     // Detect move orders for inline feedback even if the player skips those pairs.
     const other =
@@ -173,16 +160,12 @@ export function Trainer({
 
   const finish = (item: Exercise, outcome: Outcome) => {
     // Misses are recorded immediately on the first error or hint.
-    if (!session.replies && outcome !== 'wrong') onAnswer(item.key, outcome)
+    if (outcome !== 'wrong') onAnswer(item.key, outcome)
     setHistory((recent) => [{ item, outcome }, ...recent])
   }
 
   return (
-    <div
-      className="trainer"
-      onPointerDownCapture={() => unlockFor(settings)}
-    >
-      <StudyHeader doc={doc} settings={settings} onSettings={onSettings} onNavigate={follow} />
+    <StudyPage doc={doc} settings={settings} onSettings={onSettings} onNavigate={follow} onMode={onPractice} cards={children}>
       {leaving && (
         <LeaveSession
           {...leaving}
@@ -191,36 +174,27 @@ export function Trainer({
           onRetry={() => leave(leaving.href)}
         />
       )}
-
-      <main className="drill-grid">
-        {item ? (
-          <Question
-            key={round.id}
-            paused={!!leaving}
-            item={item}
-            retry={session.mode === 'learn' && history.some((a) => a.item.key === item.key)}
-            replayFrom={round.from}
-            changes={round.changes}
-            paired={paired}
-            compareWith={paired ? compareWith : undefined}
-            color={color}
-            rep={doc.rep}
-            later={later}
-            replies={session.replies}
-            settings={settings}
-            progress={progress}
-            onReply={(key, uci) => replies.current.set(key, uci)}
-            onMiss={miss}
-            onFinish={(outcome) => finish(item, outcome)}
-            onNext={() => advance(item)}
-          />
-        ) : null}
-        <StudySide doc={doc} practice={false} onMode={(practice) => practice && onPractice()}>
-          {children}
-        </StudySide>
-      </main>
-      <Footer />
-    </div>
+      {item && (
+        <Question
+          key={round.id}
+          paused={!!leaving}
+          item={item}
+          retry={session.mode === 'learn' && history.some((a) => a.item.key === item.key)}
+          solved={round.solved}
+          seenReplies={seenReplies}
+          paired={paired}
+          compareWith={paired ? compareWith : undefined}
+          color={color}
+          rep={doc.rep}
+          later={later}
+          settings={settings}
+          progress={progress}
+          onMiss={miss}
+          onFinish={(outcome) => finish(item, outcome)}
+          onNext={() => advance(item)}
+        />
+      )}
+    </StudyPage>
   )
 }
 
@@ -311,21 +285,15 @@ interface AnalysisProps {
 // Share the trainer's move handling, hints, replay and note timing. There is
 // deliberately no progress or scheduling callback on an analysis board.
 export function AnalysisTurn(props: AnalysisProps) {
-  const session = useMemo(() => positionSession(props.prepared), [props.prepared])
+  const replies = useMemo(() => positionReplies(props.prepared), [props.prepared])
   return (
     <Question
       analysis={props}
-      item={session.items[0]}
-      replies={session.replies}
-      replayFrom={null}
-      changes={new Set()}
-      retry={false}
-      paired={false}
+      item={replies[0]}
+      replies={replies}
       color={props.color}
-      rep={null}
       settings={props.settings}
       progress={{}}
-      onReply={() => {}}
       onMiss={() => false}
       onFinish={() => {}}
       onNext={props.onNext}
@@ -335,22 +303,24 @@ export function AnalysisTurn(props: AnalysisProps) {
 
 interface QuestionProps {
   paused?: boolean
+  /** Review's questions, with every prepared reply in `replies`. */
   analysis?: AnalysisProps
+  replies?: Exercise[]
   item: Exercise
-  retry: boolean
-  replayFrom: number | null
-  changes: ReadonlySet<number>
-  paired: boolean
+  retry?: boolean
+  /** The question before this one: the replay goes on from there if it can. */
+  solved?: Exercise | null
+  /** The opponent's reply last seen in each position, from question to question. */
+  seenReplies?: Map<string, string>
+  paired?: boolean
   compareWith?: Exercise
   color: Color
   /** The repertoire to look around in. Review's questions have none. */
-  rep: Repertoire | null
+  rep?: Repertoire
   /** The cards still to be asked, which aren't shown while looking around. */
   later?: ReadonlySet<string>
-  replies?: Exercise[]
   settings: PracticeSettings
   progress: Progress
-  onReply(key: string, uci: string): void
   onMiss(key: string, playedUci?: string): boolean
   onFinish(outcome: Outcome): void
   onNext(): void
@@ -365,19 +335,18 @@ interface Flash {
 function Question({
   paused = false,
   analysis,
+  replies,
   item: target,
   retry,
-  replayFrom,
-  changes,
+  solved = null,
+  seenReplies = new Map(),
   paired,
   compareWith,
   color,
   rep,
   later,
-  replies,
   settings,
   progress,
-  onReply,
   onMiss,
   onFinish,
   onNext,
@@ -388,12 +357,14 @@ function Question({
   const chapter = rep && rep.titles.length > 1 ? rep.titles[item.chapter] : null
   const { line } = item
   const [status] = useState(() => moveStatus(progress[item.key], Date.now()))
-  const [turns] = useState(() => planTurns(item, status === 'new', replayFrom, rep ? settings : { newMoveStart: 'skip' }))
+  const [turns] = useState(() =>
+    planTurns(item, status === 'new', reviewStart(item, solved, settings.replayScope), rep ? settings : { newMoveStart: 'skip' }))
+  const [changes] = useState(() => deviationPlies(item, seenReplies))
   const [index, setIndex] = useState(0)
   const turn = turns[index]
   const { ply, position, move } = answer ?? turn
   const warmingUp = ply < item.ply
-  const guided = !replies && !warmingUp && status === 'new' && settings.showNew
+  const guided = !analysis && !warmingUp && status === 'new' && settings.showNew
   const [requestedHint, setRequestedHint] = useState(0)
   const hint = guided ? 2 : requestedHint
   const [mistakes, setMistakes] = useState(0)
@@ -431,7 +402,7 @@ function Question({
     const before = positionBefore(line, i)
     if (item.opponentForks.has(before)) {
       const uci = uciOf(step)
-      if (uci) onReply(before.key, uci)
+      if (uci) seenReplies.set(before.key, uci)
     }
     playFor(settings, step.san)
   })
@@ -466,8 +437,8 @@ function Question({
     if (compareWith && !comparing) setComparing(true)
     else onNext()
   }
-  const notes = done || showing ? questionNotes({ ...item, ply, move }, replies ? null : settings.chapters) : []
-  const continuation = analysis && done && move.pos.moves.some((m) => m.enabled && m.from) ? move : undefined
+  const notes = done || showing ? questionNotes({ ...item, ply, move }, analysis ? null : settings.chapters) : []
+  const continuation = analysis && done && preparedReplies(move.pos).length ? move : undefined
   const explanation = notes.map((note) => note.text).join(' ')
   const delay = done && !continuation && !holdPosition && !viewingComparison && settings.autoNext === true
     ? nextDelay(settings.advanceDelay, done === 'right', explanation)
@@ -565,6 +536,8 @@ function Question({
   else if (feedback) heading = feedback.other ? 'Try another move' : 'Try again'
   const reason = warmingUp ? 'recall' : paired ? 'due' : status
 
+  // After the answer any move can be tried, for both sides.
+  const free = !!(done && rep)
   const board = (
     <TrainingBoard
       settings={settings}
@@ -573,8 +546,8 @@ function Question({
       fen={fen}
       last={last}
       speed={changed ? speed * 0.7 : playback ? speed : 1}
-      enabled={!busy || !!(done && rep)}
-      playBoth={!!(done && rep)}
+      enabled={!busy || free}
+      playBoth={free}
       arrows={analysis?.arrows === null ? null : busy ? undefined : reviewing ? analysis.arrows : hint === 2 ? [arrow(move, 'green')] : undefined}
       mark={mark}
       onPlay={done ? explore.play : play}
@@ -584,7 +557,7 @@ function Question({
   const route = (
     <>
       <span ref={path}>
-        {replies && ply > 0 && 'Repertoire line · '}
+        {analysis && ply > 0 && 'Repertoire line · '}
         {replay == null || looking ? explore.path : <MovePath steps={line.moves.slice(0, replay)} />}
       </span>
       {canReplay && !looking && (
@@ -610,7 +583,7 @@ function Question({
       <Heading className={done ? 'learned-text' : undefined}>{heading}</Heading>
       {done ? (
         <>
-          {done === 'right' && !replies && <p className="muted">Next review {timeAgo(progress[item.key].due)}.</p>}
+          {done === 'right' && !analysis && <p className="muted">Next review {timeAgo(progress[item.key].due)}.</p>}
           {explanation && <PgnNotes notes={notes} />}
           {!analysis && nextButton}
         </>
@@ -644,17 +617,7 @@ function Question({
     <section className="card drill-task" aria-live="polite">
       <div className="drill-context">
         <span className={`badge reason-${reason}`}>
-          {replies
-            ? 'From your game · Unscored'
-            : warmingUp
-              ? 'Warm-up'
-              : reason === 'new'
-                ? 'New'
-                : reason === 'due'
-                  ? retry
-                    ? 'Retry'
-                    : 'Review'
-                  : 'Extra review'}
+          {{ recall: 'Warm-up', new: 'New', due: retry ? 'Retry' : 'Review', learned: 'Extra review' }[reason]}
         </span>
         {warmingUp && (
           <span>

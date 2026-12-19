@@ -2,35 +2,25 @@
 // The parser now keeps a written main line first when a variation that repeats its move
 // reached the position earlier, so such files number differently in memory. Reviews
 // saved before that change must keep their switches on the same moves.
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { hashText } from '../src/doc'
-import { openPracticeReduction, openReduce, reductionState, type Opened } from '../src/pages/actions'
-import { parsePgn } from '../src/pgn/parse'
-import { buildRepertoire, savedIds, setMove, type Repertoire } from '../src/repertoire'
-import * as router from '../src/router'
+import { openPracticeReduction, openReduce, reductionState } from '../src/pages/actions'
+import { savedIds, setMove, type Repertoire } from '../src/repertoire'
 import { newSlot } from '../src/storage/keys'
-import { memoryKV } from '../src/storage/kv'
 import * as slots from '../src/storage/slots'
-import * as dialogs from '../src/ui/dialogs'
+import { repertoire } from './books'
+import { off, opened, useMemoryStore } from './reduceDocs'
 
 const repeated = '1.e4 e5 (1...e5 2.Nf3) (1...c5) 2.Nc3 *'
 // The 7f3364c tree was e4 → e5 → [Nf3, Nc3], c5: in preorder start 0, e4 1, e5 2, Nf3 3,
 // Nc3 4, c5 5. Every position is different, so position ids are the same numbers.
 const release = { e5: 2, Nf3: 3, Nc3: 4 }
 
-function opened<T extends object>(result: Opened<T>): T {
-  if (!result) throw new Error('Missing repertoire')
-  if ('error' in result) throw new Error(String(result.error))
-  return result
-}
-
 function at(rep: Repertoire, ...path: string[]) {
   let n = rep.roots[0]
   for (const san of path) n = n.children.find((c) => c.san === san)!
   return n
 }
-
-const off = (rep: Repertoire) => rep.nodes.filter((n) => !n.enabled).map((n) => n.san)
 
 function releaseState(overrides: Partial<slots.ReduceState> = {}): slots.ReduceState {
   return {
@@ -50,15 +40,10 @@ function releaseState(overrides: Partial<slots.ReduceState> = {}): slots.ReduceS
 }
 
 describe('saved review ids', () => {
-  beforeEach(() => {
-    vi.spyOn(slots, 'store').mockReturnValue(memoryKV(true))
-    vi.spyOn(router, 'navigate').mockImplementation(() => {})
-    vi.spyOn(dialogs, 'ask').mockResolvedValue('update')
-  })
-  afterEach(() => vi.restoreAllMocks())
+  useMemoryStore()
 
   it('number a reordered tree as the release did and leave other trees alone', () => {
-    const rep = buildRepertoire(parsePgn(repeated).games)
+    const rep = repertoire(repeated)
     expect(rep.nodes.map((n) => n.san)).toEqual(['', 'e4', 'e5', 'Nc3', 'Nf3', 'c5'])
     const ids = savedIds(rep)!
     expect(ids.nodes.map((n) => n.san)).toEqual(['', 'e4', 'e5', 'Nf3', 'Nc3', 'c5'])
@@ -66,9 +51,9 @@ describe('saved review ids', () => {
     expect(ids.positions).toEqual(ids.nodes.map((n) => n.pos))
     expect(ids.position[at(rep, 'e4', 'e5', 'Nf3').pos.id]).toBe(release.Nf3)
     expect(savedIds(rep)).toBe(ids)
-    expect(savedIds(buildRepertoire(parsePgn('1.e4 e5 (1...c5) 2.Nf3 *').games))).toBeNull()
+    expect(savedIds(repertoire('1.e4 e5 (1...c5) 2.Nf3 *'))).toBeNull()
     // A move written after the reorder keeps its written place too.
-    const later = buildRepertoire(parsePgn('1.e4 e5 (1...e5 2.Nf3) 2.Nc3 (2.Bc4) *').games)
+    const later = repertoire('1.e4 e5 (1...e5 2.Nf3) 2.Nc3 (2.Bc4) *')
     expect(later.nodes.map((n) => n.san)).toEqual(['', 'e4', 'e5', 'Nc3', 'Nf3', 'Bc4'])
     const laterIds = savedIds(later)!
     expect(laterIds.nodes.map((n) => n.san)).toEqual(['', 'e4', 'e5', 'Nf3', 'Nc3', 'Bc4'])
@@ -77,7 +62,7 @@ describe('saved review ids', () => {
   })
 
   it('number games merged into one tree in written order, game by game', () => {
-    const rep = buildRepertoire(parsePgn('1.e4 e5 2.Nf3 *\n\n1.e4 e5 (1...e5 2.Bc4) 2.Nc3 *').games)
+    const rep = repertoire('1.e4 e5 2.Nf3 *\n\n1.e4 e5 (1...e5 2.Bc4) 2.Nc3 *')
     expect(rep.nodes.map((n) => n.san)).toEqual(['', 'e4', 'e5', 'Nf3', 'Nc3', 'Bc4'])
     expect(savedIds(rep)!.nodes.map((n) => n.san)).toEqual(['', 'e4', 'e5', 'Nf3', 'Bc4', 'Nc3'])
   })

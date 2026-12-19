@@ -1,18 +1,12 @@
 // Open /tests/browser.html on the Vite dev server. Only the test document
 // gets these storage overrides, before any application modules load.
-import { check, waitFor as poll } from './pageKit'
+import { button, check, choose, frame, refuseStorage, report, sleep, type, waitFor as poll } from './pageKit'
 
 const waitFor = (test: () => unknown, message: string) => poll(test, message, 5000, 16)
 
-function button(label: string, scope: Element = document.querySelector('#root')!) {
-  const found = Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
-  check(found instanceof HTMLButtonElement, `Missing button ${label}`)
-  return found
-}
-
 /** A button, or a link styled as one (the repertoire page's ways out are links). */
-function control(label: string, scope: Element = document.querySelector('#root')!) {
-  const found = Array.from(scope.querySelectorAll<HTMLElement>('button, a.btn')).find((b) => b.textContent?.trim() === label)
+function control(label: string) {
+  const found = Array.from(document.querySelectorAll<HTMLElement>('button, a.btn')).find((b) => b.textContent?.trim() === label)
   check(found instanceof HTMLElement, `Missing control ${label}`)
   return found
 }
@@ -41,22 +35,14 @@ function checkTools(active: string) {
 }
 
 async function run() {
-  const request: { onerror?: () => void } = {}
-  let databaseName = ''
-  const open = (name: string) => {
-    databaseName = name
-    return request
-  }
-  Object.defineProperty(window, 'indexedDB', { value: { open } })
-  Object.defineProperty(window, 'localStorage', { value: null })
-  Object.defineProperty(navigator, 'storage', { value: undefined })
+  const request = refuseStorage()
   history.replaceState(null, '', '#/practice')
   await import('../src/main')
   const { store, saveFile } = await import('../src/storage/slots')
 
   // Keep the database open request pending through the first render.
   await waitFor(() => request.onerror, 'Database open did not start')
-  check(databaseName === 'openup', 'Database rename would hide saved libraries')
+  check(request.name === 'openup', 'Database rename would hide saved libraries')
   const loading = document.querySelector<HTMLElement>('#root main [role="status"]')
   check(loading?.offsetHeight && loading.innerText, 'Blank screen while opening storage')
   request.onerror!()
@@ -109,8 +95,7 @@ async function run() {
     press('End')
     await waitFor(() => document.activeElement === choices().at(-1) && list.scrollTop > 0, 'Cannot reach final study')
     list.scrollTop = list.scrollHeight
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, name)
-    search.dispatchEvent(new Event('input', { bubbles: true }))
+    type(search, name)
     await waitFor(() => choices().length === 1, 'Opening search did not filter ' + side)
     check(list.scrollTop === 0, 'Opening filter did not reset the list')
     check(choices()[0].ariaLabel === 'Import ' + name + ' for ' + side, 'Wrong filtered opening')
@@ -276,7 +261,7 @@ async function run() {
   // A remount with an old document must not republish progress or preferences.
   const summaryKey = slotKey('practice', slot, 'summary')
   await waitFor(() => writes.includes(summaryKey), 'Missing initial library counts')
-  await new Promise(resolve => setTimeout(resolve, 450))
+  await sleep(450)
   kv.put = write
   check(writes.filter(key => key.includes(slot.id)).every(key => key === summaryKey), 'Viewing a file rewrote saved answers or settings')
   const groups = () => analysis()!.querySelectorAll<HTMLButtonElement>('.departure-groups button')
@@ -408,10 +393,8 @@ async function run() {
       'Wrong default encounter limit')
     // Types a number of encounters per position and applies it with Enter.
     async function setLimit(value: string) {
-      const field = recentLimit()
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, value)
-      field.dispatchEvent(new Event('input', { bubbles: true }))
-      await new Promise(requestAnimationFrame)
+      type(recentLimit(), value)
+      await frame()
       recentLimit().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
     }
     const setup = filterPanel().getBoundingClientRect()
@@ -489,8 +472,7 @@ async function run() {
     check(pgnCard()!.getAttribute('aria-label') === 'PGN club.pgn' && pgnCard()!.innerText.includes('2 games') &&
       pgnCard()!.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked, 'The PGN card should name the file, count its games and start checked')
     check(groups()[0]?.innerText.includes('1 of 2'), 'Counted a PGN before knowing your name in it')
-    pgnName()!.value = 'Robin'
-    pgnName()!.dispatchEvent(new Event('change', { bubbles: true }))
+    choose(pgnName()!, 'Robin')
     await waitFor(() => groups()[0]?.innerText.includes('2 of 3'), 'The PGN’s game did not count')
     pgnCard()!.querySelector<HTMLInputElement>('input[type=checkbox]')!.click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'An unchecked PGN still counted')
@@ -541,12 +523,4 @@ async function run() {
   checkWidth()
 }
 
-const result = document.querySelector('#result')!
-run().then(
-  () => {
-    document.title = result.textContent = 'PASS — OpenMoves browser tests'
-  },
-  (error: Error) => {
-    document.title = result.textContent = `FAIL — ${error.message}`
-  },
-)
+report(run(), 'OpenMoves browser tests')

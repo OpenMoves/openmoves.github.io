@@ -1,4 +1,5 @@
 import { Button } from '@mantine/core'
+import { useDocumentTitle } from '@mantine/hooks'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Color } from '../pgn/types'
 import { navigate, routeHref, type Page } from '../router'
@@ -7,12 +8,6 @@ import { AppHeader, Footer } from '../ui/Chrome'
 import { sideName } from '../ui/format'
 import { ProgressBar } from '../ui/ProgressBar'
 import type { Opened } from './actions'
-
-export function useTitle(title: string): void {
-  useEffect(() => {
-    document.title = title
-  }, [title])
-}
 
 /** Shown while a slot's file is read (big files take a few seconds), or when it can't be. */
 export function LoadingScreen({ page, title, progress, error, retry }: {
@@ -66,7 +61,7 @@ export function OpenRepertoire<T extends object>({ page, color, home = page, tit
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
-  useTitle('OpenMoves · ' + title(opened))
+  useDocumentTitle('OpenMoves · ' + title(opened))
 
   useEffect(() => {
     if (!currentStore()) return

@@ -1,44 +1,44 @@
 // Practice answers, Reset progress, Save for new repertoires and saved game lists, written by
 // two tabs that both read before either saves, in both arrival orders. Each scenario runs on
 // any store: in memory (tests/progressWriters.test.ts) and in real IndexedDB with independent
-// connections (tests/race.html). The writers come from outside, so that the same scenarios
-// also run against an earlier version's writers, as a control. A check lists problems rather
-// than throwing, so that every one is reported. Synthetic data only: made-up games and players,
-// served by a stand-in for the Lichess API.
+// connections (tests/race.html). A check lists problems rather than throwing, so that every one
+// is reported. Synthetic data only: made-up games and players, served by a stand-in for the
+// Lichess API.
 
 import { hashText } from '../src/doc'
 import type { Color } from '../src/pgn/types'
-import { buildDeck, type Exercise } from '../src/practice/deck'
+import { removeAccount, syncAccount } from '../src/practice/accountHistory'
+import type { Exercise } from '../src/practice/deck'
 import { historyKey, type HistoryData, type HistoryGame } from '../src/practice/gameHistory'
 import type { GameQuery } from '../src/practice/gameSources'
-import { buildLines } from '../src/practice/lines'
 import { summarize, type Answer, type MoveCard, type Outcome as Result, type Progress } from '../src/practice/srs'
-import { makeBackup, restoreBackup, type Backup } from '../src/storage/backup'
+import { makeBackup, restoreBackup } from '../src/storage/backup'
 import { PRACTICE_DEFAULTS_KEY, slotKey, type Slot } from '../src/storage/keys'
 import type { KV } from '../src/storage/kv'
 import { GENERATION_KEY } from '../src/storage/registry'
 import { deleteAllData } from '../src/storage/reset'
 import {
-  clearSlot, DEFAULT_PRACTICE, readMeta, readProgress, readSettings, saveFile, savePracticeDefaults, saveProgress,
-  type PracticeSettings,
+  clearSlot, DEFAULT_PRACTICE, readMeta, readProgress, readSettings, resetProgress, saveAnswers, saveFile,
+  savePracticeDefaults, saveProgress, type PracticeSettings,
 } from '../src/storage/slots'
-import { guardStorage as releasedGuard } from './released/generation'
 import {
   removeGamesWhole, resetProgressWhole, saveAnswersWhole, saveDefaultsWhole, saveGamesWhole,
 } from './released/writers'
-import { errorName, P, rep, STUDY, type Order, type Outcome, type Stores, type TabGuard } from './staleWriters'
+import {
+  beforeWrites, errorName, inBothOrders, openTab as openGuard, P, runTabs, same, settle, STUDY,
+  type Context, type Order, type Outcome, type Scenario, type Seed, type Stores, type TabGuard, type Version,
+} from './staleWriters'
+import { deckOf } from './books'
 
 // ---- writers --------------------------------------------------------------------------------
 
-export interface PracticeDeckInfo {
+interface PracticeDeckInfo {
   hash: string
   deck: Exercise[]
 }
 
 /** What one version's tabs do when they save. */
-export interface Writers {
-  name: string
-  guard(raw: KV, options: { channel: string; listen: boolean }): Promise<TabGuard>
+interface Writers {
   /** A Practice page saves the answers given since it opened with `opened`. */
   answer(kv: KV, slot: Slot, opened: Progress, answers: Answer[], deck: PracticeDeckInfo): Promise<unknown>
   /** Reset progress, at `at`. */
@@ -73,17 +73,17 @@ export const WREN: GameQuery = { provider: 'lichess', username: 'Wren', from: ''
 
 let serving: SiteGame[] = []
 /** What the site returns from now on, to whichever tab asks next. */
-export function serve(games: SiteGame[]) {
+function serve(games: SiteGame[]) {
   serving = games
 }
-export function served(): HistoryGame[] {
+function served(): HistoryGame[] {
   return serving.map((g) => ({
     id: g.id, time: g.createdAt, white: g.players.white.user.name, black: g.players.black.user.name, pgn: g.moves + ' *', error: '',
   }))
 }
 
 /** Lichess requests get the games served; anything else fails. Restore with the result. */
-export function installSite(): () => void {
+function installSite(): () => void {
   const real = globalThis.fetch
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input)
@@ -95,10 +95,17 @@ export function installSite(): () => void {
   }
 }
 
+/** What this version's pages call. */
+export const currentWriters: Writers = {
+  answer: (kv, slot, _opened, answers, deck) => saveAnswers(kv, slot, answers, deck),
+  reset: resetProgress,
+  saveDefaults: savePracticeDefaults,
+  syncGames: (kv, query) => syncAccount(kv, query, new AbortController().signal, () => {}),
+  removeGames: removeAccount,
+}
+
 /** The released version (7f3364c): whole values through its guard, see tests/released/writers.ts. */
-export const releasedWriters: Writers = {
-  name: 'released 7f3364c',
-  guard: (raw, options) => releasedGuard(raw, options),
+const releasedWriters: Writers = {
   answer: (kv, slot, opened, answers, deck) => saveAnswersWhole(kv, slot, opened, answers, deck.deck),
   reset: (kv, slot) => resetProgressWhole(kv, slot),
   saveDefaults: (kv, settings) => saveDefaultsWhole(kv, settings),
@@ -118,112 +125,24 @@ export const releasedWriters: Writers = {
 
 // ---- running two tabs -----------------------------------------------------------------------
 
-export interface Tab extends TabGuard {
+interface Tab extends TabGuard {
   w: Writers
 }
 
-const settle = (write: () => Promise<unknown>): Promise<Outcome> =>
-  write().then((value) => ({ ok: true as const, value }), (error: unknown) => ({ ok: false as const, error }))
-
-/** The tab's first write waits until `before` has finished: it read first and writes last. */
-function holdFirstWrite(tab: Tab, before: () => Promise<unknown>): Tab {
-  let fired = false
-  const wrap = (kv: KV): KV => ({
-    persistent: kv.persistent,
-    get: <T,>(key: string) => kv.get<T>(key),
-    keys: () => kv.keys(),
-    entries: () => kv.entries(),
-    async put(entries, options) {
-      if (!fired) {
-        fired = true
-        await before()
-      }
-      return kv.put(entries, options)
-    },
-  })
-  return { ...tab, kv: wrap(tab.kv), changes: wrap(tab.changes) }
+async function openTab(stores: Stores, version: Version = 'current'): Promise<Tab> {
+  return Object.assign(await openGuard(stores, version), { w: version === 'current' ? currentWriters : releasedWriters })
 }
 
-async function openTab(stores: Stores, w: Writers, listen = false): Promise<Tab> {
-  const guard = await w.guard(await stores.open(), { channel: stores.channel, listen })
-  return Object.assign(guard, { w })
-}
-
-interface Context {
-  /** Reads what is stored now. */
-  kv: KV
-  a: Tab
-  b: Tab
-  order: Order
-  out: { a: Outcome; b: Outcome }
-  seed: Seed
-  want(ok: unknown, problem: string): void
-  failed(o: Outcome, name: string): boolean
-}
-
-interface Seed {
-  backup?: Backup
-  meta?: unknown
-}
-
-export interface Scenario {
-  name: string
-  /** Tab B's version. */
-  b?: 'current' | 'released'
-  seed(kv: KV, w: Writers): Promise<Seed>
-  open(a: Tab, b: Tab, seed: Seed): Promise<{ a: () => Promise<unknown>; b: () => Promise<unknown> }>
-  check(c: Context): Promise<void>
-}
-
-const EXPECTED = /^(RepertoireChangedError|StaleDataError|DefaultsChangedError|SavedGamesChangedError)$/
-
-/** Runs one scenario in one order on a fresh store, with `writers` for this version's tabs. */
-export async function runScenario(scenario: Scenario, order: Order, stores: Stores, writers: Writers): Promise<string[]> {
-  const problems: string[] = []
+/** Runs one of the scenarios below on a fresh store, with the stand-in for Lichess. */
+export async function runScenario(scenario: Scenario<Tab>, order: Order, stores: Stores): Promise<string[]> {
   const restoreSite = installSite()
   serve([])
-  const a = await openTab(stores, writers)
-  let b: Tab | null = null
   try {
-    const seed = await scenario.seed(a.kv, writers)
-    // B opens after the data was saved, like a tab opened later.
-    b = await openTab(stores, scenario.b === 'released' ? releasedWriters : writers)
-    let first: (() => Promise<unknown>) | null = null
-    const out: Partial<Record<'a' | 'b', Outcome>> = {}
-    const held = order === 'a-first' ? 'b' : 'a'
-    const lead = held === 'a' ? 'b' : 'a'
-    const release = async () => {
-      out[lead] = await settle(first!)
-    }
-    const tabs = {
-      a: held === 'a' ? holdFirstWrite(a, release) : a,
-      b: held === 'b' ? holdFirstWrite(b, release) : b,
-    }
-    const writes = await scenario.open(tabs.a, tabs.b, seed)
-    first = writes[lead]
-    out[held] = await settle(writes[held])
-    if (!out[lead]) problems.push(`${held.toUpperCase()} never wrote, so the order wasn't tested`)
-    for (const tab of ['a', 'b'] as const) {
-      const o = out[tab]
-      if (o && !o.ok && !EXPECTED.test(errorName(o.error))) {
-        problems.push(`${tab.toUpperCase()} failed unexpectedly: ${errorName(o.error)}: ${(o.error as Error)?.message}`)
-      }
-    }
-    await scenario.check({
-      kv: a.kv, a, b, order, seed, out: out as Context['out'],
-      want(ok, problem) {
-        if (!ok) problems.push(problem)
-      },
-      failed: (o, name) => !o.ok && errorName(o.error) === name,
-    })
-  } catch (error) {
-    problems.push('Scenario threw: ' + ((error as Error)?.stack ?? String(error)))
+    return await runTabs(scenario, order, (version) => openTab(stores, version),
+      /^(RepertoireChangedError|StaleDataError|DefaultsChangedError|SavedGamesChangedError)$/)
   } finally {
-    a.close()
-    b?.close()
     restoreSite()
   }
-  return problems
 }
 
 // ---- data -----------------------------------------------------------------------------------
@@ -235,13 +154,12 @@ const OLD: MoveCard = { stage: 5, due: T - 1_000, right: 9, wrong: 2, last: T - 
 let cached: PracticeDeckInfo | null = null
 /** White's moves in STUDY: 1.e4, 2.Nf3 (two positions), 3.Bb5, 3.d4 and 2.d4. */
 export function practiceDeck(): PracticeDeckInfo {
-  cached ??= { hash: hashText(STUDY), deck: buildDeck(buildLines(rep(STUDY), { color: 'w', maxMove: null, chapters: null }), null) }
+  cached ??= { hash: hashText(STUDY), deck: deckOf(STUDY) }
   return cached
 }
 const K = (i: number) => practiceDeck().deck[i].key
 
 const said = (card: number, outcome: Result, at: number): Answer => ({ card: K(card), outcome, at })
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const summaryKey = slotKey('practice', P, 'summary')
 const value = <T,>(o: Outcome) => (o.ok ? (o.value as T) : undefined)
 
@@ -254,25 +172,38 @@ async function seedPractice(kv: KV, progress: Progress = { [K(0)]: OLD }) {
 const opened = (tab: Tab) => readProgress(tab.kv, P)
 
 /** No card carries history from before a reset: the old cards had 9 right answers. */
-function noOldHistory(c: Context, p: Progress) {
+function noOldHistory(c: Context<Tab>, p: Progress) {
   const old = Object.entries(p).filter(([, card]) => card.right >= 9).map(([key]) => key)
   c.want(!old.length, 'history from before the reset came back: ' + old.join(', '))
 }
 
-const D0: PracticeSettings = { ...DEFAULT_PRACTICE, maxMove: 8 }
 const DA: PracticeSettings = { ...DEFAULT_PRACTICE, sound: false }
 const DB: PracticeSettings = { ...DEFAULT_PRACTICE, autoNext: true }
 const seenDefaults = async (tab: Tab) => ({ value: await tab.kv.get<unknown>(PRACTICE_DEFAULTS_KEY) })
+const bothSaveDefaults = async (a: Tab, b: Tab) => {
+  const [sa, sb] = await Promise.all([seenDefaults(a), seenDefaults(b)])
+  return { a: () => a.w.saveDefaults(a.kv, DA, sa), b: () => b.w.saveDefaults(b.kv, DB, sb) }
+}
+async function seedDefaults(kv: KV): Promise<Seed> {
+  await savePracticeDefaults(kv, { ...DEFAULT_PRACTICE, maxMove: 8 })
+  return {}
+}
 const storedDefaults = (kv: KV) => kv.get<PracticeSettings>(PRACTICE_DEFAULTS_KEY)
 
 const recentKey = historyKey(WREN, 'w', true)
 const savedIds = async (kv: KV) => ((await kv.get<HistoryData>(recentKey + '/games'))?.games ?? []).map((g) => g.id).sort()
 const ids = (...n: number[]) => n.map((i) => site(i).id).sort()
+/** An account with game 1 saved. */
+async function seedGames(kv: KV): Promise<Seed> {
+  serve([site(1)])
+  await currentWriters.syncGames(kv, WREN)
+  return {}
+}
 const gameKeys = async (kv: KV) => (await kv.keys()).filter((key) => key.startsWith('game-history/'))
 
 // ---- scenarios ------------------------------------------------------------------------------
 
-export const scenarios: Scenario[] = [
+export const scenarios: Scenario<Tab>[] = [
   {
     name: 'Two Practice tabs answer different moves and one move both',
     seed: (kv) => seedPractice(kv),
@@ -393,14 +324,8 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'Save for new repertoires in two tabs',
-    async seed(kv) {
-      await savePracticeDefaults(kv, D0)
-      return {}
-    },
-    async open(a, b) {
-      const [sa, sb] = await Promise.all([seenDefaults(a), seenDefaults(b)])
-      return { a: () => a.w.saveDefaults(a.kv, DA, sa), b: () => b.w.saveDefaults(b.kv, DB, sb) }
-    },
+    seed: seedDefaults,
+    open: bothSaveDefaults,
     async check(c) {
       const [first, second] = c.order === 'a-first' ? (['a', 'b'] as const) : (['b', 'a'] as const)
       const mine = { a: DA, b: DB }
@@ -422,14 +347,8 @@ export const scenarios: Scenario[] = [
   {
     name: 'Save for new repertoires vs a released tab',
     b: 'released',
-    async seed(kv) {
-      await savePracticeDefaults(kv, D0)
-      return {}
-    },
-    async open(a, b) {
-      const [sa, sb] = await Promise.all([seenDefaults(a), seenDefaults(b)])
-      return { a: () => a.w.saveDefaults(a.kv, DA, sa), b: () => b.w.saveDefaults(b.kv, DB, sb) }
-    },
+    seed: seedDefaults,
+    open: bothSaveDefaults,
     async check(c) {
       const stored = await storedDefaults(c.kv)
       if (c.order === 'a-first') {
@@ -443,11 +362,7 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'Two Games pages update the same account',
-    async seed(kv, w) {
-      serve([site(1)])
-      await w.syncGames(kv, WREN)
-      return {}
-    },
+    seed: seedGames,
     async open(a, b) {
       return {
         a: async () => (serve([site(2), site(1)]), a.w.syncGames(a.kv, WREN)),
@@ -463,11 +378,7 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'Games page update vs removing the games',
-    async seed(kv, w) {
-      serve([site(1)])
-      await w.syncGames(kv, WREN)
-      return {}
-    },
+    seed: seedGames,
     async open(a, b) {
       return { a: () => a.w.removeGames(a.kv, WREN), b: async () => (serve([site(2), site(1)]), b.w.syncGames(b.kv, WREN)) }
     },
@@ -480,11 +391,7 @@ export const scenarios: Scenario[] = [
   {
     name: 'Saved games vs a released tab',
     b: 'released',
-    async seed(kv, w) {
-      serve([site(1)])
-      await w.syncGames(kv, WREN)
-      return {}
-    },
+    seed: seedGames,
     async open(a, b) {
       return {
         a: async () => (serve([site(2), site(1)]), a.w.syncGames(a.kv, WREN)),
@@ -523,10 +430,7 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'Delete all data vs Save for new repertoires',
-    async seed(kv) {
-      await savePracticeDefaults(kv, D0)
-      return {}
-    },
+    seed: seedDefaults,
     async open(a, b) {
       const sb = await seenDefaults(b)
       return { a: () => deleteAllData(a.changes, null), b: () => b.w.saveDefaults(b.kv, DB, sb) }
@@ -561,24 +465,19 @@ export const scenarios: Scenario[] = [
 // ---- failures -------------------------------------------------------------------------------
 
 /** Every save loses to another tab's answer: the writer gives up, and only the other answers stay. */
-export async function answersKeepLosing(stores: Stores, w: Writers): Promise<string[]> {
+export async function answersKeepLosing(stores: Stores): Promise<string[]> {
   const problems: string[] = []
-  const a = await openTab(stores, w)
-  const b = await openTab(stores, w)
+  const a = await openTab(stores)
+  const b = await openTab(stores)
   try {
     await seedPractice(a.kv)
     let n = 0
-    const busy: KV = {
-      ...a.kv,
-      get: <T,>(key: string) => a.kv.get<T>(key),
-      async put(entries, options) {
-        n++
-        await b.w.answer(b.kv, P, await readProgress(b.kv, P), [said(2, 'right', T + n)], practiceDeck())
-        return a.kv.put(entries, options)
-      },
-    }
+    const busy = beforeWrites(a.kv, async () => {
+      n++
+      await b.w.answer(b.kv, P, await opened(b), [said(2, 'right', T + n)], practiceDeck())
+    })
     const view = await readProgress(a.kv, P)
-    const out = await settle(() => w.answer(busy, P, view, [said(1, 'wrong', T + 100)], practiceDeck()))
+    const out = await settle(() => a.w.answer(busy, P, view, [said(1, 'wrong', T + 100)], practiceDeck()))
     if (out.ok || errorName(out.error) !== 'ConflictError') problems.push('expected a ConflictError, got ' + (out.ok ? 'success' : errorName(out.error)))
     const p = await readProgress(a.kv, P)
     if (p[K(1)]) problems.push('a refused save was stored')
@@ -592,14 +491,14 @@ export async function answersKeepLosing(stores: Stores, w: Writers): Promise<str
 }
 
 /** A save that can't be stored (an answer IndexedDB can't copy) changes nothing, not even the revision. */
-export async function answersFailWhole(stores: Stores, w: Writers): Promise<string[]> {
+export async function answersFailWhole(stores: Stores): Promise<string[]> {
   const problems: string[] = []
-  const a = await openTab(stores, w)
+  const a = await openTab(stores)
   try {
     await seedPractice(a.kv)
     const before = await a.kv.entries()
     const broken = { ...said(1, 'wrong', T + 1), confusedWith: (() => 'x') as unknown as string }
-    const out = await settle(() => w.answer(a.kv, P, {}, [broken], practiceDeck()))
+    const out = await settle(() => a.w.answer(a.kv, P, {}, [broken], practiceDeck()))
     if (out.ok) problems.push('an answer that can’t be stored was accepted')
     if (!same(await a.kv.entries(), before)) problems.push('a failed save changed stored data')
   } finally {
@@ -609,12 +508,8 @@ export async function answersFailWhole(stores: Stores, w: Writers): Promise<stri
 }
 
 /** Runs every scenario in both orders, then the failures. Calls `report` for each run. */
-export async function runAll(fresh: () => Stores, w: Writers, report: (label: string, problems: string[]) => void) {
-  for (const scenario of scenarios) {
-    for (const order of ['a-first', 'b-first'] as const) {
-      report(`${scenario.name} [${order}]`, await runScenario(scenario, order, fresh(), w))
-    }
-  }
-  report('answers keep losing to another tab', await answersKeepLosing(fresh(), w))
-  report('answers that can’t be stored', await answersFailWhole(fresh(), w))
+export async function runAll(fresh: () => Stores, report: (label: string, problems: string[]) => void) {
+  for (const [name, scenario, order] of inBothOrders(scenarios)) report(name, await runScenario(scenario, order, fresh()))
+  report('answers keep losing to another tab', await answersKeepLosing(fresh()))
+  report('answers that can’t be stored', await answersFailWhole(fresh()))
 }

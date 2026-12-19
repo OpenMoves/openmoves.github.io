@@ -11,6 +11,7 @@ import { ImportPanel } from './ImportPanel'
 import { ProgressBar } from './ProgressBar'
 import { LearnBar } from './ProgressCounts'
 import { RepertoireMenu } from './RepertoireMenu'
+import { ErrorText } from './Warnings'
 import { formatSize, plural, repertoireName, sideName, timeAgo } from './format'
 
 export function RepertoireLibrary({ tool, library }: { tool: Tool; library: ReturnType<typeof useSlotInfos> }) {
@@ -175,18 +176,6 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
   )
 }
 
-function FileLine({ name, title, unsaved }: { name: string; title: string; unsaved?: boolean }) {
-  return (
-    <div className="file-line">
-      <span className="file-icon" aria-hidden="true">♞</span>
-      <strong title={title}>
-        {name}
-        {unsaved && <span className="unsaved"> (Unsaved)</span>}
-      </strong>
-    </div>
-  )
-}
-
 function SavedFile({
   info,
   tool,
@@ -233,7 +222,13 @@ function SavedFile({
   return (
     <>
       {name === null ? (
-        <FileLine name={repertoireName(fileName)} title={fileDetails.join(' · ')} unsaved={unsaved} />
+        <div className="file-line">
+          <span className="file-icon" aria-hidden="true">♞</span>
+          <strong title={fileDetails.join(' · ')}>
+            {repertoireName(fileName)}
+            {unsaved && <span className="unsaved"> (Unsaved)</span>}
+          </strong>
+        </div>
       ) : (
         <form
           className="rename-form"
@@ -263,11 +258,7 @@ function SavedFile({
           </button>
         </form>
       )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} />
       {tool === 'reduce' ? <ReviewLine info={info} /> : <PracticeLine info={info} />}
       {name === null && (
         <div className="row-actions">
@@ -303,9 +294,9 @@ function SavedFile({
             </>
           )}
           <RepertoireMenu
-            name={repertoireName(info.meta.fileName)}
+            name={repertoireName(fileName)}
             disabled={disabled}
-            rename={() => setName(info.meta.fileName)}
+            rename={() => setName(fileName)}
             replace={tool === info.tool ? onReplace : undefined}
             remove={tool === info.tool ? () => void change(removeSlot(tool, info.slot)) : undefined}
           />
@@ -332,40 +323,24 @@ function ReviewLine({ info }: { info: SlotInfo }) {
 export function PracticeLine({ info }: { info: SlotInfo }) {
   const s = info.practice
   if (!s) return null
-  const c = countMoves(s, Date.now())
+  const counts = countMoves(s, Date.now())
+  const { total, learned, due, fresh } = counts
   // The repertoire's page counts the same deck: your own moves in its Study selection.
+  // Older versions saved counts of lines.
   const unit = 'moves' in s ? `${sideName(info.slot.color)} move` : 'line'
   return (
     <>
       <p className="slot-stats">
-        <PracticeCounts counts={c} unit={unit} />
+        {fresh === total && total > 0 ? plural(total, `new ${unit}`) : (
+          <>
+            {plural(total, unit)}
+            {due > 0 && <> · <span className="due-text">{due.toLocaleString()} due</span></>}
+            {fresh > 0 && <> · {fresh.toLocaleString()} new</>}
+            {learned > 0 && <> · {learned.toLocaleString()} up to date</>}
+          </>
+        )}
       </p>
-      <LearnBar counts={c} />
-    </>
-  )
-}
-
-export function PracticeCounts({
-  counts,
-  unit = 'move',
-}: {
-  counts: ReturnType<typeof countMoves>
-  /** Singular, such as "White move"; "line" for counts saved by older versions. */
-  unit?: string
-}) {
-  const { total, learned, due, fresh } = counts
-  if (fresh === total && total > 0) return plural(total, `new ${unit}`)
-  return (
-    <>
-      {plural(total, unit)}
-      {due > 0 && (
-        <>
-          {' '}
-          · <span className="due-text">{due.toLocaleString()} due</span>
-        </>
-      )}
-      {fresh > 0 && <> · {fresh.toLocaleString()} new</>}
-      {learned > 0 && <> · {learned.toLocaleString()} up to date</>}
+      <LearnBar counts={counts} />
     </>
   )
 }

@@ -6,6 +6,7 @@
 // reported as a warning.
 
 import { Chess, validateFen } from 'chess.js'
+import { getHeader } from './headers'
 import { IGNORABLE_WORDS, SYMBOL_TO_NAG } from './nags'
 import { START_FEN, type Game, type MoveNode, type ParseResult, type ParseWarning } from './types'
 
@@ -26,13 +27,7 @@ function isSpace(c: string): boolean {
   return c === ' ' || c === '\t' || c === '\r' || c === '\f' || c === '\v' || c === '\u00a0' || c === '\ufeff'
 }
 
-function countNewlines(s: string): number {
-  let n = 0
-  for (let i = 0; i < s.length; i++) if (s.charCodeAt(i) === 10) n++
-  return n
-}
-
-export function tokenize(text: string, onWarning?: (message: string, line: number) => void): Token[] {
+function tokenize(text: string, onWarning?: (message: string, line: number) => void): Token[] {
   const out: Token[] = []
   // Keep warnings in token order when the caller needs to identify the affected game.
   const warn = onWarning ?? ((message, line) => out.push({ k: 'warning', message, line }))
@@ -64,7 +59,7 @@ export function tokenize(text: string, onWarning?: (message: string, line: numbe
       const body = text.slice(i + 1, e < 0 ? n : e)
       out.push({ k: 'comment', text: body, line })
       if (e < 0) warn('A comment is never closed with "}"', line)
-      line += countNewlines(body)
+      line += body.split('\n').length - 1
       i = e < 0 ? n : e + 1
       continue
     }
@@ -154,6 +149,11 @@ function matchesNumber(fen: string, number: MoveNumber): boolean {
   return Number(full) === number.full && (turn === 'w' ? number.dots === '.' : /^(?:\.\.\.|…)$/.test(number.dots))
 }
 
+/** A line that starts from `cur`. */
+function newLevel(cur: MoveNode, skip = false): Level {
+  return { cur, last: null, skip, pending: [], afterVariation: false }
+}
+
 function newNode(san: string, from: string, to: string, fen: string): MoveNode {
   return { san, from, to, fen, nags: [], commentsBefore: [], commentsAfter: [], children: [] }
 }
@@ -170,7 +170,7 @@ function addNag(node: MoveNode, n: number): void {
  * Squeeze all whitespace in a comment, including line breaks: in exported files these
  * are almost always just the exporter's line wrapping.
  */
-export function cleanComment(raw: string): string {
+function cleanComment(raw: string): string {
   return raw.replace(/\s+/g, ' ').trim()
 }
 
@@ -246,17 +246,14 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
   let headers: [string, string][] = []
   let root: MoveNode | null = null
   let skipGame = false
-  let level: Level = { cur: newNode('', '', '', START_FEN), last: null, skip: false, pending: [], afterVariation: false }
+  let level = newLevel(newNode('', '', '', START_FEN))
   let stack: Level[] = []
 
   const warn = (message: string, line: number, skipped?: ParseWarning['skipped']) => {
     warnings.push({ message, line, game: open ? fileGameNo : undefined, skipped })
   }
 
-  const header = (name: string): string | undefined => {
-    const lower = name.toLowerCase()
-    return headers.find(([k]) => k.toLowerCase() === lower)?.[1]
-  }
+  const header = (name: string) => getHeader({ headers }, name)
 
   // Old Mac files end lines with a bare \r; ";" comments and line numbers need \n.
   const tokens = tokenize(
@@ -299,7 +296,6 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
     headers = []
     root = null
     skipGame = false
-    stack = []
   }
 
   /** Create the root on the first movetext token. Returns false while the game is skipped. */
@@ -321,8 +317,7 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
       }
     }
     root = newNode('', '', '', startFen)
-    level = { cur: root, last: null, skip: false, pending: [], afterVariation: false }
-    stack = []
+    level = newLevel(root)
     return !skipGame
   }
 
@@ -360,9 +355,6 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
       }
     }
     open = false
-    headers = []
-    root = null
-    skipGame = false
     stack = []
   }
 
@@ -506,12 +498,8 @@ function* parseSteps(text: string, mainlineOnly = false): Generator<number, Pars
           stack.push(level)
           // Skip analysis before merging duplicate moves. In "1.e4 (1.e4 c5) e5"
           // the first child of the merged e4 would otherwise be c5, not e5.
-          if (mainlineOnly || level.skip) {
-            level = { cur: level.cur, last: null, skip: true, pending: [], afterVariation: false }
-          } else {
-            const from = level.last ? (parentOf.get(level.last) ?? root!) : level.cur
-            level = { cur: from, last: null, skip: false, pending: [], afterVariation: false }
-          }
+          if (mainlineOnly || level.skip) level = newLevel(level.cur, true)
+          else level = newLevel(level.last ? (parentOf.get(level.last) ?? root!) : level.cur)
         }
         break
       case 'close':

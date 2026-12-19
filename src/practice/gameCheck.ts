@@ -1,7 +1,7 @@
 import { getHeader } from '../pgn/headers'
 import { parsePgnAsync } from '../pgn/parse'
-import type { Color, Game } from '../pgn/types'
-import { getLive, positionKey, type LineMove, type PNode, type RNode, type Repertoire } from '../repertoire'
+import { turnOf, type Color, type Game } from '../pgn/types'
+import { getLive, nextMoveNo, positionKey, preparedReplies, type LineMove, type PNode, type RNode, type Repertoire } from '../repertoire'
 import { sideName } from '../ui/format'
 import type { Provider, RecordData } from './gameSources'
 import { scanDeviation, type DeviationScan } from './opponentDeviations'
@@ -64,7 +64,7 @@ function mainline(game: Game): SavedLine | string {
   return {
     white: playerName(game, 'White'),
     black: playerName(game, 'Black'),
-    moveNo: Number(game.startFen.split(' ')[5]) || 1,
+    moveNo: nextMoveNo(game.startFen),
     positions, moves,
   }
 }
@@ -100,7 +100,7 @@ export function createLineChecker(rep: Repertoire, color: Color, collectEncounte
     const encounters: Encounter[] | undefined = collectEncounters ? [] : undefined
     const result = matchLine(line, book, color, encounters)
     if (!collectDeviations) return { result, encounters }
-    return { result, encounters, deviation: scanDeviation(line, book, color) }
+    return { result, encounters, deviation: scanDeviation(line.positions, result.moves, book, color) }
   }
 }
 
@@ -114,8 +114,8 @@ function matchLine(
   const visited = new Set<PNode>()
   let departure: Decision | undefined
   let moveNo = line.moveNo
-  let turn: Color = line.positions[0].includes(' b ') ? 'b' : 'w'
-  for (const key of line.positions) {
+  let turn = turnOf(line.positions[0])
+  for (const [ply, key] of line.positions.entries()) {
     const position = book.get(key)
     // A transposition can restore coverage, even on the last move. Repeating
     // a position already seen in this game alone doesn't erase the first gap.
@@ -123,7 +123,7 @@ function matchLine(
       visited.add(position)
       departure = undefined
     }
-    const next = line.moves[moves.length]
+    const next = line.moves[ply]
     if (!next) break
     const after = turn === 'b' ? moveNo + 1 : moveNo
     const played: LineMove = {
@@ -132,18 +132,16 @@ function matchLine(
       to: next.slice(2, 4),
       color: turn,
       moveNo,
-      fen: `${line.positions[moves.length + 1]} 0 ${after}`,
+      fen: `${line.positions[ply + 1]} 0 ${after}`,
     }
-    // A return to a known position is another encounter even when it
-    // doesn't erase the first departure. No move or no prep means no decision.
-    if (encounters && position && played.color === color && position.moves.some((m) => m.enabled && m.from)) {
-      encounters.push({ position, ply: moves.length })
-    }
-    if (position && !departure) {
-      const prepared = position.moves.filter((m) => m.enabled && m.from)
-      if (!prepared.some((m) => m.san === played.san)) {
-        const kind = !prepared.length ? 'end' : played.color === color ? 'own' : 'opponent'
-        departure = { kind, ply: moves.length, played, position, prepared }
+    if (position) {
+      const prepared = preparedReplies(position)
+      // A return to a known position is another encounter even when it
+      // doesn't erase the first departure. No move or no prep means no decision.
+      if (turn === color && prepared.length) encounters?.push({ position, ply })
+      if (!departure && !prepared.some((m) => m.san === played.san)) {
+        const kind = !prepared.length ? 'end' : turn === color ? 'own' : 'opponent'
+        departure = { kind, ply, played, position, prepared }
       }
     }
     moves.push(played)

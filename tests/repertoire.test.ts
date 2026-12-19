@@ -4,24 +4,23 @@ import { parsePgn } from '../src/pgn/parse'
 import {
   arrival,
   boardKey,
-  buildRepertoire,
   chapterSurvival,
   conflicts,
   decisions,
   getLive,
+  linesAfter,
   reductionProgress,
   routeTo,
   setMove,
   similarDecisions,
   squareDistance,
-  subtreeStats,
   totals,
   visibleBranches,
   type PNode,
   type Repertoire,
   type RNode,
 } from '../src/repertoire'
-import { SAMPLE_PGN } from '../src/sample'
+import { repertoire, SAMPLE_PGN } from './books'
 
 function find(rep: Repertoire, ...moves: string[]): RNode {
   let n = rep.roots[0]
@@ -53,7 +52,7 @@ describe('repertoire', () => {
 1. e4 c5 2. Nf3 *`
 
   it('merges chapters into one tree and lists branch points in book order', () => {
-    const rep = buildRepertoire(parsePgn(twoChapters).games)
+    const rep = repertoire(twoChapters)
     expect(rep.roots).toHaveLength(1)
     const branches = visibleBranches(rep, 'all', 'w').map((p) => via(rep, p))
     expect(branches).toEqual(['e4', 'Nc6', 'Bc4'])
@@ -62,13 +61,13 @@ describe('repertoire', () => {
   })
 
   it('filters branch points by side', () => {
-    const rep = buildRepertoire(parsePgn(twoChapters).games)
+    const rep = repertoire(twoChapters)
     expect(visibleBranches(rep, 'mine', 'w').map((p) => via(rep, p))).toEqual(['Nc6'])
     expect(visibleBranches(rep, 'theirs', 'w').map((p) => via(rep, p))).toEqual(['e4', 'Bc4'])
   })
 
   it('counts no line for a bare root, but keeps a playable prefix when all replies are removed', () => {
-    const rep = buildRepertoire(parsePgn('1.e4 (1.d4 d5) e5 (1...c5) *').games)
+    const rep = repertoire('1.e4 (1.d4 d5) e5 (1...c5) *')
     off(rep, find(rep, 'd4'), ...find(rep, 'e4').children)
     expect(totals(rep)).toMatchObject({ lines: 1, moves: 1 })
     off(rep, find(rep, 'e4'))
@@ -78,20 +77,20 @@ describe('repertoire', () => {
 
   it('counts a chapter root when it is the end of another kept line', () => {
     const position = parsePgn('1.e4 *').games[0].root.children[0].fen
-    const rep = buildRepertoire(parsePgn(`[FEN "${position}"]\n*\n1.e4 *`).games)
+    const rep = repertoire(`[FEN "${position}"]\n*\n1.e4 *`)
     expect(totals(rep)).toMatchObject({ lines: 1, moves: 1 })
   })
 
   it('hides branch points inside switched-off lines and updates the stats', () => {
-    const rep = buildRepertoire(parsePgn(twoChapters).games)
+    const rep = repertoire(twoChapters)
     off(rep, find(rep, 'e4', 'e5', 'Nf3', 'Nc6', 'Bc4'))
     expect(visibleBranches(rep, 'all', 'w').map((p) => via(rep, p))).toEqual(['e4', 'Nc6'])
     expect(totals(rep).lines).toBe(2)
-    expect(subtreeStats(find(rep, 'e4')).lines).toBe(2)
+    expect(linesAfter(find(rep, 'e4'))).toBe(2)
   })
 
   it('drops chapters whose lines were all switched off', () => {
-    const rep = buildRepertoire(parsePgn(twoChapters).games)
+    const rep = repertoire(twoChapters)
     off(rep, find(rep, 'e4', 'e5', 'Nf3', 'Nc6', 'Bc4'))
     expect(chapterSurvival(rep)).toEqual([false, true, true])
     const out = exportPgn(rep, { mode: 'chapters', comments: true, nags: true }, 'x')
@@ -101,37 +100,31 @@ describe('repertoire', () => {
   })
 
   it('keeps an intro chapter that is a prefix of other chapters', () => {
-    const rep = buildRepertoire(
-      parsePgn(`[Event "Intro"]
+    const rep = repertoire(`[Event "Intro"]
 1. e4 {Why 1.e4} *
 
 [Event "Main"]
-1. e4 e5 2. Nf3 *`).games,
-    )
+1. e4 e5 2. Nf3 *`)
     expect(chapterSurvival(rep)).toEqual([true, true])
   })
 
   it('keeps one copy of a line cut short at a branch point', () => {
-    const rep = buildRepertoire(
-      parsePgn(`[Event "A"]
+    const rep = repertoire(`[Event "A"]
 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *
 
 [Event "B"]
-1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 *`).games,
-    )
+1. e4 e5 2. Nf3 Nc6 3. Bb5 Nf6 *`)
     const bb5 = find(rep, 'e4', 'e5', 'Nf3', 'Nc6', 'Bb5')
     off(rep, ...bb5.children)
     expect(chapterSurvival(rep)).toEqual([true, false])
   })
 
   it('exports one merged game with comments from every chapter', () => {
-    const rep = buildRepertoire(
-      parsePgn(`[Event "A"]
+    const rep = repertoire(`[Event "A"]
 1. e4 {King pawn} e5 *
 
 [Event "B"]
-1. e4 {Best by test} c5 *`).games,
-    )
+1. e4 {Best by test} c5 *`)
     const out = exportPgn(rep, { mode: 'merged', comments: true, nags: true }, 'My rep')
     expect(out.games).toBe(1)
     expect(out.text).toContain('[Event "My rep"]')
@@ -139,7 +132,7 @@ describe('repertoire', () => {
   })
 
   it('writes a single-game file even when everything is switched off', () => {
-    const rep = buildRepertoire(parsePgn('[Event "Solo"]\n\n1. e4 (1. d4) 1... e5 *').games)
+    const rep = repertoire('[Event "Solo"]\n\n1. e4 (1. d4) 1... e5 *')
     off(rep, ...rep.roots[0].children)
     const out = exportPgn(rep, { mode: 'chapters', comments: true, nags: true }, 'x')
     expect(out.games).toBe(1)
@@ -147,8 +140,8 @@ describe('repertoire', () => {
   })
 
   it('keeps ids stable for the same text', () => {
-    const a = buildRepertoire(parsePgn(SAMPLE_PGN).games)
-    const b = buildRepertoire(parsePgn(SAMPLE_PGN).games)
+    const a = repertoire(SAMPLE_PGN)
+    const b = repertoire(SAMPLE_PGN)
     expect(a.nodes.map((n) => n.san)).toEqual(b.nodes.map((n) => n.san))
     expect(a.nodes.every((n, i) => n.id === i)).toBe(true)
   })
@@ -156,16 +149,14 @@ describe('repertoire', () => {
 
 describe('merged export', () => {
   it('moves each chapter intro to where that chapter branches off', () => {
-    const rep = buildRepertoire(
-      parsePgn(`[Event "A"]
+    const rep = repertoire(`[Event "A"]
 {Advance intro} 1. e4 c6 2. d4 d5 3. e5 *
 
 [Event "B"]
 {Classical intro} 1. e4 c6 2. d4 d5 3. Nc3 *
 
 [Event "Intro"]
-{About the Caro-Kann} 1. e4 c6 *`).games,
-    )
+{About the Caro-Kann} 1. e4 c6 *`)
     const out = exportPgn(rep, { mode: 'merged', comments: true, nags: true }, 'Caro').text.replace(/\s+/g, ' ')
     expect(out).toContain('{ About the Caro-Kann } 1. e4 c6 2. d4 d5 { Advance intro } 3. e5 ({ Classical intro } 3. Nc3) *')
   })
@@ -173,7 +164,7 @@ describe('merged export', () => {
 
 describe('reduction progress', () => {
   it('counts your own branch points by the moves kept, without those in closed lines', () => {
-    const rep = buildRepertoire(parsePgn('1. e4 (1. d4 d5 2. c4 (2. Nf3)) 1... e5 2. Nf3 (2. Nc3) 2... Nc6 3. Bb5 (3. Bc4) *').games)
+    const rep = repertoire('1. e4 (1. d4 d5 2. c4 (2. Nf3)) 1... e5 2. Nf3 (2. Nc3) 2... Nc6 3. Bb5 (3. Bc4) *')
     const [start] = visibleBranches(rep, 'mine', 'w')
     expect(reductionProgress(rep, 'w')).toEqual({ fresh: 4, single: 0, multiple: 0 })
     start.reviewed = true
@@ -189,12 +180,12 @@ describe('review order', () => {
   const pgn = '1. e4 e5 (1... c5 2. Nf3 (2. Nc3)) 2. Nf3 Nc6 (2... Nf6) *'
 
   it('goes line by line in book order', () => {
-    const rep = buildRepertoire(parsePgn(pgn).games)
+    const rep = repertoire(pgn)
     expect(visibleBranches(rep, 'all', 'w', 'line').map((p) => via(rep, p))).toEqual(['e4', 'Nf3', 'c5'])
   })
 
   it('goes depth by depth: every move-1 choice, then every move-2 choice', () => {
-    const rep = buildRepertoire(parsePgn(pgn).games)
+    const rep = repertoire(pgn)
     expect(visibleBranches(rep, 'all', 'w', 'depth').map((p) => `${p.ply}:${via(rep, p)}`)).toEqual(['1:e4', '2:c5', '3:Nf3'])
   })
 })
@@ -212,7 +203,7 @@ describe('similar positions', () => {
   })
 
   it('finds your settled choice in a position that looks almost the same', () => {
-    const rep = buildRepertoire(parsePgn(pgn).games)
+    const rep = repertoire(pgn)
     const afterNf3 = find(rep, 'e4', 'c6', 'Nc3', 'd5', 'Nf3').pos
     const afterNge2 = find(rep, 'e4', 'c6', 'Nc3', 'd5', 'Nge2').pos
     const similar = similarDecisions(afterNf3, decisions(rep, 'b'))
@@ -222,9 +213,9 @@ describe('similar positions', () => {
   })
 
   it('leaves out positions on any route into the same position', () => {
-    const rep = buildRepertoire(parsePgn(`[Event "Caro"]
+    const rep = repertoire(`[Event "Caro"]
 
-1. e4 c6 2. d4 d5 3. Nc3 (3. Nd2 dxe4 4. Nxe4 Bf5) 3... dxe4 4. Nxe4 Bf5 (4... Nd7) *`).games)
+1. e4 c6 2. d4 d5 3. Nc3 (3. Nd2 dxe4 4. Nxe4 Bf5) 3... dxe4 4. Nxe4 Bf5 (4... Nd7) *`)
     const afterNxe4 = find(rep, 'e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4').pos
     const afterNd2 = find(rep, 'e4', 'c6', 'd4', 'd5', 'Nd2').pos
     // 3...dxe4 after 3.Nd2 is on the other move order into this very position, so it is not "similar".
@@ -232,7 +223,7 @@ describe('similar positions', () => {
   })
 
   it('only counts settled choices (one move kept) for your own side', () => {
-    const rep = buildRepertoire(parsePgn(pgn).games)
+    const rep = repertoire(pgn)
     const afterNge2 = find(rep, 'e4', 'c6', 'Nc3', 'd5', 'Nge2').pos
     // After 3.Nf3 both 3...Bg4 and 3...dxe4 are still on, so it is not a settled choice yet;
     // 2...d5 (two moves earlier on the same line) doesn't count as a similar position.
@@ -241,7 +232,7 @@ describe('similar positions', () => {
   })
 
   it('reports different choices in near-identical positions', () => {
-    const rep = buildRepertoire(parsePgn(pgn).games)
+    const rep = repertoire(pgn)
     const afterNf3 = find(rep, 'e4', 'c6', 'Nc3', 'd5', 'Nf3')
     off(rep, afterNf3.children[1]) // keep only 3...Bg4 after 3.Nf3, although 3...dxe4 is offered there
     const found = conflicts(rep, 'b')!
@@ -261,7 +252,7 @@ describe('transpositions', () => {
 1. d4 d5 2. c4 c6 3. Nc3 (3. Nf3 Nf6 4. e3 Bf5 5. Nc3) 3... Nf6 4. e3 Bf5 5. Nf3 e6 (5... Nbd7 6. Bd3) 6. Nh4 *`
 
   it('treats the same position reached by two move orders as one branch point', () => {
-    const rep = buildRepertoire(parsePgn(slav).games)
+    const rep = repertoire(slav)
     const main = find(rep, 'd4', 'd5', 'c4', 'c6', 'Nc3', 'Nf6', 'e3', 'Bf5', 'Nf3')
     const alt = find(rep, 'd4', 'd5', 'c4', 'c6', 'Nf3', 'Nf6', 'e3', 'Bf5', 'Nc3')
     expect(alt.pos).toBe(main.pos)
@@ -271,7 +262,7 @@ describe('transpositions', () => {
   })
 
   it('keeps the main-line continuation when you only keep the other move order', () => {
-    const rep = buildRepertoire(parsePgn(slav).games)
+    const rep = repertoire(slav)
     off(rep, find(rep, 'd4', 'd5', 'c4', 'c6', 'Nc3')) // "Only 3.Nf3"
     const afterTransposition = find(rep, 'd4', 'd5', 'c4', 'c6', 'Nf3', 'Nf6', 'e3', 'Bf5', 'Nc3').pos
     // Still a branch point of the review, reached via 3.Nf3 …
@@ -285,9 +276,9 @@ describe('transpositions', () => {
   })
 
   it('applies a decision at a position to every move order that reaches it', () => {
-    const rep = buildRepertoire(parsePgn(`[Event "Caro"]
+    const rep = repertoire(`[Event "Caro"]
 
-1. e4 c6 2. d4 d5 3. Nc3 (3. Nd2 dxe4 4. Nxe4 Bf5 (4... Nd7)) 3... dxe4 4. Nxe4 Bf5 (4... Nd7) *`).games)
+1. e4 c6 2. d4 d5 3. Nc3 (3. Nd2 dxe4 4. Nxe4 Bf5 (4... Nd7)) 3... dxe4 4. Nxe4 Bf5 (4... Nd7) *`)
     const viaNc3 = find(rep, 'e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4')
     const viaNd2 = find(rep, 'e4', 'c6', 'd4', 'd5', 'Nd2', 'dxe4', 'Nxe4')
     expect(viaNd2.pos).toBe(viaNc3.pos)
@@ -297,7 +288,7 @@ describe('transpositions', () => {
   })
 
   it('writes a transposed continuation only once when both move orders are kept', () => {
-    const rep = buildRepertoire(parsePgn(slav).games)
+    const rep = repertoire(slav)
     const chapters = exportPgn(rep, { mode: 'chapters', comments: true, nags: true }, 'x').text.replace(/\s+/g, ' ')
     expect(chapters.match(/Nh4/g)).toHaveLength(1)
     const merged = exportPgn(rep, { mode: 'merged', comments: true, nags: true }, 'x').text.replace(/\s+/g, ' ')
@@ -306,7 +297,7 @@ describe('transpositions', () => {
   })
 
   it('finds every reachable position exactly once', () => {
-    const rep = buildRepertoire(parsePgn(slav).games)
+    const rep = repertoire(slav)
     const live = getLive(rep)
     expect(new Set(live.order).size).toBe(live.order.length)
     expect(live.order.length).toBe(rep.positions.length)

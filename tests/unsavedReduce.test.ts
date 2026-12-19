@@ -1,36 +1,27 @@
 // One saved repertoire for Reduce and Study: what "(Unsaved)" means, Reset, Duplicate, and joining
 // the pairs that earlier versions saved twice. Synthetic data only.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportPgn } from '../src/export'
 import { commitReduction, duplicateReduce, openPracticeReduction, openReduce, reductionState, resetToStudy } from '../src/pages/actions'
 import { mergeStudyCopies } from '../src/pages/mergeCopies'
 import { applyAddition, planAddition } from '../src/practice/addResponse'
 import { setDepth, setMove, switchesDiffer, totals, type Repertoire } from '../src/repertoire'
-import * as router from '../src/router'
-import { makeBackup, parseBackup, restoreBackup } from '../src/storage/backup'
 import { newSlot, slotKey, type Slot } from '../src/storage/keys'
 import { memoryKV } from '../src/storage/kv'
 import * as slots from '../src/storage/slots'
 import * as dialogs from '../src/ui/dialogs'
+import { moveByBackup, off, openDoc, position, useMemoryStore } from './reduceDocs'
 
 const PGN = '1.e4 (1.d4 d5 2.c4) e5 (1...c5 2.Nf3 d6 {Keep this note}) 2.Nf3 Nc6 *'
-const position = { filter: 'all', order: 'depth', currentId: null, atEnd: false } as const
 const source = newSlot('w')
-const off = (rep: Repertoire) => rep.nodes.filter((n) => !n.enabled).map((n) => n.san)
 
+useMemoryStore()
 beforeEach(() => {
-  vi.spyOn(slots, 'store').mockReturnValue(memoryKV(true))
-  vi.spyOn(router, 'navigate').mockImplementation(() => {})
   vi.spyOn(dialogs, 'confirm').mockResolvedValue(true)
 })
-afterEach(() => vi.restoreAllMocks())
 
-async function open(slot: Slot, tool: slots.Tool = 'practice') {
-  const result = await (tool === 'reduce' ? openReduce : openPracticeReduction)(slot)
-  if (!result || 'error' in result) throw new Error(JSON.stringify(result))
-  return result.doc
-}
+const open = (slot: Slot, tool: slots.Tool = 'practice') => openDoc(slot, tool === 'reduce' ? openReduce : openPracticeReduction)
 
 /** Switches moves and lets Reduce autosave them, without saving to Study. */
 async function change(slot: Slot, san: string, on: boolean, tool: slots.Tool = 'practice') {
@@ -101,9 +92,7 @@ describe('changes not saved to Study', () => {
     const { doc } = await change(slot, 'c5', false)
     await respond(slot, doc)
     expect(await unsaved(slot)).toBe(true)
-    const restored = memoryKV(true)
-    await restoreBackup(restored, null, parseBackup(JSON.stringify(await makeBackup(slots.store(), null))))
-    vi.mocked(slots.store).mockReturnValue(restored)
+    await moveByBackup()
     const { rep } = await open(slot)
     expect(off(rep)).toEqual(['c5', 'd4'])
     expect(rep.nodes.filter((n) => n.san === 'e6').map((n) => n.enabled)).toEqual([true])

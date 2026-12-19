@@ -1,20 +1,17 @@
 import { createElement } from 'react'
 import { expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import { buildDeck } from '../src/practice/deck'
 import { buildLines } from '../src/practice/lines'
 import { answer } from '../src/practice/srs'
 import { Trainer } from '../src/practice/Trainer'
-import { buildRepertoire } from '../src/repertoire'
 import { DEFAULT_PRACTICE } from '../src/storage/slots'
 import { renderPage } from './render'
+import { repertoire } from './books'
 
-const rep = buildRepertoire(
-  parsePgn(`[Event "Play Nf3"]
+const rep = repertoire(`[Event "Play Nf3"]
 {Start with e4.} 1.e4 (1.d4 d5) e5 {Play the knight.} 2.Nf3 {Develop with tempo.} (2.Bc4) *
 [Event "Play d4"]
-1.e4 e6 2.d4 *`).games,
-)
+1.e4 e6 2.d4 *`)
 const deck = buildDeck(buildLines(rep, { color: 'w', chapters: null, maxMove: null }), null)
 
 it.each(['review', 'warm-up', 'unguided new'])('hides titles, notes and alternatives during %s', (mode) => {
@@ -30,7 +27,7 @@ it.each(['review', 'warm-up', 'unguided new'])('hides titles, notes and alternat
     createElement(Trainer, {
       color: 'w',
       deck,
-      session: { mode: 'target', items: [first] },
+      session: { mode: 'review', items: [first] },
       settings,
       progress,
       doc: { slot: { color: 'w' }, fileName: 'Mine.pgn', hash: '', rep, warnings: [], settings, progress },

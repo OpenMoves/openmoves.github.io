@@ -5,16 +5,8 @@ import { hashText, parseCached, unusable } from '../src/doc'
 import { parsePgn, parsePgnAsync } from '../src/pgn/parse'
 import type { MoveNode, ParseResult } from '../src/pgn/types'
 import { writeGame } from '../src/pgn/write'
+import { mainline, sans, shape } from './books'
 
-function shape(n: MoveNode): unknown {
-  return { san: n.san, nags: n.nags, before: n.commentsBefore, after: n.commentsAfter, kids: n.children.map(shape) }
-}
-const sans = (n: MoveNode) => n.children.map((c) => c.san)
-function mainline(n: MoveNode): string[] {
-  const out: string[] = []
-  for (let c = n.children[0]; c; c = c.children[0]) out.push(c.san)
-  return out
-}
 /** Follow SAN moves from a node, failing loudly when a move is missing. */
 function at(n: MoveNode, ...moves: string[]): MoveNode {
   for (const san of moves) {

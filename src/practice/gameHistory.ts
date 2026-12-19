@@ -1,7 +1,9 @@
 import type { Color } from '../pgn/types'
 import { type KV } from '../storage/kv'
 import { isSavedLine, type SavedLine } from './gameCheck'
-import { usernameKey, validateQuery, validUsername, type GameQuery, type RecordData, type RequestRange } from './gameSources'
+import {
+  archiveMonth, usernameKey, validateQuery, validUsername, type GameQuery, type RecordData, type RequestRange,
+} from './gameSources'
 
 // Only an uncapped, completed Games import writes this checkpoint.
 // Older scans (including custom searches) remain readable but unverified.
@@ -94,7 +96,7 @@ export function historyEntries(key: string, info: HistoryInfo, games: HistoryGam
 function validRecord(game: HistoryGame, chesscom: boolean) {
   return game && typeof game.id === 'string' && Number.isSafeInteger(game.time) &&
     typeof game.white === 'string' && typeof game.black === 'string' && typeof game.error === 'string' &&
-    typeof game.pgn === 'string' && (!chesscom || /^\d{4}\/(0[1-9]|1[0-2])$/.test(game.month ?? '')) &&
+    typeof game.pgn === 'string' && (!chesscom || archiveMonth.test(game.month ?? '')) &&
     (game.line === undefined || isSavedLine(game.line))
 }
 

@@ -1,33 +1,21 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { commitReduction, movedToStudy, openPracticeReduction, openReduce, reductionState } from '../src/pages/actions'
+import { describe, expect, it } from 'vitest'
+import { commitReduction, movedToStudy, openPracticeReduction, reductionState } from '../src/pages/actions'
 import { setMove } from '../src/repertoire'
 import * as router from '../src/router'
 import { makeBackup } from '../src/storage/backup'
-import { newSlot, type Slot } from '../src/storage/keys'
-import { memoryKV } from '../src/storage/kv'
+import { newSlot } from '../src/storage/keys'
 import * as slots from '../src/storage/slots'
-
-const position = { filter: 'all', order: 'depth', currentId: null, atEnd: false } as const
-
-async function open(slot: Slot, load = openReduce) {
-  const result = await load(slot)
-  if (!result || 'error' in result) throw new Error('Not opened')
-  return result.doc
-}
+import { openDoc, position, useMemoryStore } from './reduceDocs'
 
 describe('adding a repertoire from Reduce to Study', () => {
-  beforeEach(() => {
-    vi.spyOn(slots, 'store').mockReturnValue(memoryKV())
-    vi.spyOn(router, 'navigate').mockImplementation(() => {})
-  })
-  afterEach(() => vi.restoreAllMocks())
+  useMemoryStore()
 
   it('moves it, so its file and name are stored once, and its old address still finds it', async () => {
     const kv = slots.store()
     const source = newSlot('b')
     await slots.saveFile(kv, 'reduce', source, 'Black.pgn', '[FEN "4k3/8/8/8/8/8/8/4K3 b - - 0 12"]\n12...Kd7 (12...Ke7) *')
     expect((await slots.listSlots(kv, 'reduce'))[0].unsaved).toBe(true)
-    const doc = await open(source)
+    const doc = await openDoc(source)
     setMove(doc.rep, doc.rep.nodes.find((n) => n.san === 'Ke7')!, false)
     await commitReduction(doc, reductionState(doc, position))
     expect(await slots.listSlots(kv, 'reduce')).toEqual([])
@@ -37,7 +25,7 @@ describe('adding a repertoire from Reduce to Study', () => {
     expect(await movedToStudy(source)).toEqual(slot)
     expect(await movedToStudy(newSlot('b'))).toBeUndefined()
     // Saving again updates that one.
-    const again = await open(slot, openPracticeReduction)
+    const again = await openDoc(slot, openPracticeReduction)
     setMove(again.rep, again.rep.nodes.find((n) => n.san === 'Ke7')!, true)
     await commitReduction(again, reductionState(again, position))
     expect((await slots.listSlots(kv, 'practice')).map((i) => [i.slot, i.review?.lines])).toEqual([[slot, 2]])
@@ -52,7 +40,7 @@ describe('adding a repertoire from Reduce to Study', () => {
   ] as const)('keeps everything as it was for unusable output %s', async (text, reason) => {
     const source = newSlot('b')
     await slots.saveFile(slots.store(), 'reduce', source, 'Opening.pgn', '1.e4 e5 *')
-    const doc = await open(source)
+    const doc = await openDoc(source)
     const before = (await makeBackup(slots.store(), null)).data
     await expect(commitReduction(doc, reductionState(doc, position), text)).rejects.toThrow(reason)
     expect((await makeBackup(slots.store(), null)).data).toEqual(before)

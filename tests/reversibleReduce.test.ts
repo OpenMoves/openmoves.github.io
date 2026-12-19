@@ -1,25 +1,19 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { LoadedDoc } from '../src/doc'
-import { commitReduction, duplicateReduce, openPractice, openPracticeReduction, openReduce, reductionState, replaceLosses, type Opened } from '../src/pages/actions'
+import { commitReduction, duplicateReduce, openPractice, openPracticeReduction, openReduce, reductionState, replaceLosses } from '../src/pages/actions'
 import { buildDeck } from '../src/practice/deck'
 import { buildLines } from '../src/practice/lines'
 import { quizPositions } from '../src/practice/quiz'
 import { setMove } from '../src/repertoire'
 import * as router from '../src/router'
-import { makeBackup, parseBackup, restoreBackup } from '../src/storage/backup'
+import { makeBackup } from '../src/storage/backup'
 import { newSlot, type Slot } from '../src/storage/keys'
-import { memoryKV } from '../src/storage/kv'
 import * as slots from '../src/storage/slots'
 import * as dialogs from '../src/ui/dialogs'
+import { moveByBackup, openDoc, opened, useMemoryStore } from './reduceDocs'
 
 const white = '1.e4 (1.d4 {Keep this note} d5 2.c4) e5 2.Nf3 *'
 const black = '1.e4 e5 (1...c5 2.Nf3 d6) 2.Nf3 Nc6 *'
-
-function opened<T extends object>(result: Opened<T>): T {
-  if (!result) throw new Error('Missing repertoire')
-  if ('error' in result) throw new Error(String(result.error))
-  return result
-}
 
 function toggle(doc: LoadedDoc, san: string, on: boolean): slots.ReduceState {
   const { rep } = doc
@@ -40,12 +34,10 @@ async function moves(slot: Slot) {
 }
 
 describe('reversible reductions', () => {
+  useMemoryStore()
   beforeEach(() => {
-    vi.spyOn(slots, 'store').mockReturnValue(memoryKV(true))
-    vi.spyOn(router, 'navigate').mockImplementation(() => {})
     vi.spyOn(dialogs, 'ask').mockResolvedValue('update')
   })
-  afterEach(() => vi.restoreAllMocks())
 
   it.each([
     [{ color: 'w' }, white, 'd4', 'e4'],
@@ -68,9 +60,7 @@ describe('reversible reductions', () => {
     expect(router.navigate).toHaveBeenLastCalledWith({ page: 'practice', ...slot })
     expect(await slots.listSlots(kv, 'practice')).toMatchObject([{ slot, meta: { fileName: 'My book.pgn' } }])
 
-    const restored = memoryKV(true)
-    await restoreBackup(restored, null, parseBackup(JSON.stringify(await makeBackup(kv, null))))
-    vi.mocked(slots.store).mockReturnValue(restored)
+    await moveByBackup()
     expect(await moves(slot)).not.toContain(off)
     const edit = opened(await openPracticeReduction(slot))
     expect(edit.doc.original).toBe(pgn)
@@ -80,7 +70,7 @@ describe('reversible reductions', () => {
     expect(await moves(slot)).toContain(off)
     expect((await lines(slot)).flatMap((line) => line.cards)).toEqual(cards)
     expect(opened(await openPractice(slot))).toMatchObject({ settings, progress })
-    expect(opened(await openPracticeReduction(slot)).doc.rep.nodes.every((n) => n.enabled)).toBe(true)
+    expect((await openDoc(slot, openPracticeReduction)).rep.nodes.every((n) => n.enabled)).toBe(true)
     expect(dialogs.ask).not.toHaveBeenCalled()
   })
 
@@ -89,11 +79,11 @@ describe('reversible reductions', () => {
     const slot = newSlot('w')
     await slots.saveFile(kv, 'practice', slot, 'Two.pgn', '[Event "A"]\n1.e4 e5 *\n\n[Event "B"]\n1.d4 d5 *')
     await slots.saveSettings(kv, slot, { maxMove: null, chapters: [1], showNew: true })
-    const first = opened(await openPracticeReduction(slot)).doc
+    const first = await openDoc(slot, openPracticeReduction)
     await commitReduction(first, toggle(first, 'e4', false))
     expect(await moves(slot)).toEqual(['d4'])
     expect((await slots.readSettings(kv, slot)).chapters).toEqual([0])
-    const second = opened(await openPracticeReduction(slot)).doc
+    const second = await openDoc(slot, openPracticeReduction)
     await commitReduction(second, toggle(second, 'e4', true))
     expect((await slots.readSettings(kv, slot)).chapters).toEqual([1])
   })
@@ -107,15 +97,15 @@ describe('reversible reductions', () => {
     const [first] = await slots.listSlots(kv, 'practice')
     await duplicateReduce(first)
     const [copy] = await slots.listSlots(kv, 'reduce')
-    const other = opened(await openReduce(copy.slot)).doc
+    const other = await openDoc(copy.slot)
     await commitReduction(other, reductionState(other, null))
     const second = (await slots.listSlots(kv, 'practice')).find((i) => i.slot.id !== first.slot.id)!.slot
-    const edit = opened(await openPracticeReduction(first.slot)).doc
+    const edit = await openDoc(first.slot, openPracticeReduction)
     toggle(edit, 'd4', true)
     await commitReduction(edit, toggle(edit, 'e4', false))
     expect(await moves(first.slot)).toEqual(['d4', 'd5', 'c4'])
     expect(await moves(second)).toEqual(['e4', 'e5', 'Nf3'])
-    expect(opened(await openPracticeReduction(second)).doc.original).toBe(white)
+    expect((await openDoc(second, openPracticeReduction)).original).toBe(white)
   })
 
   it.each([{ selection: [0] }, { selection: [0, 2] }, { selection: [] }])('remembers selected chapters while hidden (%j)', async ({ selection }) => {
@@ -124,10 +114,10 @@ describe('reversible reductions', () => {
     const original = '[Event "A"]\n1.e4 *\n\n[Event "B"]\n1.d4 *\n\n[Event "C"]\n1.c4 *'
     await slots.saveFile(kv, 'practice', slot, 'Three.pgn', original)
     await slots.saveSettings(kv, slot, { maxMove: null, chapters: selection, showNew: true })
-    const first = opened(await openPracticeReduction(slot)).doc
+    const first = await openDoc(slot, openPracticeReduction)
     await commitReduction(first, toggle(first, 'e4', false))
     expect((await slots.readSettings(kv, slot)).chapters).toEqual(selection.includes(2) ? [1] : [])
-    const second = opened(await openPracticeReduction(slot)).doc
+    const second = await openDoc(slot, openPracticeReduction)
     await commitReduction(second, toggle(second, 'e4', true))
     expect((await slots.readSettings(kv, slot)).chapters).toEqual(selection)
   })
@@ -136,10 +126,10 @@ describe('reversible reductions', () => {
     const slot = newSlot('b')
     const pgn = '1.e4 c6 2.d4 d5 3.Nc3 (3.Nd2 dxe4 4.Nxe4 Bf5 (4...Nd7)) dxe4 4.Nxe4 Bf5 (4...Nd7) *'
     await slots.saveFile(slots.store(), 'practice', slot, 'Caro.pgn', pgn)
-    const first = opened(await openPracticeReduction(slot)).doc
+    const first = await openDoc(slot, openPracticeReduction)
     await commitReduction(first, toggle(first, 'Nd7', false))
     expect(await moves(slot)).not.toContain('Nd7')
-    const second = opened(await openPracticeReduction(slot)).doc
+    const second = await openDoc(slot, openPracticeReduction)
     expect(second.rep.nodes.filter((m) => m.san === 'Nd7').map((m) => m.enabled)).toEqual([false, false])
     await commitReduction(second, toggle(second, 'Nd7', true))
     expect(await moves(slot)).toContain('Nd7')
@@ -149,9 +139,9 @@ describe('reversible reductions', () => {
     const kv = slots.store()
     const slot = newSlot('w')
     await slots.saveFile(kv, 'practice', slot, 'Example.pgn', white)
-    const first = opened(await openPracticeReduction(slot)).doc
+    const first = await openDoc(slot, openPracticeReduction)
     await commitReduction(first, toggle(first, 'd4', false))
-    const second = opened(await openPracticeReduction(slot)).doc
+    const second = await openDoc(slot, openPracticeReduction)
     const before = await makeBackup(kv, null)
     vi.spyOn(kv, 'put').mockRejectedValueOnce(new Error('Storage full'))
     await expect(commitReduction(second, toggle(second, 'd4', true))).rejects.toThrow(/full/)
@@ -163,7 +153,7 @@ describe('reversible reductions', () => {
     const kv = slots.store()
     const slot = newSlot('w')
     await slots.saveFile(kv, 'practice', slot, 'My book.pgn', white)
-    const first = opened(await openPracticeReduction(slot)).doc
+    const first = await openDoc(slot, openPracticeReduction)
     await commitReduction(first, toggle(first, 'd4', false))
     const { doc } = opened(await openPracticeReduction(slot))
     const state = why === 'empty' ? toggle(doc, 'e4', false) : toggle(doc, 'd4', true)
@@ -196,14 +186,14 @@ describe('reversible reductions', () => {
     expect(await offered()).toEqual(['Bb5', 'Nc3', 'Nf3', 'c3', 'd4', 'e4', 'e5', 'f4'])
 
     // First reduction: the Study copy loses 2.Nc3; the full book stays for Reduce.
-    const first = opened(await openPracticeReduction(slot)).doc
+    const first = await openDoc(slot, openPracticeReduction)
     expect(first.original).toBe(book)
     await commitReduction(first, toggle(first, 'Nc3', false))
     expect(await offered()).toEqual(['Bb5', 'Nf3', 'c3', 'd4', 'e4', 'e5'])
     expect((await slots.readPracticeSource(slots.store(), slot))?.text).toBe(book)
 
     // Reopened later (as after a reload): 2.Nc3 is shown switched off, and a second reduction adds to it.
-    const second = opened(await openPracticeReduction(slot)).doc
+    const second = await openDoc(slot, openPracticeReduction)
     expect(second.original).toBe(book)
     expect(off(second)).toEqual(['Nc3'])
     await commitReduction(second, toggle(second, 'e6', false))
@@ -211,21 +201,19 @@ describe('reversible reductions', () => {
     expect((await slots.readReduceState(slots.store(), slot, 'practice'))?.disabled).toHaveLength(2)
 
     // A backup carries the full book and both switches.
-    const restored = memoryKV(true)
-    await restoreBackup(restored, null, parseBackup(JSON.stringify(await makeBackup(slots.store(), null))))
-    vi.mocked(slots.store).mockReturnValue(restored)
+    await moveByBackup()
     expect(await offered()).toEqual(['Bb5', 'Nf3', 'c3', 'e4'])
 
     // Undo the reductions separately: each line comes back on its own.
-    const third = opened(await openPracticeReduction(slot)).doc
+    const third = await openDoc(slot, openPracticeReduction)
     expect(off(third)).toEqual(['Nc3', 'e6'])
     await commitReduction(third, toggle(third, 'Nc3', true))
     expect(await offered()).toEqual(['Bb5', 'Nc3', 'Nf3', 'c3', 'e4', 'f4'])
-    const fourth = opened(await openPracticeReduction(slot)).doc
+    const fourth = await openDoc(slot, openPracticeReduction)
     expect(off(fourth)).toEqual(['e6'])
     await commitReduction(fourth, toggle(fourth, 'e6', true))
     expect(await offered()).toEqual(['Bb5', 'Nc3', 'Nf3', 'c3', 'd4', 'e4', 'e5', 'f4'])
-    expect(off(opened(await openPracticeReduction(slot)).doc)).toEqual([])
+    expect(off(await openDoc(slot, openPracticeReduction))).toEqual([])
     expect(dialogs.ask).not.toHaveBeenCalled()
   })
 
@@ -234,11 +222,11 @@ describe('reversible reductions', () => {
     const slot = newSlot('w')
     await slots.saveFile(kv, 'practice', slot, 'My book.pgn', white)
     expect(await replaceLosses(slot, '1.c4 e5 *')).toEqual({ switchedOff: false, added: [] })
-    const first = opened(await openPracticeReduction(slot)).doc
+    const first = await openDoc(slot, openPracticeReduction)
     await commitReduction(first, toggle(first, 'd4', false))
     expect(await replaceLosses(slot, white)).toEqual({ switchedOff: true, added: [] })
     // Once every move is back on, nothing kept for Reduce is lost.
-    const second = opened(await openPracticeReduction(slot)).doc
+    const second = await openDoc(slot, openPracticeReduction)
     await commitReduction(second, toggle(second, 'd4', true))
     expect(await replaceLosses(slot, '1.c4 e5 *')).toEqual({ switchedOff: false, added: [] })
 

@@ -12,22 +12,19 @@ type Read = PgnGames | Error
 
 /** The uploaded PGN files, and the review sources of the checked ones that name you. */
 export function usePgnFiles() {
-  const [files, setFiles] = useState<SavedPgn[] | null>(null)
+  const [files, setFiles] = useState<SavedPgn[]>([])
   const [read, setRead] = useState(new Map<string, Read>())
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const requested = useRef(new Set<string>())
 
   useEffect(() => {
-    readPgnFiles(store()).then(setFiles, () => {
-      setFiles([])
-      setError('Couldn’t read the uploaded PGNs.')
-    })
+    readPgnFiles(store()).then(setFiles, () => setError('Couldn’t read the uploaded PGNs.'))
   }, [])
 
   // A file's games are read the first time it is checked.
   useEffect(() => {
-    for (const { id, included } of files ?? []) {
+    for (const { id, included } of files) {
       if (!included || requested.current.has(id)) continue
       requested.current.add(id)
       pgnFileGames(store(), id).then((games) => games, (err: Error) => err)
@@ -35,7 +32,7 @@ export function usePgnFiles() {
     }
   }, [files])
 
-  const list = useMemo(() => (files ?? []).map((file) => {
+  const list = useMemo(() => files.map((file) => {
     const games = read.get(file.id)
     const player = file.player || (games instanceof Error ? '' : games?.owner ?? '')
     return { file, games, player }
@@ -53,7 +50,7 @@ export function usePgnFiles() {
     for (const file of chosen) {
       try {
         const saved = await addPgnFile(store(), file.name, await readFileText(file))
-        setFiles((all) => [...all ?? [], saved])
+        setFiles((all) => [...all, saved])
       } catch (err) {
         setError(file.name + ': ' + (err instanceof Error ? err.message : 'Couldn’t read this file.'))
         break
@@ -64,7 +61,7 @@ export function usePgnFiles() {
 
   function change(file: SavedPgn, patch: Partial<Pick<SavedPgn, 'included' | 'player'>>) {
     const next = { ...file, ...patch }
-    setFiles((all) => all?.map((f) => f.id === file.id ? next : f) ?? all)
+    setFiles((all) => all.map((f) => f.id === file.id ? next : f))
     savePgnFile(store(), next).catch((err: Error) => setError(err.message))
   }
 
@@ -77,7 +74,7 @@ export function usePgnFiles() {
     })) return
     try {
       await removePgnFile(store(), file.id)
-      setFiles((all) => all?.filter((f) => f.id !== file.id) ?? all)
+      setFiles((all) => all.filter((f) => f.id !== file.id))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Couldn’t delete this PGN.')
     }
@@ -98,10 +95,7 @@ export function PgnFiles({ state }: { state: PgnState }) {
           <div className="game-summary">
             <Checkbox className="check" checked={file.included} onChange={(e) => state.change(file, { included: e.target.checked })}
               label={<span className="pgn-name">{file.name} <span className="small muted">{plural(file.games, 'game')}</span></span>} />
-            <Button size="sm" className="account-remove" aria-label={'Delete ' + file.name}
-              onClick={() => void state.remove(file)}>
-              Delete
-            </Button>
+            <Button size="sm" aria-label={'Delete ' + file.name} onClick={() => void state.remove(file)}>Delete</Button>
           </div>
           {file.included && (games instanceof Error ? <span role="alert" className="small error">{games.message}</span>
             : !games ? <span role="status" className="small">Reading games…</span>

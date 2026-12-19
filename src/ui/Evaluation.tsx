@@ -177,7 +177,7 @@ const PV_PLIES = 10
  * A line's first moves in SAN with move numbers ("6.Nc3 Nf6 7.Bg5"), played from this
  * position. Null when its first move isn't legal here: then it belongs to another position.
  */
-export function lineMoves(fen: string, pv: readonly string[], max = PV_PLIES): string | null {
+export function lineMoves(fen: string, pv: readonly string[]): string | null {
   let chess: Chess
   try {
     chess = new Chess(fen)
@@ -185,7 +185,7 @@ export function lineMoves(fen: string, pv: readonly string[], max = PV_PLIES): s
     return null
   }
   const moves: { san: string; color: Color; moveNo: number }[] = []
-  for (const uci of pv.slice(0, max)) {
+  for (const uci of pv.slice(0, PV_PLIES)) {
     const color = chess.turn()
     const moveNo = chess.moveNumber()
     try {

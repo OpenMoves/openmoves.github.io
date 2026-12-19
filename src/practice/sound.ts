@@ -2,6 +2,7 @@ import move from './audio/move.wav'
 import capture from './audio/capture.wav'
 import softMove from './audio/soft-move.wav'
 import softCapture from './audio/soft-capture.wav'
+import type { PracticeSettings } from '../storage/slots'
 
 export type SoundSet = 'classic' | 'soft'
 const classic = { move, capture }
@@ -43,21 +44,17 @@ export function unlockAudio(set: SoundSet = 'classic'): void {
   }
 }
 
-/** The settings the two helpers below read. Without settings, sound is on, with the classic set. */
-interface SoundSettings {
-  sound?: boolean
-  soundSet?: SoundSet
-  volume?: number
-}
+/** Without settings, sound is on, with the classic set. */
+type SoundSettings = Pick<PracticeSettings, 'sound' | 'soundSet' | 'volume'>
 
 /** Starts audio in a tap or key press, unless sound is off. */
-export function unlockFor(settings?: SoundSettings): void {
-  if (settings?.sound !== false) unlockAudio(settings?.soundSet)
+export function unlockFor(settings: SoundSettings): void {
+  if (settings.sound !== false) unlockAudio(settings.soundSet)
 }
 
 /** A move's sound, unless sound is off. */
-export function playFor(settings: SoundSettings | undefined, san: string, wrong = false): void {
-  if (settings?.sound !== false) void playMove(san, settings?.soundSet, wrong, settings?.volume)
+export function playFor(settings: SoundSettings, san: string, wrong = false): void {
+  if (settings.sound !== false) void playMove(san, settings.soundSet, wrong, settings.volume)
 }
 
 export function stopSounds(): void {

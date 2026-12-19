@@ -2,7 +2,9 @@ import { START_FEN, type MoveNode } from './pgn/types'
 import { mainlinePlies, writeGame, type WritableNode, type WriteOptions } from './pgn/write'
 import {
   chapterSurvival,
+  keptMoves,
   moveChapters,
+  moveNags,
   sameMoves,
   totals,
   type PNode,
@@ -35,7 +37,7 @@ const moveKey = (from: PNode, san: string) => `${from.id} ${san}`
 function annotations(m: RNode, extraBefore: string[] = []) {
   const all = sameMoves(m)
   return {
-    nags: uniq(all.flatMap((n) => n.sources.flatMap((s) => s.nags))),
+    nags: moveNags(m),
     commentsBefore: uniq([...extraBefore, ...all.flatMap((n) => n.sources.flatMap((s) => s.commentsBefore))]),
     commentsAfter: uniq(all.flatMap((n) => n.sources.flatMap((s) => s.commentsAfter))),
   }
@@ -108,7 +110,7 @@ function writeChapters(rep: Repertoire, kept: boolean[], base: Base): string[] {
   rep.games.forEach((g, i) => {
     if (!kept[i]) return
     const headers = g.headers.map(
-      ([k, v]) => [k, k.toLowerCase() === 'plycount' ? String(mainlinePlies(g.root, { childrenOf })) : v] as const,
+      ([k, v]) => [k, k.toLowerCase() === 'plycount' ? String(mainlinePlies(g.root, childrenOf)) : v] as const,
     )
     texts.push(writeGame(headers, g.root, g.result, { ...base, childrenOf }))
   })
@@ -120,12 +122,13 @@ function writeMerged(rep: Repertoire, kept: boolean[], base: Base, title: string
   const intros = placeChapterIntros(rep, kept)
   const expanded = new Set<PNode>()
   const build = (m: RNode): WritableNode => {
-    const children: WritableNode[] = []
-    if (!expanded.has(m.pos)) {
-      expanded.add(m.pos)
-      for (const x of m.pos.moves) if (x.enabled) children.push(build(x))
+    const first = !expanded.has(m.pos)
+    expanded.add(m.pos)
+    return {
+      san: m.san,
+      ...annotations(m, intros.before.get(moveKey(m.parent!.pos, m.san))),
+      children: first ? keptMoves(m.pos).map(build) : [],
     }
-    return { san: m.san, ...annotations(m, intros.before.get(moveKey(m.parent!.pos, m.san))), children }
   }
 
   return rep.roots.map((root) => {
@@ -136,7 +139,7 @@ function writeMerged(rep: Repertoire, kept: boolean[], base: Base, title: string
       nags: [],
       commentsBefore: [],
       commentsAfter: intros.root.get(root.pos) ?? [],
-      children: root.pos.moves.filter((m) => m.enabled).map(build),
+      children: keptMoves(root.pos).map(build),
     }
     const headers: [string, string][] = [
       ['Event', title],

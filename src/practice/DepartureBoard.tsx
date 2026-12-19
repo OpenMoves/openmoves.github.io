@@ -10,8 +10,7 @@ import { moveText, plural, shortLineText, sideName } from '../ui/format'
 import { Continuation } from './Continuation'
 import { QuizTurn, type QuizVerdict } from './GameQuiz'
 import { AnalysisTurn } from './Trainer'
-import type { DepartureGroup } from './departures'
-import type { CheckedGame, GameCheck } from './gameCheck'
+import type { DepartureGroup, YourTurn } from './departures'
 import { dateRange, gameDay, PositionCard, PositionDiagram, RankingCard, showRow, usePositionKeys } from './reviewParts'
 import { PositionNav } from '../ui/PositionNav'
 import { unlockFor } from './sound'
@@ -26,7 +25,7 @@ interface Props {
   settings: PracticeSettings
   practicing: boolean
   quiz: boolean
-  detail?: CheckedGame
+  detail?: YourTurn
   score: ReactNode
   children: ReactNode
   /** Warnings and errors, shown below the board and above the list. */
@@ -37,8 +36,7 @@ interface Props {
   onPractice(): void
 }
 
-function positionLabel(result: GameCheck, hideLine = false) {
-  if (result.kind !== 'own' && result.kind !== 'prepared') return ''
+function positionLabel({ result }: YourTurn, hideLine = false) {
   if (hideLine) return 'Move ' + result.played.moveNo
   if (result.ply) return shortLineText(result.moves.slice(0, result.ply))
   return result.position.key === positionKey(START_FEN) ? 'Starting position' : 'Game start · move ' + result.played.moveNo
@@ -60,7 +58,8 @@ export function DepartureBoard({
   const entry = practicing ? undefined : { open: keyboardOpen, setOpen: setKeyboardOpen }
   const retired = index < 0
   const group = groups[index] ?? anchor
-  const { result } = detail ?? anchor.games[0]
+  const turn = detail ?? anchor.games[0]
+  const { result } = turn
   const visits = group.encounters
   const last = index === groups.length - 1
 
@@ -83,14 +82,13 @@ export function DepartureBoard({
 
   usePositionKeys({ index, total: groups.length, covered: !!children, practicing, select })
 
-  if (result.kind !== 'own' && result.kind !== 'prepared') return null
   const { played, prepared, ply } = result
   const line = { start: result.start, moves: result.moves.slice(0, ply) }
   const arrows: DrawShape[] = []
   if (!quiz && !practicing && arrowsVisible) {
     // The move you left your repertoire with (the one you played most) and the prepared one. The card lists them all.
     const left = (detail ? [detail] : retired ? [] : group.games)
-      .flatMap(({ result: game }) => (game.kind === 'own' ? [game.played] : []))
+      .filter((turn) => turn.result.kind === 'own').map((turn) => turn.result.played)
     const most = left.find((move) => move.san === group.moves[0]?.san) ?? left[0]
     if (most) arrows.push(arrow(most, 'red'))
     arrows.push(arrow(prepared[0], 'green'))
@@ -150,7 +148,7 @@ export function DepartureBoard({
               loading={loading}
               last={last}
               onTyped={() => setTyped(true)}
-              entry={{ open: keyboardOpen, setOpen: setKeyboardOpen }}
+              entry={entry}
               onNext={() => select(index + 1)}
               onRestart={!groups.length ? undefined : () => {
                 replay()
@@ -190,7 +188,7 @@ export function DepartureBoard({
             ) : (
               <>
                 <PositionDiagram area={practicing ? 'drill' : 'analysis'} fen={fen} color={color} slot={engineSlot} onSound={sound}
-                  label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(result)}`}
+                  label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(turn)}`}
                   board={board} line={line}>
                   {practicing && path}
                 </PositionDiagram>
@@ -206,7 +204,7 @@ export function DepartureBoard({
                     <>
                       {score || (!retired && (
                         <>
-                          <p className="muted">{positionLabel(result)} · {dateRange(visits)}</p>
+                          <p className="muted">{positionLabel(turn)} · {dateRange(visits)}</p>
                           <div className="departure-moves">
                             <span>Off prep</span>
                             {group.moves.map(({ san, count }) => (
@@ -237,7 +235,7 @@ export function DepartureBoard({
       {!quiz && (
         <RankingCard heading="Deviations" loading={loading} slot={setEngineSlot} order="Most deviations first"
           rows={groups.map(({ key, games, encounters }) => ({
-            key, label: positionLabel(games[0].result, practicing), last: 'Last deviation', day: gameDay(games[0]),
+            key, label: positionLabel(games[0], practicing), last: 'Last deviation', day: gameDay(games[0]),
             count: games.length + ' of ' + encounters.length,
           }))}
           index={index} pressed={!children} activeRef={active} onSelect={(i) => select(i)}>

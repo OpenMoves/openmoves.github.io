@@ -4,7 +4,7 @@
 
 import { hashText, parseCached, type LoadedDoc } from '../doc'
 import { buildRepertoire, chapterSurvival, getLive, syncPositions, type Repertoire, type RNode } from '../repertoire'
-import { slotKey, type Slot } from '../storage/keys'
+import { PARTS, slotKey, type Slot } from '../storage/keys'
 import type { KV } from '../storage/kv'
 import {
   intactReview, listSlots, writeIfUnchanged, type PracticeSource, type ReduceState, type SlotMeta,
@@ -66,7 +66,7 @@ async function join(kv: KV, from: Slot, copy: Slot, newest: boolean): Promise<vo
       const fileName = typeof copyMeta.fileName === 'string' && !REDUCED.test(copyMeta.fileName) ? copyMeta.fileName : meta.fileName
       entries[slotKey('practice', copy, 'meta')] = { ...copyMeta, fileName }
       entries[slotKey('practice', copy, 'draft')] = draft
-      for (const part of ['meta', 'text', 'state'] as const) entries[slotKey('reduce', from, part)] = undefined
+      for (const part of PARTS.reduce) entries[slotKey('reduce', from, part)] = undefined
     }
     return { entries, result: undefined }
   })

@@ -1,20 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
-import { buildDeck, type Exercise } from '../src/practice/deck'
-import { buildLines } from '../src/practice/lines'
+import type { Exercise } from '../src/practice/deck'
 import type { ReviewPick } from '../src/practice/pairedReview'
-import { moreReview, nextInSession, positionSession, reviewFinished, sessionChoices, sessionProgress, type Session } from '../src/practice/session'
+import { moreReview, nextInSession, positionReplies, reviewFinished, sessionChoices, sessionProgress, type Session } from '../src/practice/session'
 import { answer, type Attempt, type Outcome, type Progress } from '../src/practice/srs'
-import { buildRepertoire } from '../src/repertoire'
 import { SAMPLES } from '../src/sample'
 import { DEFAULT_PRACTICE } from '../src/storage/slots'
+import { deckOf, repertoire } from './books'
 
-function deckFor(pgn: string, color: 'w' | 'b' = 'w') {
-  const rep = buildRepertoire(parsePgn(pgn).games)
-  return buildDeck(buildLines(rep, { color, maxMove: null, chapters: null }), null)
-}
-
-const deck = deckFor(SAMPLES[0].pgn)
+const deck = deckOf(SAMPLES[0].pgn)
 const now = 100
 
 function run(
@@ -38,19 +31,12 @@ function run(
 }
 
 describe('session boundaries', () => {
-  it('offers one direct position with every prepared reply even with all chapters filtered out', () => {
-    const rep = buildRepertoire(parsePgn('1.e4 e5 2.Nf3 *\n[Event "Other"]\n1.e4 e5 2.Nc3 *').games)
-    const session = positionSession(rep.positions[2].moves)
-    expect(session.items).toHaveLength(1)
-    expect(session.replies?.map((r) => [r.move.san, r.chapter, r.position.id])).toEqual([
+  it('offers every prepared reply to one position, each from its own chapter', () => {
+    const rep = repertoire('1.e4 e5 2.Nf3 *\n[Event "Other"]\n1.e4 e5 2.Nc3 *')
+    expect(positionReplies(rep.positions[2].moves).map((r) => [r.move.san, r.chapter, r.position.id])).toEqual([
       ['Nf3', 0, 2],
       ['Nc3', 1, 2],
     ])
-    const settings = { ...DEFAULT_PRACTICE, maxMove: 1, chapters: [] }
-    const pick = nextInSession(session, [], {}, [], null, settings, now)
-    expect(pick.item).toBe(session.items[0])
-    const attempt: Attempt = { item: pick.item!, outcome: 'right' }
-    expect(nextInSession(session, [], {}, [attempt], pick, settings, now).item).toBeNull()
   })
 
   it.each(['right', 'wrong'] as const)('finishes Review 1 after a %s answer even with 69 unseen moves', (result) => {
@@ -87,7 +73,7 @@ describe('session boundaries', () => {
   })
 
   it.each(['w', 'b'] as const)('preserves spacing across five and resumes only unseen moves for %s', color => {
-    const active = deckFor('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O *', color)
+    const active = deckOf('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5 7.Bb3 d6 8.c3 O-O *', { color })
     const progress: Progress = {}
     const [{ session }] = sessionChoices(active, progress, now)
     const attempts = run(session, progress, 'learned', active, { ...DEFAULT_PRACTICE, shownGap: 6 })
@@ -129,9 +115,9 @@ describe('session boundaries', () => {
     expect(done.retries.size).toBe(0)
   })
 
-  it('finishes targeted and extra practice without extending or advancing early dates', () => {
-    const target: Session = { mode: 'target', items: [deck[12]] }
-    expect(run(target, {}, 'learned')).toEqual(target.items)
+  it('finishes a single question and extra practice without extending or advancing early dates', () => {
+    const single: Session = { mode: 'review', items: [deck[12]] }
+    expect(run(single, {}, 'learned')).toEqual(single.items)
     const progress = Object.fromEntries(deck.map((item) => [item.key, answer(undefined, 'right', 1)]))
     const [{ session }] = sessionChoices(deck, progress, now)
     expect(session.mode).toBe('extra')
@@ -148,7 +134,7 @@ describe('session boundaries', () => {
   })
 
   it('compares a familiar lookalike without adding a question outside the batch', () => {
-    const active = deckFor('1.e4 e5 (1...e6 2.d4) 2.Nf3 *')
+    const active = deckOf('1.e4 e5 (1...e6 2.d4) 2.Nf3 *')
     const [, missed, known] = active
     const progress = {
       [known.key]: answer(undefined, 'right', 20),

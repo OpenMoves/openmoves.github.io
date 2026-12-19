@@ -1,9 +1,8 @@
 import { RangeSlider, SegmentedControl, TextInput } from '@mantine/core'
 import { useState } from 'react'
-import { utcDay, type GameDates } from './gameSources'
+import { day, utcDay, type GameDates } from './gameSources'
 import { lastDays, rangeOf, rangesWithin } from './reviewWindow'
 
-const day = 86_400_000
 const custom = 'custom'
 
 /** Which dates count: a range that ends with the last game, or any two dates. */

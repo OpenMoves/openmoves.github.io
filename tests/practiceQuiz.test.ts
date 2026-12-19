@@ -1,13 +1,11 @@
 import { createElement } from 'react'
 import { describe, expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
-import { atDepth, buildDeck } from '../src/practice/deck'
-import { buildLines } from '../src/practice/lines'
+import { atDepth } from '../src/practice/deck'
 import { PracticeQuiz, scopeText } from '../src/practice/PracticeQuiz'
 import { PracticeScreen } from '../src/practice/PracticeScreen'
 import { missedKeys, quizAnswer, quizPositions, quizRound, quizTally, shuffled, type Random } from '../src/practice/quiz'
-import { buildRepertoire, uciOf } from '../src/repertoire'
+import { uciOf } from '../src/repertoire'
 import { parseRoute, routeHref } from '../src/router'
 import { memoryKV } from '../src/storage/kv'
 import { DEFAULT_PRACTICE, type PracticeSettings } from '../src/storage/slots'
@@ -16,6 +14,7 @@ import { AppHeader } from '../src/ui/Chrome'
 import { PracticeLine } from '../src/ui/SlotCard'
 import { summarize, type Progress } from '../src/practice/srs'
 import { chosen, renderPage, switches } from './render'
+import { deckOf, repertoire } from './books'
 
 const WHITE = `[Event "Open Sicilian"]
 1.e4 c5 2.Nf3 d6 (2...Nc6 3.d4) 3.d4 cxd4 4.Nxd4 *
@@ -27,12 +26,8 @@ const BLACK = `[Event "Najdorf"]
 [Event "Indian"]
 1.d4 Nf6 2.c4 e6 *`
 
-function setup(pgn: string, color: Color, settings: Partial<PracticeSettings> = {}) {
-  const rep = buildRepertoire(parsePgn(pgn).games)
-  const chapters = settings.chapters ?? null
-  const all = buildDeck(buildLines(rep, { color, maxMove: null, chapters }), chapters)
-  return { rep, deck: atDepth(all, settings.maxMove ?? null) }
-}
+const setup = (pgn: string, color: Color, { maxMove = null, chapters = null }: Partial<PracticeSettings> = {}) =>
+  atDepth(deckOf(pgn, { color, chapters }), maxMove)
 
 const sans = (moves: { san: string }[]) => moves.map((m) => m.san).sort()
 
@@ -48,7 +43,7 @@ function seeded(seed: number): Random {
 
 describe('practice positions', () => {
   it('asks each White decision once and accepts every prepared move there', () => {
-    const { deck } = setup(WHITE, 'w')
+    const deck = setup(WHITE, 'w')
     const quiz = quizPositions(deck)
     expect(deck).toHaveLength(8)
     expect(quiz).toHaveLength(7)
@@ -68,7 +63,7 @@ describe('practice positions', () => {
   })
 
   it('asks only Black decisions for a Black repertoire', () => {
-    const { deck } = setup(BLACK, 'b')
+    const deck = setup(BLACK, 'b')
     const quiz = quizPositions(deck)
     expect(quiz).toHaveLength(5)
     expect(quiz.every((q) => q.position.turn === 'b' && q.item.ply > 0)).toBe(true)
@@ -79,16 +74,16 @@ describe('practice positions', () => {
   })
 
   it('follows the selected depth and chapters', () => {
-    expect(quizPositions(setup(WHITE, 'w', { maxMove: 2 }).deck).map((q) => q.item.move.moveNo).sort()).toEqual([1, 2, 2])
-    const french = quizPositions(setup(WHITE, 'w', { chapters: [1] }).deck)
+    expect(quizPositions(setup(WHITE, 'w', { maxMove: 2 })).map((q) => q.item.move.moveNo).sort()).toEqual([1, 2, 2])
+    const french = quizPositions(setup(WHITE, 'w', { chapters: [1] }))
     expect(french).toHaveLength(3)
     expect(french.flatMap((q) => q.items.map((i) => i.move.san)).sort()).toEqual(['Nc3', 'd3', 'd4', 'e4'])
-    expect(quizPositions(setup(WHITE, 'w', { chapters: [] }).deck)).toEqual([])
-    expect(quizPositions(setup(BLACK, 'b', { maxMove: 1 }).deck).map((q) => q.item.move.san).sort()).toEqual(['Nf6', 'c5'])
+    expect(quizPositions(setup(WHITE, 'w', { chapters: [] }))).toEqual([])
+    expect(quizPositions(setup(BLACK, 'b', { maxMove: 1 })).map((q) => q.item.move.san).sort()).toEqual(['Nf6', 'c5'])
   })
 
   it('accepts a prepared move from a chapter outside the selection', () => {
-    const { deck } = setup('[Event "A"]\n1.d4 d5 2.c4 *\n[Event "B"]\n1.d4 d5 2.Nf3 *', 'w', { chapters: [0] })
+    const deck = setup('[Event "A"]\n1.d4 d5 2.c4 *\n[Event "B"]\n1.d4 d5 2.Nf3 *', 'w', { chapters: [0] })
     const quiz = quizPositions(deck)
     const second = quiz.find((q) => q.item.move.moveNo === 2)!
     expect(second.items.map((i) => i.move.san)).toEqual(['c4'])
@@ -98,11 +93,11 @@ describe('practice positions', () => {
   })
 
   it('matches castling and promotion in board notation', () => {
-    const { deck } = setup('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.O-O *', 'w')
+    const deck = setup('1.e4 e5 2.Nf3 Nc6 3.Bc4 Bc5 4.O-O *', 'w')
     const castle = quizPositions(deck).find((q) => q.item.move.san === 'O-O')!
     expect(uciOf(castle.accepted[0])).toBe('e1g1')
     expect(quizAnswer(castle, 'e1g1')?.san).toBe('O-O')
-    const promote = quizPositions(setup('[FEN "8/P6k/8/8/8/8/8/K7 w - - 0 1"]\n1.a8=Q *', 'w').deck)
+    const promote = quizPositions(setup('[FEN "8/P6k/8/8/8/8/8/K7 w - - 0 1"]\n1.a8=Q *', 'w'))
     expect(quizAnswer(promote[0], 'a7a8q')?.san).toBe('a8=Q')
     expect(quizAnswer(promote[0], 'a7a8n')).toBeNull()
   })
@@ -184,12 +179,12 @@ describe('practice route', () => {
 })
 
 function doc(pgn: string, color: Color, settings: PracticeSettings) {
-  const rep = buildRepertoire(parsePgn(pgn).games)
+  const rep = repertoire(pgn)
   return { slot: { color }, fileName: 'Synthetic.pgn', hash: '', rep, warnings: [], settings, progress: {} }
 }
 
 function quizMarkup(pgn: string, color: Color, settings: PracticeSettings = DEFAULT_PRACTICE) {
-  const { deck } = setup(pgn, color, settings)
+  const deck = setup(pgn, color, settings)
   return {
     deck,
     html: renderPage(
@@ -290,7 +285,7 @@ describe('practice screen', () => {
     const page = renderPage(
       createElement(PracticeScreen, { color, doc: doc(pgn, color, settings), guard: { kv: memoryKV(true), check: async () => true } as never }),
     )
-    const { deck } = setup(pgn, color, settings)
+    const deck = setup(pgn, color, settings)
     const now = Date.now()
     const card = (items: typeof deck, progress: Progress = {}) => renderPage(
       createElement(PracticeLine, {

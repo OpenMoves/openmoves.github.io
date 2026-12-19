@@ -18,10 +18,10 @@ node tests/drivers/cdp-run.mjs 9333 http://127.0.0.1:5180/tests/browser.html bro
 node tests/drivers/cdp-run.mjs 9333 http://127.0.0.1:5180/tests/browser.html browser-phone 390 844 1 /tmp/shots
 
 # tests/reviewApp.html and tests/boardUi.html are driven step by step, by scenario name.
-node tests/drivers/review-drive.mjs 9333 http://127.0.0.1:5180 /tmp/review baseline mobile dismiss keptscores nostorage quizkeys reduceguard boardui
+node tests/drivers/review-drive.mjs 9333 http://127.0.0.1:5180 /tmp/review baseline rects mobile dismiss keptscores nostorage quizkeys reduceguard boardui
 ```
 
-`cdp-run.mjs` serves `window.__snap`, `__click`, `__key` and `__keys` (see its header) and gives a
+`cdp-run.mjs` serves `window.__snap`, `__click` and `__keys` (see its header) and gives a
 page `DEADLINE_MS` (default 300000) to finish. Pages: boardUi and reviewApp (review-drive.mjs);
 browser, chesscomTabs, deviations, engine, engineLinesReal, loadState, progressTabs,
 race, reduceLanding, reviewFocus, studyReview, tabs (cdp-run.mjs).

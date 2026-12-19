@@ -62,6 +62,15 @@ export function placeAfter(place: Place, move: Move, rep: Repertoire): Place {
 
 const cardOf = (move: RNode) => cardKey(move.parent!.pos, move)
 
+/** The position a chapter starts from. */
+export const chapterStart = (rep: Repertoire, chapter: number) => rep.nodeOf.get(rep.games[chapter].root)!.pos
+
+/** On a phone the board can be above the screen. */
+export function showBoard() {
+  const board = document.querySelector('.drill-board')
+  if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' })
+}
+
 /**
  * Looking around the repertoire from what a page shows, its home: coming back to that position
  * returns to the page. `asked`: the page is waiting for this move there, and until it is `shown`
@@ -69,8 +78,8 @@ const cardOf = (move: RNode) => cardKey(move.parent!.pos, move)
  * are in their line.
  */
 export function useExplore({ rep, chapter, start, steps, asked, later, settings }: {
-  /** null: nothing to look around in. */
-  rep: Repertoire | null
+  /** Without it there is nothing to look around in. */
+  rep?: Repertoire
   chapter: number
   start?: PNode
   steps: Step[]
@@ -80,7 +89,8 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
 }) {
   const [moved, setMoved] = useState<Place | null>(null)
   const home = steps.at(-1)?.pos ?? start
-  const at: Place = moved ?? { chapter, start, steps, ply: steps.length }
+  const homePlace: Place = { chapter, start, steps, ply: steps.length }
+  const at = moved ?? homePlace
   const here = positionAt(at)
   const looking = !!moved && here !== home
   const source = sourceAt(at)
@@ -115,7 +125,7 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
   const back = at.ply && rep ? (ply: number) => () => setMoved({ ...at, ply }) : undefined
 
   const { quality, other } = splitNags(source?.nags ?? [])
-  const shown: Place = looking ? at : { chapter, start, steps, ply: steps.length }
+  const shown = looking ? at : homePlace
   const comments = source ? sourceComments(source) : []
   const title = step ? `${moveText(step)}${quality} ${other}`.trim() : 'Starting position'
   const notes = (
@@ -248,8 +258,7 @@ export function moveTree(rep: Repertoire, root: MoveNode, hides: (move: RNode) =
 function MoveTree({ rep, chapter, current, hides, onPick }: {
   rep: Repertoire; chapter: number; current?: RNode; hides(move: RNode): boolean; onPick(place: Place): void
 }) {
-  const root = rep.games[chapter].root
-  const moves = useMemo(() => moveTree(rep, root, hides), [rep, root, hides])
+  const moves = useMemo(() => moveTree(rep, rep.games[chapter].root, hides), [rep, chapter, hides])
   const box = useRef<HTMLDivElement>(null)
   const id = current?.id
   // A chapter can have thousands of moves: mark the current one without drawing them all again.
@@ -265,27 +274,19 @@ function MoveTree({ rep, chapter, current, hides, onPick }: {
     if (top < 24 || top + move.offsetHeight > el.clientHeight - 24) el.scrollTop += top - el.clientHeight / 3
     return () => move.removeAttribute('aria-current')
   }, [id, moves])
-  const go = (node: RNode) => {
-    const steps = pathTo(node)
-    onPick({ chapter, start: rep.nodeOf.get(root)!.pos, steps, ply: steps.length })
-  }
+  const go = (chapter: number, steps: RNode[]) => onPick({ chapter, start: chapterStart(rep, chapter), steps, ply: steps.length })
   return (
     <>
       {rep.games.length > 1 && (
         <NativeSelect aria-label="Chapter" value={chapter} data={rep.titles.map((label, i) => ({ value: String(i), label }))}
-          onChange={(e) => {
-            const chapter = Number(e.target.value)
-            onPick({ chapter, start: rep.nodeOf.get(rep.games[chapter].root)!.pos, steps: [], ply: 0 })
-          }} />
+          onChange={(e) => go(Number(e.target.value), [])} />
       )}
       <div className="move-tree" ref={box} onClick={(e) => {
         const move = (e.target as Element).closest<HTMLElement>('[data-id]')
         if (!move) return
-        go(rep.nodes[Number(move.dataset.id)])
+        go(chapter, pathTo(rep.nodes[Number(move.dataset.id)]))
         releaseFocus(move)
-        // On a phone the board can be above the screen.
-        const board = move.closest('main')?.querySelector('.drill-board')
-        if (board && board.getBoundingClientRect().top < 0) board.scrollIntoView({ block: 'start' })
+        showBoard()
       }}>
         {moves}
       </div>
@@ -318,7 +319,7 @@ export function ExploreLines({ move, rep, color, settings }: {
 }) {
   const [steps] = useState(() => pathTo(move))
   const chapter = move.chapters[0]
-  const explore = useExplore({ rep, chapter, start: rep.nodeOf.get(rep.games[chapter].root)!.pos, steps, settings })
+  const explore = useExplore({ rep, chapter, start: chapterStart(rep, chapter), steps, settings })
   const { fen } = explore
   return (
     <div className="study-grid">

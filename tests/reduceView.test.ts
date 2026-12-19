@@ -1,13 +1,13 @@
 import { createElement } from 'react'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as engine from '../src/engine/analysis'
-import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
-import { buildRepertoire, routeTo, setMove, visibleBranches, type Repertoire } from '../src/repertoire'
+import { routeTo, setMove, visibleBranches, type Repertoire } from '../src/repertoire'
 import type { Score } from '../src/engine/uci'
 import { lineText } from '../src/ui/format'
 import { ReviewScreen, type ReviewPosition } from '../src/ui/ReviewScreen'
 import { button, chosen, renderPage } from './render'
+import { repertoire } from './books'
 
 vi.hoisted(() => vi.stubGlobal('localStorage', undefined))
 
@@ -32,7 +32,7 @@ describe('Reduce navigation', () => {
   })
 
   it('offers Practice directly for a single line, without empty navigation or filters', () => {
-    const html = view(buildRepertoire(parsePgn('1.e4 e5 2.Nf3 *').games))
+    const html = view(repertoire('1.e4 e5 2.Nf3 *'))
     expect(button(html, 'Add to my repertoire')).toContain('data-variant="filled"')
     expect(button(html, 'Download PGN')).toContain('data-variant="default"')
     expect(html).not.toContain('Next position')
@@ -41,7 +41,7 @@ describe('Reduce navigation', () => {
   })
 
   it('only shows a separate jump when Next would go to a previously viewed position', () => {
-    const rep = buildRepertoire(parsePgn('1.e4 (1.d4 d5) e5 (1...c5) 2.Nf3 (2.Bc4) Nc6 3.Bb5 (3.Bc4) *').games)
+    const rep = repertoire('1.e4 (1.d4 d5) e5 (1...c5) 2.Nf3 (2.Bc4) Nc6 3.Bb5 (3.Bc4) *')
     const [first, second] = visibleBranches(rep, 'mine', 'w', 'depth')
     first.reviewed = true
     const html = view(rep)
@@ -55,7 +55,7 @@ describe('Reduce navigation', () => {
   })
 
   it.each(['w', 'b'] as const)('defaults to the moving side and respects resumed filters for %s', color => {
-    const rep = buildRepertoire(parsePgn('1.e4 (1.d4) e5 (1...c5) 2.Nf3 (2.Bc4) Nc6 (2...d6) *').games)
+    const rep = repertoire('1.e4 (1.d4) e5 (1...c5) 2.Nf3 (2.Bc4) Nc6 (2...d6) *')
     const fresh = view(rep, color)
     expect(chosen(fresh, 'Filter by side')).toBe('My moves')
     const position = (html: string) => html.match(/aria-current="step" title="([^"]*)"/)![1]
@@ -70,7 +70,7 @@ describe('Reduce navigation', () => {
   })
 
   it('ranks finished individual scores independently of an outside recommendation, for either turn', () => {
-    const rep = buildRepertoire(parsePgn('1.e4 (1.d4) e5 (1...c5) *').games)
+    const rep = repertoire('1.e4 (1.d4) e5 (1...c5) *')
     const mock = vi.spyOn(engine.analysis, 'get')
     const old = engine.analysis.status
     engine.analysis.status = 'ready'
@@ -130,7 +130,7 @@ describe('Reduce navigation', () => {
   })
 
   it('explains why Practice is unavailable and leaves editing controls intact', () => {
-    const rep = buildRepertoire(parsePgn('1.e4 (1.d4) *').games)
+    const rep = repertoire('1.e4 (1.d4) *')
     expect(view(rep, 'b')).toContain('No playable moves for Black')
     for (const move of rep.roots[0].children) setMove(rep, move, false)
     const html = view(rep)

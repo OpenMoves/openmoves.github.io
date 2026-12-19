@@ -1,19 +1,12 @@
-import { useLayoutEffect, useSyncExternalStore, type RefObject } from 'react'
+import { useMediaQuery } from '@mantine/hooks'
+import { useLayoutEffect, type RefObject } from 'react'
 
-/** boardLayout.css's breakpoint: from here on a board page has a column on each side of the board. */
-const WIDE = '(min-width: 1000px)'
-
-function subscribe(change: () => void) {
-  if (typeof matchMedia !== 'function') return () => {}
-  const query = matchMedia(WIDE)
-  query.addEventListener('change', change)
-  return () => query.removeEventListener('change', change)
-}
-const wide = () => typeof matchMedia === 'function' && matchMedia(WIDE).matches
-
-/** Whether the page has the three-column board layout, for parts that move between columns. */
+/**
+ * Whether the page has the three-column board layout, for parts that move between columns:
+ * from boardLayout.css's breakpoint on, with a column on each side of the board.
+ */
 export function useWideLayout(): boolean {
-  return useSyncExternalStore(subscribe, wide, () => false)
+  return useMediaQuery('(min-width: 1000px)', false, { getInitialValueInEffect: false })
 }
 
 /**

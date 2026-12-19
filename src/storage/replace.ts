@@ -14,7 +14,6 @@ export async function replaceData(
 ) {
   const changes: { key: string; before: string | null; after: string | null }[] = []
   let localFailed = false
-  let count = 0
   try {
     await kv.put(entries, {
       durability: 'strict',
@@ -34,7 +33,6 @@ export async function replaceData(
           if (after !== null) ls.setItem(key, after)
           if (ls.getItem(key) !== after) throw new Error('Preference change was not saved.')
         }
-        count = changes.length
         localFailed = false
       },
     })
@@ -69,7 +67,7 @@ export async function replaceData(
     if (localFailed) throw new PreferenceError('Couldn’t update preferences in this browser. Nothing was changed.')
     throw error
   }
-  return count
+  return changes.length
 }
 
 export class PreferenceError extends Error {}

@@ -7,7 +7,7 @@ import { readPgnFiles } from '../practice/pgnFiles'
 import { parseSlotKey, PRACTICE_DEFAULTS_KEY, slotKey, type Slot, type Tool } from './keys'
 import type { KV } from './kv'
 import {
-  isCacheEntry, isStoredData, localCategory, ownedLocalItems, parseHistoryKey, parsePgnFileKey, prefAccounts, type LocalStore,
+  isCacheEntry, isStoredData, localCategory, ownedLocalItems, parseHistoryKey, prefAccounts, type LocalStore,
 } from './registry'
 
 export interface SavedRepertoire {
@@ -34,36 +34,34 @@ export interface Inventory {
   scores: boolean
   /** A review saved by the first version, not yet moved to the library. */
   legacy: boolean
-  /** Entries and keys this version doesn't use, such as parts of a repertoire without its name. */
+  /** Entries this version doesn't use: parts of a repertoire without its name. */
   other: number
   /** Every saved entry and key a backup includes. Zero when there is nothing to back up. */
   total: number
 }
 
-const slotId = (tool: Tool, slot: Slot) => [tool, slot.color, slot.id ?? ''].join('/')
-
 export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inventory> {
   const all = await kv.keys()
   const keys = all.filter(isStoredData)
-  const scores = all.some(isCacheEntry)
   const inventory: Inventory = {
     repertoires: [],
     games: [],
     pgns: [],
     usernames: [],
     settings: { defaults: false, order: false, engine: false, review: 0 },
-    scores,
+    scores: all.some(isCacheEntry),
     legacy: false,
     other: 0,
     total: keys.length,
   }
 
+  /** By the key of their name. */
   const slots = new Map<string, { tool: Tool; slot: Slot; parts: Set<string> }>()
   const accounts = new Map<string, { provider: Provider; username: string; full: string[]; ranges: string[] }>()
   for (const key of keys) {
     const entry = parseSlotKey(key)
     if (entry) {
-      const id = slotId(entry.tool, entry.slot)
+      const id = slotKey(entry.tool, entry.slot, 'meta')
       const group = slots.get(id) ?? { tool: entry.tool, slot: entry.slot, parts: new Set<string>() }
       group.parts.add(entry.part)
       slots.set(id, group)
@@ -79,14 +77,11 @@ export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inve
       const account = accounts.get(id) ?? { ...history, full: [], ranges: [] }
       if (!history.games) (history.scope.startsWith('range-') ? account.ranges : account.full).push(key)
       accounts.set(id, account)
-      continue
     }
-    if (parsePgnFileKey(key)) continue
-    inventory.other++
   }
 
-  for (const { tool, slot, parts } of slots.values()) {
-    const meta = parts.has('meta') ? await kv.get<{ fileName?: unknown }>(slotKey(tool, slot, 'meta')) : undefined
+  for (const [id, { tool, slot, parts }] of slots) {
+    const meta = parts.has('meta') ? await kv.get<{ fileName?: unknown }>(id) : undefined
     // Parts left without the name are invisible in the library.
     if (!meta || typeof meta !== 'object') {
       inventory.other += parts.size
@@ -132,9 +127,6 @@ export async function readInventory(kv: KV, ls: LocalStore | null): Promise<Inve
         inventory.settings.review++
         // Review → Advanced: more accounts per site.
         inventory.usernames.push(...prefAccounts(key, value))
-        break
-      default:
-        inventory.other++
     }
   }
   // By site; within one, the first account comes first (stable sort of sorted keys).

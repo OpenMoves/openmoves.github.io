@@ -1,16 +1,13 @@
 import { expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import type { Color } from '../src/pgn/types'
-import { buildRepertoire } from '../src/repertoire'
 import { defaultEncounterLimit, RecentEncounters } from '../src/practice/recent'
 import { checkGame, reviewPgn } from './pgn'
+import { repertoire } from './books'
 
 const book = '1.e4 e5 2.Nf3 (2.Nc3) Nc6 3.Bb5 *'
 function pgn(moves: string, date: string, tags = '') {
   return `[White "Robin"]\n[Black "Pat"]\n[Date "${date}"]\n${tags}\n${moves} *`
 }
-
-const repertoire = (text: string) => buildRepertoire(parsePgn(text).games)
 
 /** The last few encounters of a PGN's games. A game's number is its place among the checked games. */
 async function recent(entries: string[], limit?: number, rep = book, side: Color = 'w') {

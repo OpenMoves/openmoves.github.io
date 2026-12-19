@@ -1,6 +1,6 @@
 import { createElement } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Analysis, type Target } from '../src/engine/analysis'
+import { describe, expect, it, vi } from 'vitest'
+import { Analysis } from '../src/engine/analysis'
 import {
   engineView,
   evaluationOn,
@@ -11,74 +11,15 @@ import {
 } from '../src/engine/evaluation'
 import { EvalBarView, EvalBoardFrame, EvalFrame, EvalLine, Readout } from '../src/ui/Evaluation'
 import { OpeningPicker } from '../src/ui/BrowseOpenings'
+import { D4, E4, E4E5, engine, FakeWorker, settle, START, target, useFakeEngine } from './fakeEngine'
 import { renderPage, switches } from './render'
 
 vi.hoisted(() => vi.stubGlobal('localStorage', undefined))
 
-const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'
-const E4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1'
-const E4E5 = 'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2'
-const D4 = 'rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1'
-
-/** Speaks just enough UCI. Tests decide when each search reports and ends. */
-class FakeWorker {
-  static all: FakeWorker[] = []
-  onmessage: ((e: { data: string }) => void) | null = null
-  onerror: (() => void) | null = null
-  terminated = false
-  /** Every `go`, with the position it searched. */
-  searches: { fen: string; go: string }[] = []
-  stops = 0
-  /** Off: the test plays the lines still in flight, then bestmove, itself. */
-  autoStop = true
-  private fen = ''
-
-  constructor(readonly url: string) {
-    FakeWorker.all.push(this)
-  }
-
-  postMessage(cmd: string) {
-    if (cmd === 'uci') this.reply('id name Fakefish 1', 'uciok')
-    else if (cmd === 'isready') this.reply('readyok')
-    else if (cmd.startsWith('position fen ')) this.fen = cmd.slice('position fen '.length)
-    else if (cmd.startsWith('go ')) this.searches.push({ fen: this.fen, go: cmd })
-    else if (cmd === 'stop') {
-      this.stops++
-      if (this.autoStop) this.reply('bestmove e2e4')
-    }
-  }
-
-  terminate() {
-    this.terminated = true
-  }
-
-  reply(...lines: string[]) {
-    queueMicrotask(() => {
-      if (!this.terminated) for (const data of lines) this.onmessage?.({ data })
-    })
-  }
-
-  info(depth: number, score: string, pv: string, multipv = 1) {
-    this.reply(`info depth ${depth} seldepth ${depth} multipv ${multipv} score ${score} nodes 10 pv ${pv}`)
-  }
-
-  finish(move = 'e2e4') {
-    this.reply('bestmove ' + move)
-  }
-}
-
-async function settle() {
-  for (let i = 0; i < 12; i++) await Promise.resolve()
-}
-
-function engine() {
-  return FakeWorker.all.at(-1)!
-}
-
 /** Plays out the search the engine is running: a few depths, then bestmove. */
 async function complete(depth: number, score: string, pv: string) {
   const w = engine()
-  for (let d = 1; d <= depth; d++) w.info(d, score, pv)
+  for (let d = 1; d <= depth; d++) w.info(d, 1, score, pv)
   w.finish(pv.split(' ')[0])
   await settle()
 }
@@ -88,25 +29,12 @@ async function play(score = 'cp 20') {
   const { fen, go } = engine().searches.at(-1)!
   const moves = go.split(' searchmoves ')[1]?.split(' ') ?? [fen.split(' ')[1] === 'w' ? 'g1f3' : 'g8f6']
   const depth = Number(go.split(' ')[2])
-  moves.forEach((move, i) => engine().info(depth, score, move, i + 1))
+  moves.forEach((move, i) => engine().info(depth, i + 1, score, move))
   engine().finish(moves[0])
   await settle()
 }
 
-const target = (fen: string, moves: string[]): Target => ({ fen, moves })
-
-beforeEach(() => {
-  FakeWorker.all = []
-  vi.stubGlobal('Worker', FakeWorker)
-  vi.stubGlobal('WebAssembly', {})
-  vi.stubGlobal('document', { baseURI: 'http://127.0.0.1/' })
-})
-
-afterEach(() => {
-  vi.useRealTimers()
-  vi.unstubAllGlobals()
-  vi.stubGlobal('localStorage', undefined)
-})
+useFakeEngine()
 
 describe('evaluation bar scale', () => {
   it('follows Lichess’s winning chances, with mates at the ends', () => {
@@ -257,9 +185,9 @@ describe('position evaluation', () => {
     expect(a.status).toBe('loading')
     await settle()
     expect(a.status).toBe('ready')
-    expect(engine().searches).toEqual([{ fen: E4, go: 'go depth 18' }])
+    expect(engine().searches).toEqual([{ fen: E4, multipv: 1, go: 'go depth 18' }])
     // Black to move and Black is better by 0.40: White's view is −0.40.
-    engine().info(5, 'cp 40', 'c7c5 g1f3')
+    engine().info(5, 1, 'cp 40', 'c7c5 g1f3')
     await settle()
     expect(engineView(a, E4)).toEqual({ kind: 'score', score: { cp: -40 }, depth: 5, target: 18, done: false })
     await complete(18, 'cp 25', 'e7e5 g1f3')
@@ -275,13 +203,13 @@ describe('position evaluation', () => {
     await settle()
     const w = engine()
     w.autoStop = false
-    w.info(8, 'cp 30', 'e7e5')
+    w.info(8, 1, 'cp 30', 'e7e5')
     await settle()
     first()
     const second = a.watch(D4)
     // The first search is still stopping. Its late lines must not reach either position.
     expect(engineView(a, D4)).toEqual({ kind: 'pending' })
-    w.info(9, 'cp 99', 'e7e5')
+    w.info(9, 1, 'cp 99', 'e7e5')
     await settle()
     expect(w.searches.map((s) => s.fen)).toEqual([E4])
     w.finish()
@@ -289,7 +217,7 @@ describe('position evaluation', () => {
     expect(a.evalOf(D4)).toBeUndefined()
     expect(a.evalOf(E4)).toMatchObject({ depth: 8, score: { cp: -30 } })
     expect(w.searches.map((s) => s.fen)).toEqual([E4, D4])
-    engine().info(3, 'mate 2', 'd7d5')
+    engine().info(3, 1, 'mate 2', 'd7d5')
     await settle()
     expect(engineView(a, D4)).toMatchObject({ kind: 'score', score: { mate: -2 } })
     expect(engineView(a, E4)).toMatchObject({ kind: 'score', score: { cp: -30 }, done: false })
@@ -352,11 +280,11 @@ describe('position evaluation', () => {
     await complete(14, 'cp 20', 'e7e5')
     a.setDepth(22)
     await settle()
-    expect(engine().searches.at(-1)).toEqual({ fen: E4, go: 'go depth 22' })
-    engine().info(6, 'cp 90', 'c7c5')
+    expect(engine().searches.at(-1)).toEqual({ fen: E4, multipv: 1, go: 'go depth 22' })
+    engine().info(6, 1, 'cp 90', 'c7c5')
     await settle()
     expect(engineView(a, E4)).toMatchObject({ score: { cp: -20 }, depth: 14, target: 22, done: false })
-    engine().info(15, 'cp 15', 'c7c5')
+    engine().info(15, 1, 'cp 15', 'c7c5')
     await settle()
     expect(engineView(a, E4)).toMatchObject({ score: { cp: -15 }, depth: 15 })
     release()
@@ -367,7 +295,7 @@ describe('position evaluation', () => {
     a.setDepth(22)
     const release = a.watch(E4)
     await settle()
-    engine().info(16, 'cp 30', 'e7e5')
+    engine().info(16, 1, 'cp 30', 'e7e5')
     await settle()
     expect(engineView(a, E4)).toMatchObject({ depth: 16, target: 22, done: false })
     a.setDepth(14)
@@ -392,7 +320,7 @@ describe('position evaluation', () => {
     for (const [fen, score, pv] of variants) {
       const release = a.watch(fen)
       await settle()
-      expect(engine().searches.at(-1)).toEqual({ fen, go: 'go depth 18' })
+      expect(engine().searches.at(-1)).toEqual({ fen, multipv: 1, go: 'go depth 18' })
       await complete(18, score, pv)
       release()
     }
@@ -501,7 +429,7 @@ describe('evaluation next to Reduce’s move scores', () => {
     await settle()
     expect(w.terminated).toBe(false)
     expect(w.stops).toBe(1)
-    expect(w.searches.at(-1)).toEqual({ fen: E4, go: 'go depth 18' })
+    expect(w.searches.at(-1)).toEqual({ fen: E4, multipv: 1, go: 'go depth 18' })
     release()
     await settle()
     vi.advanceTimersByTime(29_000)
@@ -548,7 +476,7 @@ describe('evaluation next to Reduce’s move scores', () => {
     await settle()
     vi.advanceTimersByTime(60_000)
     expect(w.terminated).toBe(false)
-    expect(w.searches.at(-1)).toEqual({ fen: START, go: 'go depth 10 searchmoves e2e4' })
+    expect(w.searches.at(-1)).toEqual({ fen: START, multipv: 1, go: 'go depth 10 searchmoves e2e4' })
   })
 })
 
@@ -563,7 +491,7 @@ describe('engine problems', () => {
     a.retry()
     expect(a.status).toBe('loading')
     await settle()
-    expect(engine().searches).toEqual([{ fen: E4, go: 'go depth 18' }])
+    expect(engine().searches).toEqual([{ fen: E4, multipv: 1, go: 'go depth 18' }])
     release()
   })
 
@@ -571,7 +499,7 @@ describe('engine problems', () => {
     const a = new Analysis()
     const release = a.watch(E4)
     await settle()
-    engine().info(7, 'cp 30', 'e7e5')
+    engine().info(7, 1, 'cp 30', 'e7e5')
     await settle()
     engine().onerror?.()
     await settle()

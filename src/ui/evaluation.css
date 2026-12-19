@@ -119,17 +119,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .eval-bar {
-    border-color: rgb(255 255 255 / 0.16);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .eval-fill,
   .eval-bar {
-    transition: none;
-  }
-  .eval-readout .pulse {
-    animation: none;
+    border-color: rgb(255 255 255 / 0.16);
   }
 }
 
@@ -198,7 +189,6 @@
 }
 .engine-lines .eval {
   flex: none;
-  min-width: 3.6rem;
 }
 .engine-pv {
   min-width: 0;

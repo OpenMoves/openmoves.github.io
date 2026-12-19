@@ -1,10 +1,11 @@
 import { Button, SegmentedControl } from '@mantine/core'
+import { useWindowEvent } from '@mantine/hooks'
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
 import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { LoadedDoc } from '../doc'
-import { analysis, targetOf, uciOf, useAnalysis } from '../engine/analysis'
+import { analysis, targetOf, useAnalysis } from '../engine/analysis'
 import { setEvaluation, useEvaluationSwitch } from '../engine/evaluation'
-import { commitReduction, reductionState } from '../pages/actions'
+import { adoptReduceState, commitReduction, reductionState } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { loadPrefs, savePrefs } from '../prefs'
 import {
@@ -23,6 +24,7 @@ import {
   similarDecisions,
   switchesDiffer,
   totals,
+  uciOf,
   visibleBranches,
   type Order,
   type PNode,
@@ -30,7 +32,6 @@ import {
   type RNode,
   type SideFilter,
 } from '../repertoire'
-import { sameStoredValue } from '../storage/kv'
 import { whenLeaving } from './whenLeaving'
 import { RepertoireChangedError, saveReduceState, store, type ReduceState } from '../storage/slots'
 import { BoardPanel, EvalFrame } from './Evaluation'
@@ -112,9 +113,8 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   const [preview, setPreview] = useState<RNode | null>(null)
   const [downloadOpen, setDownloadOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [autosave, setAutosave] = useState(true)
-  /** Another tab replaced or removed this file. Saving here can't succeed. */
-  const [conflict, setConflict] = useState('')
+  /** Why the last autosave failed. Once another tab replaced or removed this file, saving here can't succeed. */
+  const [saveError, setSaveError] = useState('')
   const undoStack = useRef<UndoEntry[]>([])
   /** The question before leaving is open, or was answered with Leave (or the page is being saved). */
   const asking = useRef(false)
@@ -138,7 +138,9 @@ export function ReviewScreen({ doc, color, initial }: Props) {
 
   const current = currentId != null ? rep.positions[currentId] : null
   const index = current ? branches.indexOf(current) : -1
-  const next = index >= 0 ? branches[index + 1] : branches.find((b) => keyOf(b) > keyOf(current))
+  const previous = index >= 0 ? branches[index - 1] : branches.filter((b) => keyOf(b) < keyOf(current)).at(-1)
+  const upcoming = index >= 0 ? branches.slice(index + 1) : branches.filter((b) => keyOf(b) > keyOf(current))
+  const next = upcoming[0]
   const reviewed = branches.filter((b) => b.reviewed).length
   const unreviewed = branches.length - reviewed
   const progress = useMemo(() => reductionProgress(rep, color), [rep, color, version])
@@ -152,10 +154,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
       analysis.focus([])
       return
     }
-    const i = branches.indexOf(current)
-    const at = orderRank(rep, current, order)
-    const upcoming = i >= 0 ? branches.slice(i + 1, i + 4) : branches.filter((b) => orderRank(rep, b, order) > at).slice(0, 3)
-    analysis.focus([current, ...upcoming].map(targetOf))
+    analysis.focus([current, ...upcoming.slice(0, 3)].map(targetOf))
   }, [evaluation, rep, current, atEnd, branches, order])
   useEffect(() => () => {
     analysis.focus([])
@@ -177,35 +176,6 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   const pending = useRef<ReduceState | null>(null)
   const saved = useRef<Promise<unknown>>(Promise.resolve())
 
-  /** Shows what another tab saved, keeping every edit made here after `sent`. */
-  function adopt(sent: ReduceState, stored: ReduceState) {
-    const sentOff = new Set(sent.disabled)
-    const storedOff = new Set(stored.disabled)
-    let changed = false
-    for (const id of new Set([...sent.disabled, ...stored.disabled])) {
-      const node = rep.nodes[id]
-      if (!node || sentOff.has(id) === storedOff.has(id)) continue
-      node.enabled = !storedOff.has(id)
-      changed = true
-    }
-    if (!sameStoredValue(sent.depth, stored.depth)) {
-      rep.depth = stored.depth ? { max: stored.depth.max, cut: new Set(stored.depth.cut.map((id) => rep.nodes[id])) } : null
-      changed = true
-    }
-    if (changed) markChanged(rep)
-    for (const mark of ['reviewed', 'decided'] as const) {
-      const before = new Set(sent[mark])
-      const now = new Set(stored[mark])
-      for (const id of new Set([...before, ...now])) {
-        const position = rep.positions[id]
-        if (!position || before.has(id) === now.has(id)) continue
-        position[mark] = now.has(id)
-        changed = true
-      }
-    }
-    if (changed) bump()
-  }
-
   const flush = useEffectEvent(() => {
     const s = pending.current
     if (!s) return
@@ -214,11 +184,10 @@ export function ReviewScreen({ doc, color, initial }: Props) {
     saved.current = saved.current.then(async () => {
       const result = await saveReduceState(store(), doc.slot, s, reviewBase.current, doc.study?.hash)
       reviewBase.current = result.state
-      if (result.merged) adopt(s, result.state)
-      setAutosave(true)
+      if (result.merged && adoptReduceState(rep, s, result.state)) bump()
+      setSaveError('')
     }).catch((error: unknown) => {
-      setAutosave(false)
-      if (error instanceof RepertoireChangedError) setConflict(error.message)
+      setSaveError((was) => error instanceof RepertoireChangedError ? error.message : was || 'Couldn’t save your edits.')
     })
   })
   useEffect(() => {
@@ -276,18 +245,9 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   }
 
   const goPrev = () => {
-    if (atEnd) {
-      setAtEnd(false)
-      if (!current || !branches.includes(current)) go(branches[branches.length - 1])
-      return
-    }
-    const at = current && keyOf(current) >= 0 ? keyOf(current) : Infinity
-    for (let i = branches.length - 1; i >= 0; i--) {
-      if (keyOf(branches[i]) < at) {
-        go(branches[i])
-        return
-      }
-    }
+    if (!atEnd) go(previous)
+    else if (index >= 0) setAtEnd(false)
+    else go(branches.at(-1))
   }
 
   const goNextUnreviewed = () => {
@@ -297,15 +257,12 @@ export function ReviewScreen({ doc, color, initial }: Props) {
 
   /** After the filter or side changes, stay put if possible, else move to the nearest match. */
   const refocus = (list: PNode[]) => {
+    if (current && list.includes(current)) return
+    go(list.find((b) => keyOf(b) > keyOf(current)) ?? list.at(-1))
     if (!list.length) {
       setCurrentId(null)
       setAtEnd(false)
-      setPreview(null)
-      setHoverChild(null)
-      return
     }
-    if (current && list.includes(current)) return
-    go(list.find((b) => keyOf(b) > keyOf(current)) ?? list[list.length - 1])
   }
 
   const changeFilter = (f: SideFilter) => {
@@ -384,12 +341,13 @@ export function ReviewScreen({ doc, color, initial }: Props) {
 
   // ---- keyboard ---------------------------------------------------------------------
 
-  const onKey = useEffectEvent((e: KeyboardEvent) => {
+  useWindowEvent('keydown', (e) => {
     if (downloadOpen || saving) return
     const t = e.target as HTMLElement | null
     // A switch keeps the focus after a click, and takes none of these keys itself.
     if (t && (t.matches('input:not([type=checkbox]), textarea, select') || t.isContentEditable)) return
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+    const key = e.key.toLowerCase()
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && key === 'z') {
       e.preventDefault()
       undo()
       return
@@ -403,28 +361,10 @@ export function ReviewScreen({ doc, color, initial }: Props) {
         if (e.shiftKey) keepOnly(c)
         else toggle(c)
       }
-      return
-    }
-    switch (e.key) {
-      case 'n':
-      case 'N':
-        if (e.shiftKey) goNextUnreviewed()
-        break
-      case 'a':
-      case 'A':
-        if (!atEnd) setAll(true)
-        break
-      case 'u':
-      case 'U':
-        undo()
-        break
-    }
+    } else if (key === 'n' && e.shiftKey) goNextUnreviewed()
+    else if (key === 'a' && !atEnd) setAll(true)
+    else if (key === 'u') undo()
   })
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => onKey(e)
-    window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
-  }, [])
 
   // ---- columns ----------------------------------------------------------------------
 
@@ -464,12 +404,12 @@ export function ReviewScreen({ doc, color, initial }: Props) {
     : there ? [arrow(there.move, 'green')]
     : preview ? []
     : moveArrows(current, evaluation ? analysis.get(target) : undefined, hoverChild)
-  const canPrev = atEnd ? branches.length > 0 : branches.some((b) => keyOf(b) < keyOf(current))
+  const canPrev = atEnd ? branches.length > 0 : !!previous
   const unsaved = !!doc.study && switchesDiffer(rep, doc.study.off)
 
   // Changes are saved here as you make them, but reach Study only when saved there. Ask before
   // leaving without that, or when they couldn't even be saved here.
-  const lost = !autosave
+  const lost = !!saveError
   const keep = lost || unsaved
   async function leaving() {
     if (!keep) return true
@@ -479,7 +419,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
       title: unsaved ? 'Leave without saving to Study?' : 'Leave without saving?',
       body: (
         <p>
-          {lost ? `${conflict || 'Couldn’t save your edits.'} Download the PGN first to keep them.`
+          {lost ? `${saveError} Download the PGN first to keep them.`
             : 'Your changes are saved only here in Reduce, not in Study.'}
         </p>
       ),
@@ -617,7 +557,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
             <LineNav suspended={downloadOpen || saving} {...steps} />
           </div>
           {nav}
-          {!autosave && <p className="warn">{conflict || 'Couldn’t save your edits.'} Download the PGN before leaving.</p>}
+          {saveError && <p className="warn">{saveError} Download the PGN before leaving.</p>}
           <Warnings warnings={doc.warnings} />
         </section>
 
@@ -668,7 +608,6 @@ export function ReviewScreen({ doc, color, initial }: Props) {
         <DownloadDialog
           rep={rep}
           fileName={doc.fileName}
-          title={exportTitle(doc.fileName)}
           onPractice={practice}
           practiceLabel={saveLabel}
           practiceIssue={practiceIssue}
@@ -677,11 +616,6 @@ export function ReviewScreen({ doc, color, initial }: Props) {
       )}
     </div>
   )
-}
-
-/** Event name of the merged game in the download. */
-function exportTitle(fileName: string): string {
-  return `${fileName.replace(/\.pgn$/i, '')} (reduced)`
 }
 
 function PathBar({

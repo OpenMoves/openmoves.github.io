@@ -1,6 +1,11 @@
 import type { ParseWarning } from '../pgn/types'
 import { plural } from './format'
 
+/** What went wrong, read out when it appears. */
+export function ErrorText({ error }: { error: string }) {
+  return error && <p className="error" role="alert">{error}</p>
+}
+
 function Warning({ warning }: { warning: ParseWarning }) {
   return (
     <>
@@ -11,8 +16,10 @@ function Warning({ warning }: { warning: ParseWarning }) {
   )
 }
 
-/** Keep the first skipped continuation or game visible, even when a minor warning came first. */
-/** onReplace: a partial import offers the repertoire's Replace, for a corrected file. */
+/**
+ * Keep the first skipped continuation or game visible, even when a minor warning came first.
+ * onReplace: a partial import offers the repertoire's Replace, for a corrected file.
+ */
 export function Warnings({ warnings, onReplace }: { warnings: ParseWarning[]; onReplace?(): void }) {
   if (!warnings.length) return null
   const [primary, ...skipped] = warnings.filter((w) => w.skipped)

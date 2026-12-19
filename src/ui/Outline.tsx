@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { arrival, routeTo, type Order, type PNode, type Repertoire, type RNode } from '../repertoire'
+import { arrival, keptMoves, nextMoveNo, routeTo, type Order, type PNode, type Repertoire, type RNode } from '../repertoire'
 import { lineText, shortLineText, sideName } from './format'
 
 interface Props {
@@ -34,8 +34,7 @@ function buildRows(rep: Repertoire, branches: PNode[], order: Order): Row[] {
     for (const node of branches) {
       if (node.ply !== ply) {
         ply = node.ply
-        const moveNo = Number(node.fen.split(' ')[5]) || 1
-        rows.push({ kind: 'head', key: `h${ply}`, label: `Move ${moveNo} · ${sideName(node.turn)}` })
+        rows.push({ kind: 'head', key: `h${ply}`, label: `Move ${nextMoveNo(node.fen)} · ${sideName(node.turn)}` })
       }
       rows.push({ kind: 'item', key: node.id, node, indent: 0, above: null })
     }
@@ -118,7 +117,7 @@ export function Outline({ rep, branches, current, order, onJump }: Props) {
                 )
               }
               const { node } = row
-              const kept = node.moves.filter((c) => c.enabled).length
+              const kept = keptMoves(node).length
               return (
                 <li key={row.key} className="ol-row" style={{ top }}>
                   <button

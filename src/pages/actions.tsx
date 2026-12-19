@@ -13,6 +13,7 @@ import type { Progress } from '../practice/srs'
 import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, markChanged, savedIds, syncPositions, totals, visibleBranches, type Repertoire, type RNode } from '../repertoire'
 import { navigate } from '../router'
 import { newSlot, PRACTICE_DEFAULTS_KEY } from '../storage/keys'
+import { sameStoredValue } from '../storage/kv'
 import {
   clearSlot,
   intactReview,
@@ -346,19 +347,17 @@ export async function commitReduction(
 
 export type Opened<T> = T | { error: string } | null
 
-/** Applies saved review state to a freshly built repertoire (null when it doesn't fit). */
-const depthOf = ({ depth }: ReduceState, nodes: RNode[]): Repertoire['depth'] =>
+const savedDepth = ({ depth }: ReduceState, nodes: RNode[]): Repertoire['depth'] =>
   depth ? { max: depth.max, cut: new Set(depth.cut.flatMap((id) => nodes[id] ?? [])) } : null
 
+/** Applies saved review state to a freshly built repertoire (null when it doesn't fit). */
 export function applyReduceState(rep: Repertoire, s: ReduceState, hash: string): ReviewPosition | null {
   if (s.hash !== hash || s.nodeCount !== rep.nodes.length) return null
   // Saved ids number moves in written order.
-  const ids = savedIds(rep)
-  const nodes = ids?.nodes ?? rep.nodes
-  const positions = ids?.positions ?? rep.positions
+  const { nodes, positions } = savedIds(rep) ?? rep
   for (const id of s.disabled) if (nodes[id]) nodes[id].enabled = false
   syncPositions(rep)
-  rep.depth = depthOf(s, nodes)
+  rep.depth = savedDepth(s, nodes)
   // Saves before positions were shared stored tree node ids.
   const positionOf = (id: number) => (s.format === 2 ? positions[id] : nodes[id]?.pos)
   for (const id of s.reviewed) {
@@ -371,6 +370,33 @@ export function applyReduceState(rep: Repertoire, s: ReduceState, hash: string):
   }
   const current = s.currentId != null ? (positionOf(s.currentId)?.id ?? null) : null
   return { currentId: current, filter: s.filter, order: s.order, atEnd: s.atEnd }
+}
+
+/** Shows in `rep` what another tab saved, keeping every edit made here after `sent`. Whether that changed anything. */
+export function adoptReduceState(rep: Repertoire, sent: ReduceState, stored: ReduceState): boolean {
+  const { nodes, positions } = rep
+  let changed = false
+  const each = (list: 'disabled' | 'reviewed' | 'decided', set: (id: number, listed: boolean) => void) => {
+    const before = new Set(sent[list])
+    const now = new Set(stored[list])
+    for (const id of new Set([...before, ...now])) {
+      if (before.has(id) === now.has(id)) continue
+      set(id, now.has(id))
+      changed = true
+    }
+  }
+  each('disabled', (id, off) => {
+    if (nodes[id]) nodes[id].enabled = !off
+  })
+  if (!sameStoredValue(sent.depth, stored.depth)) {
+    rep.depth = savedDepth(stored, nodes)
+    changed = true
+  }
+  if (changed) markChanged(rep)
+  for (const mark of ['reviewed', 'decided'] as const) each(mark, (id, on) => {
+    if (positions[id]) positions[id][mark] = on
+  })
+  return changed
 }
 
 async function readSlotFile(tool: Tool, slot: Slot, onProgress?: (f: number) => void) {

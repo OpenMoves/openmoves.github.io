@@ -10,25 +10,10 @@
 // and the import options below the list still search and import.
 
 import { routeHref } from '../src/router'
-import { check, waitFor } from './pageKit'
+import { button, check, driver, findButton, frame, openTemporaryApp, press, report, sleep, snap, tap as tapAt, type, waitFor } from './pageKit'
 
-const driver = window as unknown as {
-  __driver?: boolean
-  __snap?: string | null
-  __click?: [number, number] | null
-  __keys?: string[] | null
-  __metrics?: unknown
-}
 const metrics: Record<string, unknown>[] = []
 driver.__metrics = metrics
-
-async function snap(name: string) {
-  if (!driver.__driver) return
-  driver.__snap = name
-  await waitFor(() => driver.__snap === null, 'Screenshot ' + name + ' timed out', 20000)
-}
-
-const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(null)))
 
 /** A trusted click, or a tap on a phone viewport. */
 async function tap(el: Element) {
@@ -36,19 +21,11 @@ async function tap(el: Element) {
   await frame()
   await frame()
   const r = el.getBoundingClientRect()
-  check(driver.__driver, 'Trusted input needs the driver')
   const x = Math.round(r.left + r.width / 2)
   const y = Math.round(r.top + r.height / 2)
   const hit = document.elementFromPoint(x, y)
   check(hit && (hit === el || el.contains(hit)), `Something covers ${el.textContent?.trim()} at ${x},${y}`)
-  driver.__click = [x, y]
-  await waitFor(() => driver.__click === null, 'Click timed out', 10000)
-}
-
-async function press(...keys: string[]) {
-  check(driver.__driver, 'Trusted keys need the driver')
-  driver.__keys = keys
-  await waitFor(() => driver.__keys === null, 'Keys timed out', 10000)
+  await tapAt(x, y)
 }
 
 type Side = 'White' | 'Black'
@@ -147,18 +124,8 @@ const BOOK_B1 = '[Event "Against e4"]\n\n1. e4 c5 2. Nf3 d6 3. d4 cxd4 *\n\n[Eve
 const BOOK_R1 = '[Event "Reduce file"]\n\n1. d4 d5 2. c4 c6 3. Nf3 Nf6 *\n'
 
 async function run() {
-  const request: { onerror?: () => void } = {}
-  Object.defineProperty(window, 'indexedDB', { value: { open: () => request } })
-  Object.defineProperty(window, 'localStorage', { value: null })
-  Object.defineProperty(navigator, 'storage', { value: undefined })
-  history.replaceState(null, '', '#/reduce')
-  await import('../src/main')
-  const slots = await import('../src/storage/slots')
-  await waitFor(() => request.onerror, 'Database open did not start')
-  request.onerror!()
-  await waitFor(() => column('White') && column('Black') && !document.querySelector('.slot-loading'), 'Reduce landing did not open')
-  const kv = slots.store()
-  check(!kv.persistent, 'Expected temporary storage')
+  const { slots, kv } = await openTemporaryApp('#/reduce',
+    () => column('White') && column('Black') && !document.querySelector('.slot-loading'))
   const phone = matchMedia('(max-width: 600px)').matches
 
   // No Study repertoires: the page is as before.
@@ -198,7 +165,7 @@ async function run() {
     kv.get = async function <T>(key: string) {
       if (late.has(key)) {
         delayed++
-        await new Promise((resolve) => setTimeout(resolve, 400))
+        await sleep(400)
       }
       return get.call(kv, key) as Promise<T | undefined>
     }
@@ -228,10 +195,10 @@ async function run() {
   }
 
   // Two White and one Black repertoire, and a file imported in Reduce itself.
-  await new Promise((resolve) => setTimeout(resolve, 5))
+  await sleep(5)
   const white2 = { color: 'w', id: 'aaaa000000000002' } as const
   await slots.saveFile(kv, 'practice', white2, 'Beta White.pgn', BOOK_W2)
-  await new Promise((resolve) => setTimeout(resolve, 5))
+  await sleep(5)
   const black1 = { color: 'b', id: 'bbbb000000000001' } as const
   await slots.saveFile(kv, 'practice', black1, 'Gamma Black.pgn', BOOK_B1)
   await slots.saveProgress(kv, black1, { 'b1|a': { stage: 1, due: when, right: 1, wrong: 0, last: when - 3600000 } } as never,
@@ -245,9 +212,7 @@ async function run() {
   const studyOrder = (side: Side) => Array.from(document.querySelectorAll(`section.slot[aria-label="${side} repertoires"] article.saved-repertoire strong`))
     .map((el) => el.textContent?.trim())
   const expected = { White: studyOrder('White').join('|'), Black: studyOrder('Black').join('|') }
-  const studyReduce = Array.from(document.querySelectorAll<HTMLButtonElement>('.start-main section.slot button'))
-    .find((b) => b.textContent?.trim() === 'Reduce')!
-  const studyHeight = Math.round(studyReduce.getBoundingClientRect().height)
+  const studyHeight = Math.round(button('Reduce', document.querySelector('.start-main')!).getBoundingClientRect().height)
 
   metrics.push({ phase: 'study-order', expected })
   await landing('multiple')
@@ -258,11 +223,10 @@ async function run() {
   // The Reduce file is still listed as before, outside the Study list, with its own button.
   const reduceItem = Array.from(column('White')!.querySelectorAll<HTMLElement>('article.saved-repertoire'))
     .find((item) => !item.closest('.study-list') && item.querySelector('strong')?.textContent?.trim() === 'Delta Reduce')
-  check(reduceItem && Array.from(reduceItem.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Review →'),
+  check(reduceItem && findButton('Review →', reduceItem),
     'multiple: the Reduce file is not listed as before')
   // With a Reduce file, White's import options sit behind + Add repertoire, as before.
-  const add = Array.from(column('White')!.querySelectorAll('button')).find((b) => b.textContent?.trim() === '+ Add repertoire')
-  check(add, 'multiple: + Add repertoire missing')
+  const add = button('+ Add repertoire', column('White')!)
   check(options('Black') === zero.black, 'multiple: Black import options changed')
   // The list sits above the options, after the side's own Reduce file, in its own side's column.
   checkOrder('multiple', 'White', ['file', 'study'])
@@ -313,9 +277,7 @@ async function run() {
     const want = routeHref({ page: 'reduce', ...c.slot, editPractice: true })
     await studyLanding(c.name)
     const card = await waitFor(() => document.querySelector(`section.slot article.saved-repertoire[aria-label="${c.file}"]`), `${c.name}: Study card missing`)
-    const reduceButton = Array.from(card.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Reduce')
-    check(reduceButton, `${c.name}: Study card has no Reduce button`)
-    await tap(reduceButton)
+    await tap(button('Reduce', card))
     const fromStudy = await openedView(c.name + ' from Study')
     await leaveView()
     await landing(c.name)
@@ -379,12 +341,7 @@ async function run() {
   check(all > 1 && firstName, `search: Black lists ${all} openings, first "${firstName}"`)
   const allStatus = status()
   const search = black.querySelector<HTMLInputElement>('.import-panel input[type=search]')!
-  const typeInto = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
-    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value)
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-  }
-  typeInto(search, firstName)
+  type(search, firstName)
   await waitFor(() => status() !== allStatus && items().length >= 1 && items().length < all,
     () => `search: "${firstName}" shows ${items().length} of ${all} (${status()})`)
   check(items().some((li) => li.textContent?.includes(firstName)), `search: "${firstName}" is not among the results`)
@@ -392,19 +349,17 @@ async function run() {
   checkOrder('search', 'Black', ['study', 'options'])
   metrics.push({ phase: 'search', query: firstName, all, found: items().length, status: status() })
   await snap('search')
-  typeInto(search, '')
+  type(search, '')
   await waitFor(() => items().length === all, 'search: clearing the search does not list every opening again')
 
   // Import: Paste PGN below Black's list adds a Reduce file for Black, which then comes first.
-  const paste = Array.from(black.querySelectorAll<HTMLButtonElement>('.import-panel button')).find((b) => b.textContent?.trim() === 'Paste PGN')
-  check(paste, 'import: Paste PGN missing')
-  await tap(paste)
+  await tap(button('Paste PGN', black.querySelector('.import-panel')!))
   const text = await waitFor(() => black.querySelector<HTMLTextAreaElement>('.import-panel textarea[aria-label="PGN text"]'), 'import: no PGN text box')
-  typeInto(text, '[Event "Echo"]\n\n1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 *\n')
+  type(text, '[Event "Echo"]\n\n1. d4 Nf6 2. c4 e6 3. Nc3 Bb4 *\n')
   const name = black.querySelector<HTMLInputElement>('.import-panel input[aria-label="Repertoire name"]')!
-  typeInto(name, 'Echo Black')
-  const submit = Array.from(black.querySelectorAll<HTMLButtonElement>('.import-panel button')).find((b) => b.textContent?.trim() === 'Import PGN')
-  check(submit && !submit.disabled, 'import: Import PGN is not available')
+  type(name, 'Echo Black')
+  const submit = button('Import PGN', black.querySelector('.import-panel')!)
+  check(!submit.disabled, 'import: Import PGN is not available')
   await tap(submit)
   const imported = await openedView('import')
   check(imported.file?.includes('Echo Black') && imported.side?.includes('Black'), 'import: opened ' + JSON.stringify(imported))
@@ -427,19 +382,4 @@ async function run() {
   metrics.push({ phase: 'final', innerWidth, innerHeight, phone })
 }
 
-const output = document.getElementById('result')!
-/** The app sets the title on every page: keep the result there for the driver. */
-function finish(result: string) {
-  output.textContent = result
-  document.title = result
-  setInterval(() => {
-    if (document.title !== result) document.title = result
-  }, 100)
-}
-run().then(
-  () => finish('PASS reduce landing'),
-  (error: unknown) => {
-    finish('FAIL ' + (error instanceof Error ? error.message : String(error)))
-    console.error(error)
-  },
-)
+report(run(), 'reduce landing')

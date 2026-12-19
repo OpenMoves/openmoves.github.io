@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
-import { buildRepertoire, moveComments } from '../src/repertoire'
-const shown = (text: string) => moveComments(buildRepertoire(parsePgn(`1. e4 { ${text} } *`).games).roots[0].pos.moves[0])[0]
+import { moveComments } from '../src/repertoire'
+import { repertoire } from './books'
+const shown = (text: string) => moveComments(repertoire(`1. e4 { ${text} } *`).roots[0].pos.moves[0])[0]
 it.each([
   ['developing the g1 -Knight. He can meet Ng1 - f3 with Ng8 - f6 .', 'developing the g1-Knight. He can meet Ng1-f3 with Ng8-f6.'],
   ['we play 2... c6 against 2. c4 .', 'we play 2... c6 against 2. c4.'],

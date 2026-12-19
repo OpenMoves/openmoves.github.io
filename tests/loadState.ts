@@ -14,7 +14,7 @@
 // `?observe` records every unmet expectation and goes on, to describe a build's behaviour.
 
 import { Chess } from 'chess.js'
-import { check, sleep, waitFor as poll } from './pageKit'
+import { check, driver, dropDatabases, redirectDatabase, sleep, waitFor as poll } from './pageKit'
 
 const waitFor = <T>(test: () => T | Promise<T>, message: string | (() => string), ms = 15000) => poll(test, message, ms)
 
@@ -28,14 +28,13 @@ const OFFLINE = 'loadState.offline'
 const SAVED = 'loadState.saved'
 const PREFIX = 'openmoves-loadstate-test-'
 
-const factory = window.indexedDB
 const fresh = !sessionStorage.getItem(DB)
 if (fresh) sessionStorage.setItem(DB, PREFIX + crypto.randomUUID())
 const TEST_DB = sessionStorage.getItem(DB)!
 const log: string[] = JSON.parse(sessionStorage.getItem(LOG) ?? '[]')
 const failed: string[] = JSON.parse(sessionStorage.getItem(FAILED) ?? '[]')
 const unexpected: string[] = []
-;(window as unknown as { __metrics: unknown }).__metrics = { log, failed, unexpected }
+driver.__metrics = { log, failed, unexpected }
 
 function note(text: string) {
   const line = `${new Date().toISOString().slice(11, 23)} ${text}`
@@ -578,31 +577,13 @@ const scenarios: [string, Scenario][] = [
 
 // ---- the run -------------------------------------------------------------------------------
 
-function drop(name: string) {
-  return new Promise<void>((resolve, reject) => {
-    const req = factory.deleteDatabase(name)
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error)
-  })
-}
-
 async function run() {
   if (fresh) {
-    for (const { name } of await factory.databases()) if (name?.startsWith(PREFIX)) await drop(name)
+    await dropDatabases(PREFIX)
     localStorage.clear()
     history.replaceState(null, '', location.pathname + location.search + '#/practice')
   }
-  // Only the app's own database name is redirected, and only in this test document.
-  const open = factory.open.bind(factory)
-  Object.defineProperty(window, 'indexedDB', {
-    value: new Proxy(factory, {
-      get(target, prop) {
-        if (prop === 'open') return (name: string, version?: number) => open(name === 'openup' ? TEST_DB : name, version)
-        const value = Reflect.get(target, prop)
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    }),
-  })
+  redirectDatabase(TEST_DB)
   await import('../src/main')
   const a = await app()
   check(a.kv.persistent, 'Expected the test database, not temporary storage')
@@ -631,7 +612,7 @@ async function run() {
   }
   check(!unexpected.length, 'Unexpected requests: ' + unexpected.join(', '))
   // The app keeps its connection open, which blocks the deletion: the next run deletes it.
-  void drop(TEST_DB).catch(() => {})
+  void dropDatabases(PREFIX).catch(() => {})
   return 'done'
 }
 

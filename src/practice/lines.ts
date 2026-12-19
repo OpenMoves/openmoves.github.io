@@ -19,8 +19,6 @@ export interface LineOptions {
 }
 
 export interface PracticeLine {
-  /** Position in book order. */
-  index: number
   start: PNode
   /** Every move of the line, from the start. */
   moves: RNode[]
@@ -53,7 +51,7 @@ export function practiceLine(
     mine.push(i)
     cards.push(cardKey(i === 0 ? start : moves[i - 1].pos, m))
   })
-  return { index: 0, start, moves, mine, cards, joins, chapter }
+  return { start, moves, mine, cards, joins, chapter }
 }
 
 export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
@@ -97,19 +95,14 @@ export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
       }
       const m = frame.next[frame.i++]
       path.push(m)
-      if (expanded.has(m.pos)) {
-        emit(start, path, m.pos)
-        path.pop()
-        continue
-      }
+      const joins = expanded.has(m.pos)
+      const next = joins ? [] : m.pos.moves.filter(allowed)
       expanded.add(m.pos)
-      const next = m.pos.moves.filter(allowed)
-      if (!next.length) {
-        emit(start, path, null)
+      if (next.length) stack.push({ next, i: 0 })
+      else {
+        emit(start, path, joins ? m.pos : null)
         path.pop()
-        continue
       }
-      stack.push({ next, i: 0 })
     }
   }
 
@@ -117,7 +110,5 @@ export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
   // has nothing the longer line doesn't (e.g. 2.Nf3 d6, unanswered, next to 2.Nf3 Nc6 3.Bb5).
   const passed = new Set<PNode>()
   for (const l of found) for (let i = 0; i < l.moves.length - 1; i++) passed.add(l.moves[i].pos)
-  const lines = found.filter((l) => l.joins || !passed.has(l.moves[l.moves.length - 1].pos))
-  lines.forEach((l, i) => (l.index = i))
-  return lines
+  return found.filter((l) => l.joins || !passed.has(l.moves[l.moves.length - 1].pos))
 }

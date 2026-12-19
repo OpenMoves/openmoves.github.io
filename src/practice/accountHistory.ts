@@ -7,7 +7,7 @@ import {
   type Coverage, type HistoryData, type HistoryGame, type PartialScan,
 } from './gameHistory'
 import {
-  chessComMonths, failure, lichessById, lichessGames, providers, TryLaterError, unfinishedGame, validateQuery,
+  archiveMonth, chessComMonths, day, failure, lichessById, lichessGames, providers, TryLaterError, unfinishedGame, validateQuery,
   type GameQuery, type Provider, type RecordData,
 } from './gameSources'
 
@@ -36,7 +36,6 @@ export class SyncStoppedError extends Error {
 export const unreadableSave = 'Couldn’t read saved games. Retry or erase the saved copy.'
 
 const colors: Color[] = ['w', 'b']
-const day = 86_400_000
 const queryFor = (account: Account): GameQuery => ({ ...account, username: account.username.trim(), from: '', to: '' })
 /** Chess.com's archives have both colors together. Lichess games are saved in a list for each. */
 const scopes = (provider: Provider): Color[] => provider === 'chesscom' ? ['w'] : colors
@@ -57,7 +56,6 @@ const strings = (list: unknown, pattern: RegExp): string[] =>
   Array.isArray(list) ? list.filter((item) => typeof item === 'string' && pattern.test(item)) : []
 const stamp = (value: unknown) => Number.isSafeInteger(value) && (value as number) > 0 ? value as number : undefined
 const lichessId = /^[a-z0-9]{1,12}$/i
-const archiveMonth = /^\d{4}\/(0[1-9]|1[0-2])$/
 
 // Neither the key name nor a count (even exactly 500) establishes completeness.
 // Require the marker written with a finished account import.

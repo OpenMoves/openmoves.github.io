@@ -3,7 +3,7 @@ import { Chess, type Move } from 'chess.js'
 import { useEffect, useState, type ReactNode } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
-import { moveComments, uciOf, type RNode } from '../repertoire'
+import { moveComments, preparedReplies, uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { BoardEngine, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, sideName } from '../ui/format'
@@ -44,7 +44,7 @@ export function Continuation({
   const [outside, setOutside] = useState('')
   const path = moves.slice(0, Math.max(ply, 1))
   const current = path[path.length - 1]
-  const options = current.pos.moves.filter((m) => m.enabled && m.from)
+  const options = preparedReplies(current.pos)
   const notes = path.length > 1 ? moveComments(current) : []
   const hidden = practicing && current.turn === color && !shown
   const number = (i: number) => moveNo + Math.floor((i + (color === 'b' ? 1 : 0)) / 2)
@@ -124,7 +124,7 @@ export function Continuation({
               ) : (
                 <div className="continuation-moves" role="group" aria-label="Repertoire continuations">
                   {options.map((move) => {
-                    const replies = practicing ? [] : move.pos.moves.filter((reply) => reply.enabled && reply.from)
+                    const replies = practicing ? [] : preparedReplies(move.pos)
                     return (
                       <div className="continuation-branch" key={move.id}>
                         <Button onClick={() => choose(move)}>

@@ -11,21 +11,20 @@
 
 import { AdditionError, applyAddition, planAddition, type AdditionPlan } from '../src/practice/addResponse'
 import { guardStorage } from '../src/storage/generation'
-import { ConflictError, DB_NAME, openIndexedDb, type KV, type PutOptions } from '../src/storage/kv'
+import { ConflictError, openIndexedDb, type KV, type PutOptions } from '../src/storage/kv'
 import { DEFAULT_PRACTICE, readSettings, readText, saveFile, saveSettings } from '../src/storage/slots'
-import { buildRepertoire } from '../src/repertoire'
-import { parsePgn } from '../src/pgn/parse'
 import { runAll } from './progressWriters'
-import { announcesEdits, failsWhole, keepsLosing, runScenario, scenarios, type Stores } from './staleWriters'
-import { currentWriters } from './writers'
-import { check, sleep } from './pageKit'
+import { announcesEdits, failsWhole, inBothOrders, keepsLosing, runScenario, scenarios, type Stores } from './staleWriters'
+import { check, driver, dropDatabases, report as reportRun, sleep } from './pageKit'
+import { repertoire } from './books'
 
 const STUDY = '[Event "Ruy"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n[Event "Sicilian"]\n\n1. e4 c5 2. Nf3 d6 3. d4 *\n'
 const slot = { color: 'w', id: 'abad1dea00c0ffee' } as const
-const name = 'openmoves-race-test-' + crypto.randomUUID()
+const PREFIX = 'openmoves-race-test-'
+const name = PREFIX + crypto.randomUUID()
 
 function keyAfter(moves: string) {
-  let p = buildRepertoire(parsePgn(STUDY).games).roots[0].pos
+  let p = repertoire(STUDY).roots[0].pos
   for (const san of moves.split(' ')) p = p.moves.find((m) => m.san === san)!.pos
   return p.key
 }
@@ -52,26 +51,9 @@ async function rejects(promise: Promise<unknown>, type: new (...args: never[]) =
   throw new Error(message + ': no error')
 }
 
-const PREFIX = 'openmoves-race-test-'
-
-function drop(db: string) {
-  return new Promise<void>((resolve, reject) => {
-    const req = indexedDB.deleteDatabase(db)
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error)
-    req.onblocked = () => console.info('delete waiting for connections to close')
-  })
-}
-
 async function run() {
-  check(name !== DB_NAME && name.startsWith(PREFIX), 'Refusing to touch the app database')
   // A page reloaded mid-run (for example by a dev-server update) can leave its test database.
-  for (const { name: old } of await indexedDB.databases()) {
-    if (old?.startsWith(PREFIX)) {
-      await drop(old)
-      console.info('removed a leftover test database')
-    }
-  }
+  await dropDatabases(PREFIX)
   const a = await openIndexedDb(name)
   const b = await openIndexedDb(name)
   check(a.persistent && b.persistent, 'Expected IndexedDB')
@@ -125,8 +107,6 @@ async function run() {
   let runs = 0
   const fresh2 = (): Stores => {
     const db = PREFIX + crypto.randomUUID()
-    check(db !== DB_NAME, 'Refusing to touch the app database')
-    created.push(db)
     return { open: () => openIndexedDb(db), channel: db }
   }
   const report = (label: string, found: string[]) => {
@@ -134,39 +114,16 @@ async function run() {
     for (const problem of found) problems.push(label + ': ' + problem)
     console.info((found.length ? 'FAIL ' : 'ok   ') + label + (found.length ? ' — ' + found.join(' | ') : ''))
   }
-  for (const scenario of scenarios) {
-    for (const order of ['a-first', 'b-first'] as const) {
-      report(`${scenario.name} [${order}]`, await runScenario(scenario, order, fresh2()))
-    }
-  }
+  for (const [label, scenario, order] of inBothOrders(scenarios)) report(label, await runScenario(scenario, order, fresh2()))
   report('repeated conflicts', await keepsLosing(fresh2()))
   report('failed write', await failsWhole(fresh2()))
   report('released tabs told to reload', await announcesEdits(fresh2(), sleep))
   const repertoireRuns = runs
-  await runAll(fresh2, currentWriters, report)
+  await runAll(fresh2, report)
   const progressRuns = runs - repertoireRuns
-  ;(window as unknown as { __metrics: unknown }).__metrics = { scenarioRuns: runs, repertoireRuns, progressRuns, problems }
+  driver.__metrics = { scenarioRuns: runs, repertoireRuns, progressRuns, problems }
   check(!problems.length, `${problems.length} problem(s) in ${runs} runs: ${problems.join(' || ')}`)
   console.info(`stale writers: ${repertoireRuns} repertoire runs and ${progressRuns} progress, defaults and games runs, no problems`)
 }
 
-const created: string[] = []
-
-async function remove() {
-  await drop(name)
-  for (const db of created) await drop(db)
-  const left = (await indexedDB.databases()).map((d) => d.name)
-  check(!left.some((d) => d?.startsWith(PREFIX)), 'Test database was not deleted')
-  console.info('test database deleted; databases left: ' + JSON.stringify(left))
-}
-
-const output = document.querySelector('#result')!
-run().finally(remove).then(
-  () => {
-    document.title = output.textContent = 'PASS — add-response and stale-writer race tests'
-  },
-  (error: Error) => {
-    document.title = output.textContent = `FAIL — ${error.message}`
-    console.error(error)
-  },
-)
+reportRun(run().finally(() => dropDatabases(PREFIX)), 'add-response and stale-writer race tests')

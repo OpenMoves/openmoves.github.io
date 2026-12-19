@@ -1,7 +1,6 @@
-import { utcDay, type GameDates } from './gameSources'
+import { day, utcDay, type GameDates } from './gameSources'
 import type { AccountHistory } from './accountHistory'
 
-const day = 86_400_000
 /** The ranges to choose from, each ending with the last game. 0: the whole history. */
 const ranges = [{ days: 0, label: 'All' }, { days: 365, label: '1 year' }, { days: 90, label: '90 days' }, { days: 30, label: '30 days' }]
 

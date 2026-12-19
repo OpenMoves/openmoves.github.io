@@ -1,5 +1,5 @@
 import { Chess, type Square } from 'chess.js'
-import { arrow, TrainingBoard } from '../board/TrainingBoard'
+import { arrow, roles, TrainingBoard } from '../board/TrainingBoard'
 import type { Color } from '../pgn/types'
 import { useEvaluationSwitch, usePositionEval } from '../engine/evaluation'
 import { DepthSelect, EvalFrame, EvalSwitch, Readout } from '../ui/Evaluation'
@@ -8,13 +8,11 @@ import { lineText, moveText, sideName } from '../ui/format'
 import { changedSquares } from './confusion'
 import type { Exercise } from './deck'
 
-const pieces = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
-
 function differences(item: Exercise, squares: string[]) {
   const board = new Chess(item.position.fen)
   const labels = squares.flatMap((sq) => {
     const piece = board.get(sq as Square)
-    return piece ? [`${sideName(piece.color)} ${pieces[piece.type]} on ${sq}`] : []
+    return piece ? [`${sideName(piece.color)} ${roles[piece.type]} on ${sq}`] : []
   })
   return labels.length ? labels.join(', ') : `Empty: ${squares.join(', ')}`
 }

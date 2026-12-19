@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { exportPgn } from '../src/export'
 import { parsePgn } from '../src/pgn/parse'
-import { buildRepertoire, mainContinuation, setMove } from '../src/repertoire'
+import { mainContinuation, setMove } from '../src/repertoire'
 import { lineText, moveText } from '../src/ui/format'
+import { repertoire } from './books'
 
 const full = '1. e4 c6 2. d4 d5 3. e5 Bf5 4. f4 e6 5. Nf3 h5 6. Bd3 Nh6 7. O-O c5 *\n'
 /** The same position after 4.f4, set up on its own and counted from 1. */
@@ -11,7 +12,7 @@ const files = [['after', full + '\n' + idea], ['before', idea + '\n' + full]] as
 
 describe('move numbers across chapters', () => {
   it.each(files)('follow the full line, with the set-up chapter %s it', (_, text) => {
-    const choice = buildRepertoire(parsePgn(text).games).positions.find((p) => p.moves.length === 2)!
+    const choice = repertoire(text).positions.find((p) => p.moves.length === 2)!
     expect(choice.ply).toBe(7)
     const shown = choice.moves.map((m) => `${moveText(m)} ${lineText(mainContinuation(m, 3).moves)}`)
     expect(shown.find((s) => s.startsWith('4…h5'))).toMatch(/^4…h5 5\.Nf3 e6 6\.B/)
@@ -19,7 +20,7 @@ describe('move numbers across chapters', () => {
   })
 
   it('stay as written when no other chapter reaches the position', () => {
-    const [root] = buildRepertoire(parsePgn(idea).games).roots
+    const [root] = repertoire(idea).roots
     expect(moveText(root.children[0])).toBe('1…h5')
   })
 
@@ -28,7 +29,7 @@ describe('move numbers across chapters', () => {
   it.each(exported)('can be read back after an export: %s', (_, text) => {
     for (const mode of ['chapters', 'merged'] as const) {
       for (const off of [null, 0, 1]) {
-        const rep = buildRepertoire(parsePgn(text).games)
+        const rep = repertoire(text)
         if (off !== null) setMove(rep, rep.positions.find((p) => p.moves.length === 2)!.moves[off], false)
         expect(parsePgn(exportPgn(rep, { mode, comments: true, nags: true }, 'x').text).warnings).toEqual([])
       }

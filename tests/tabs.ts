@@ -5,30 +5,12 @@
 // refuses a chapter choice for a changed file and says so, and updating a practice copy from
 // Reduce names the responses it would remove. Synthetic data; the database is deleted after.
 
-import type { Guard } from '../src/storage/generation'
-import type { KV } from '../src/storage/kv'
 import { P, SICILIAN, STUDY } from './staleWriters'
-import { check, waitFor } from './pageKit'
-
-function button(label: string, scope: ParentNode = document) {
-  const found = Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
-  check(found instanceof HTMLButtonElement, `Missing button ${label}`)
-  return found
-}
-
-/** Lets an outside driver take a screenshot. Without one, carries on at once. */
-async function snap(name: string) {
-  const w = window as unknown as { __driver?: boolean; __snap?: string | null }
-  if (!w.__driver) return
-  w.__snap = name
-  await waitFor(() => w.__snap === null, 'Screenshot ' + name + ' timed out', 20000)
-}
+import { button, check, driver, dropDatabases, findButton, openApp, report, snap, waitFor } from './pageKit'
 
 const PREFIX = 'openmoves-tabs-test-'
-const TEST_DB = PREFIX + crypto.randomUUID()
-const factory = window.indexedDB
 const metrics: Record<string, unknown> = {}
-;(window as unknown as { __metrics: unknown }).__metrics = metrics
+driver.__metrics = metrics
 
 // Branch points for White on both sides of 1…e5 and 1…c5.
 const REDUCE = '[Event "A"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 *\n\n[Event "B"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bc4 *\n\n' +
@@ -37,40 +19,10 @@ const R = { color: 'w', id: 'c0ffee0000000001' } as const
 const SOURCE = { color: 'w', id: 'c0ffee0000000002' } as const
 const COPY = { color: 'w', id: 'c0ffee0000000003' } as const
 
-function drop(name: string) {
-  return new Promise<void>((resolve, reject) => {
-    const req = factory.deleteDatabase(name)
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error)
-  })
-}
-
 async function run() {
-  for (const { name } of await factory.databases()) if (name?.startsWith(PREFIX)) await drop(name)
-  // Only the app's own database name is redirected, and only in this test document.
-  const open = factory.open.bind(factory)
-  Object.defineProperty(window, 'indexedDB', {
-    value: new Proxy(factory, {
-      get(target, prop) {
-        if (prop === 'open') return (name: string, version?: number) => open(name === 'openup' ? TEST_DB : name, version)
-        const value = Reflect.get(target, prop)
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    }),
-  })
-  history.replaceState(null, '', '#/practice')
-  const { openIndexedDb } = await import('../src/storage/kv')
-  const { guardStorage } = await import('../src/storage/generation')
-  const slots = await import('../src/storage/slots')
+  const { slots, other, kv } = await openApp(PREFIX)
   const { applyAddition, planAddition } = await import('../src/practice/addResponse')
-  await import('../src/main')
-  const { setEvaluation } = await import('../src/engine/evaluation')
-  for (const area of ['reduce', 'opponent'] as const) setEvaluation(area, false)
-  await waitFor(() => slots.currentStore(), 'The app did not open its store')
 
-  // The other tab: its own connection and guard.
-  const other: Guard = await guardStorage(await openIndexedDb(TEST_DB), { channel: TEST_DB, listen: false })
-  const kv: KV = other.kv
   await slots.saveFile(kv, 'reduce', R, 'Branches.pgn', REDUCE)
   await slots.saveFile(kv, 'practice', P, 'Mine.pgn', STUDY)
   await slots.saveSettings(kv, P, { ...slots.DEFAULT_PRACTICE, chapters: [0, 1, 2] })
@@ -80,9 +32,8 @@ async function run() {
   const toggle = (move: string) => document.querySelector<HTMLButtonElement>(`.cand-toggle[title*="${move}"]`)
   await waitFor(() => toggle('c3'), 'Missing the 2.c3 switch')
   const nodeOf = async (san: string) => {
-    const { buildRepertoire } = await import('../src/repertoire')
-    const { parsePgn } = await import('../src/pgn/parse')
-    return buildRepertoire(parsePgn(REDUCE).games).nodes.find((n) => n.san === san)!.id
+    const { repertoire } = await import('./books')
+    return repertoire(REDUCE).nodes.find((n) => n.san === san)!.id
   }
   const c3 = await nodeOf('c3')
   const bc4 = await nodeOf('Bc4')
@@ -130,9 +81,7 @@ async function run() {
   await applyAddition(kv, second.plan)
   const copyText = await slots.readText(kv, 'practice', COPY)
   location.hash = '#/reduce/white/' + SOURCE.id
-  await waitFor(() => Array.from(document.querySelectorAll('button')).some((b) => b.textContent?.trim() === 'Add to my repertoire'),
-    'Missing Add to my repertoire')
-  button('Add to my repertoire').click()
+  ;(await waitFor(() => findButton('Add to my repertoire'), 'Missing Add to my repertoire')).click()
   const dialog = await waitFor(() => document.querySelector<HTMLDialogElement>('dialog.ask[open]'), 'No update question')
   const said = dialog.innerText
   check(said.includes('Added in Review · 2…a6 3.c3') && said.includes('Updating the copy would remove it.'), 'The question does not name the response: ' + said)
@@ -149,20 +98,4 @@ async function run() {
   other.close()
 }
 
-async function cleanup() {
-  await drop(TEST_DB)
-  const left = (await factory.databases()).map((d) => d.name)
-  check(!left.some((name) => name?.startsWith(PREFIX)), 'Test database was not deleted')
-  console.info('test database deleted; databases left: ' + JSON.stringify(left))
-}
-
-const result = document.querySelector('#result')!
-run().finally(cleanup).then(
-  () => {
-    document.title = result.textContent = 'PASS — two-tab screen tests'
-  },
-  (error: Error) => {
-    document.title = result.textContent = `FAIL — ${error.message}`
-    console.error(error)
-  },
-)
+report(run().finally(() => dropDatabases(PREFIX)), 'two-tab screen tests')

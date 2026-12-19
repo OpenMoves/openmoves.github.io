@@ -17,7 +17,10 @@ export interface GameQuery extends GameDates {
   username: string
 }
 
-const day = 86_400_000
+/** In milliseconds. */
+export const day = 86_400_000
+/** A month of Chess.com games, such as "2025/06". */
+export const archiveMonth = /^\d{4}\/(0[1-9]|1[0-2])$/
 const minLichessTime = 1356998400070
 const maxBytes = 32 * 1024 * 1024
 const maxRecordChars = 1024 * 1024
@@ -265,7 +268,7 @@ export async function* chessComMonths(
     // Never follow URLs supplied by an archive. Only extract months for this account.
     const url = field(entry).toLowerCase()
     const month = url.slice(base.length)
-    if (url.startsWith(base) && /^\d{4}\/(0[1-9]|1[0-2])$/.test(month) && !skip.has(month)) months.add(month)
+    if (url.startsWith(base) && archiveMonth.test(month) && !skip.has(month)) months.add(month)
   }
   let n = 0
   for (const month of [...months].sort().reverse()) {

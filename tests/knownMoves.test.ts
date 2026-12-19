@@ -1,12 +1,10 @@
 import { expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import type { HistoryGame } from '../src/practice/gameHistory'
 import { knownMoves, preparedMoves } from '../src/practice/knownMoves'
 import type { ReviewSource } from '../src/practice/reviewGames'
 import { applyAnswers, fromGames, moveStatus, type Answer } from '../src/practice/srs'
-import { buildRepertoire } from '../src/repertoire'
+import { repertoire } from './books'
 
-const book = (pgn: string) => buildRepertoire(parsePgn(pgn).games)
 const day = 86_400_000
 const time = Date.parse('2024-02-29T00:00:00Z')
 let id = 0
@@ -17,7 +15,7 @@ const source = (list: HistoryGame[]): ReviewSource =>
   ({ account: { provider: 'lichess', username: 'wren' }, games: list, start: time, end: time + 1 })
 /** The known moves, as "ply san" of the side to move. */
 async function known(list: HistoryGame[], ...books: string[]) {
-  const cards = await knownMoves([source(list)], preparedMoves(books.map(book), 'w'), 'w', new AbortController().signal)
+  const cards = await knownMoves([source(list)], preparedMoves(books.map(repertoire), 'w'), 'w', new AbortController().signal)
   return [...cards].map((card) => card.split('|')[1]).sort()
 }
 

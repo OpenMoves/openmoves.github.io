@@ -1,13 +1,11 @@
 // Engine analysis. One shared engine and cache for the whole app.
 //
-// For each branch point the engine runs two searches: first only the candidate moves of
-// the file (MultiPV, so each gets its own score), then an open search to find the
-// engine's own favourite, which may not be in the file. The branch point on screen comes
-// first; the next few are analysed in the background so "Next" usually shows scores at once.
-//
-// Evaluation bars watch the position their board shows. A watched position gets the same
-// open search, which both share: after the branch point on screen, before the background
-// ones. Nothing is searched for a board whose evaluation is switched off.
+// For each branch point the engine runs two searches: first only the candidate moves of the file
+// (MultiPV, so each gets its own score), then an open search for the engine's own favourite, which
+// may not be in the file. The branch point on screen comes first; the next few are analysed in the
+// background so "Next" usually shows scores at once. Boards on screen share that open search for
+// their evaluation bars, and can ask for Stockfish's top few lines (MultiPV) instead, which also
+// give the evaluation.
 //
 // Where several searches are on screen (Reduce's moves and its best lines), they take turns: a
 // quick one first, so each soon shows something, then one at the chosen depth. Without a depth
@@ -17,15 +15,9 @@
 // Bulk scoring (Review's opponent deviations) gives its targets a depth of their own, apart from
 // the depth chosen for Evaluation. It runs the open search first, and then searches only the
 // moves that aren't Stockfish's choice, so a position where you played that move costs one
-// search. Another set of moves in a position already scored at that depth (a move tried on the
-// board, a game that added a move) starts from what was found there. Its results are kept apart
-// from the evaluation bars', and saved in the app's store (keepScores), so a later visit starts
-// from them instead of scoring the same positions again.
-//
-// An analysis board can also ask for Stockfish's top few lines (MultiPV) of the position it
-// shows. That one search also gives the position's evaluation, so its bar needs no second
-// search. Lines belong to exactly one position, and a new search never mixes its lines with
-// those of a search that was stopped.
+// search. Its results are kept apart from the evaluation bars'. Another set of moves in the same
+// position (a move tried on the board, a game that added a move) starts from them, and so does a
+// later visit (keepScores).
 
 import { Chess } from 'chess.js'
 import { useSyncExternalStore } from 'react'
@@ -33,9 +25,10 @@ import stockfishPackage from 'stockfish/package.json'
 import { turnOf, type Color } from '../pgn/types'
 import { positionKey, uciOf, type PNode } from '../repertoire'
 import { readLocal, writeLocal } from '../storage/generation'
+import type { KV } from '../storage/kv'
 import { ENGINE_KEY as SETTINGS_KEY, SCORES_KEY } from '../storage/registry'
 import { moverValue } from './score'
-import { toWhite, uciMove, UciEngine, type InfoLine, type Score } from './uci'
+import { toWhite, uciMove, UciEngine, type InfoLine, type Score, type SearchJob } from './uci'
 
 export type EngineStatus = 'off' | 'loading' | 'ready' | 'failed'
 
@@ -103,8 +96,6 @@ export interface PositionLines {
   done: number
 }
 
-export { uciOf }
-
 /** Stockfish's own maximum: in practice it goes on until it is stopped. */
 export const UNLIMITED = 245
 export const DEPTHS = [14, 18, 22, UNLIMITED] as const
@@ -141,23 +132,19 @@ function loadDepth(): number {
   }
 }
 
-type Job =
-  /** `entry`: the cache entry the scores go to. `target` holds only the moves to search. */
-  | { kind: 'moves'; key: string; entry: string; target: Target; depth: number }
-  /** Bulk scoring's open search, kept with its target's moves (see Target.depth). */
-  | { kind: 'best'; key: string; entry: string; target: Target; depth: number }
-  | { kind: 'eval'; key: string; fen: string; depth: number }
-  | { kind: 'lines'; key: string; fen: string; count: number; depth: number }
+interface Job {
+  /** Tells searches apart: one with the same key as the one running is that one. */
+  key: string
+  /** What to ask Stockfish, and where its output goes. */
+  search(): SearchJob
+}
 
 const linesKey = (fen: string, count: number) => count + '|' + fen
+/** One entry for each position, set of moves and scoring depth asked about. */
+export const targetKey = (t: Target) => [t.depth, t.fen, ...t.moves].join('|')
 
 /** Where bulk scoring's results are kept between visits: the app's store. */
-export interface ScoreStore {
-  /** False when it only lasts as long as the tab: nothing is kept then. */
-  readonly persistent: boolean
-  get<T>(key: string): Promise<T | undefined>
-  put(entries: Record<string, unknown>): Promise<void>
-}
+type ScoreStore = Pick<KV, 'persistent' | 'get' | 'put'>
 
 /** Bulk scoring's results in one position at one depth, as kept. White's point of view. */
 export interface SavedPosition {
@@ -217,24 +204,19 @@ function boundedEntry<V>(map: Map<string, V>, key: string, make: () => V, max: n
   return entry
 }
 
-function sameScore(a: Score, b: Score): boolean {
-  return a.cp === b.cp && a.mate === b.mate
-}
-
 export class Analysis {
   status: EngineStatus = 'off'
   /** How deep boards are searched, on every page. */
   depth = loadDepth()
   private engine: UciEngine | null = null
   private readonly cache = new Map<string, PositionAnalysis>()
-  /** Bulk scoring's entries by depth and position, whatever moves each was asked about. */
-  private readonly scored = new Map<string, PositionAnalysis[]>()
-  /** Bulk scoring's results to keep, from earlier visits and this one (savedId). */
+  /** Bulk scoring's results by depth and position, whatever moves were asked about: from earlier
+   * visits and this one (savedId). */
   private readonly saved = new Map<string, SavedPosition>()
   private scoreStore: ScoreStore | null = null
   /** False while the kept results are read: bulk scoring waits for them. */
   private savedLoaded = true
-  private unsaved = false
+  /** Runs while there are results to write. */
   private saveTimer: ReturnType<typeof setTimeout> | null = null
   private readonly evals = new Map<string, PositionEval>()
   /** Positions on screen with their evaluation switched on, in the order they were added. */
@@ -264,7 +246,7 @@ export class Analysis {
   }
 
   get(t: Target): PositionAnalysis | undefined {
-    const key = this.key(t)
+    const key = targetKey(t)
     if (t.depth) return this.scoreEntry(t, t.depth, key)
     const a = this.cache.get(key)
     if (a) this.sync(a)
@@ -337,9 +319,7 @@ export class Analysis {
   /** Positions to analyse, most urgent first. An empty list lets the engine rest. */
   focus(targets: Target[]): void {
     this.work = targets.filter((t) => t.moves.length > 0)
-    if (this.work.length) this.ensureEngine()
-    this.pump()
-    this.releaseWhenIdle()
+    this.update()
   }
 
   /**
@@ -357,17 +337,21 @@ export class Analysis {
 
   /** Starts the engine for a board just counted, and returns the board's once-only release. */
   private hold(uncount: () => void): () => void {
-    this.cancelRelease()
-    this.ensureEngine()
-    this.pump()
+    this.update()
     let active = true
     return () => {
       if (!active) return
       active = false
       uncount()
-      this.pump()
-      this.releaseWhenIdle()
+      this.update()
     }
+  }
+
+  /** After a change of what needs the engine: starts it, moves it on or lets it rest. */
+  private update(): void {
+    if (!this.idle()) this.ensureEngine()
+    this.pump()
+    this.releaseWhenIdle()
   }
 
   setDepth(depth: number): void {
@@ -385,10 +369,6 @@ export class Analysis {
     this.notify()
   }
 
-  private key(t: Target): string {
-    return `${t.depth ? `score ${t.depth}|` : ''}${t.fen}|${t.moves.join(' ')}`
-  }
-
   private notify(): void {
     if (this.timer) {
       clearTimeout(this.timer)
@@ -403,31 +383,24 @@ export class Analysis {
     if (!this.timer) this.timer = setTimeout(() => this.notify(), 100)
   }
 
-  private close(): void {
-    this.cancelRelease()
-    this.engine?.terminate()
-    this.engine = null
-    this.running = null
-    this.status = 'off'
-  }
-
-  private cancelRelease(): void {
-    if (this.releaseTimer) clearTimeout(this.releaseTimer)
-    this.releaseTimer = null
-  }
-
   /** Nothing on screen needs the engine. */
   private idle(): boolean {
     return !this.watched.size && !this.watchedLines.size && !this.work.length
   }
 
   private releaseWhenIdle(): void {
-    if (!this.engine || !this.idle()) return this.cancelRelease()
-    if (this.releaseTimer) return
-    this.releaseTimer = setTimeout(() => {
+    if (!this.engine || !this.idle()) {
+      if (this.releaseTimer) clearTimeout(this.releaseTimer)
+      this.releaseTimer = null
+      return
+    }
+    this.releaseTimer ??= setTimeout(() => {
       this.releaseTimer = null
       if (!this.idle()) return
-      this.close()
+      this.engine?.terminate()
+      this.engine = null
+      this.running = null
+      this.status = 'off'
       this.notify()
     }, RELEASE_MS)
   }
@@ -462,9 +435,7 @@ export class Analysis {
     a.movesDone = a.searched >= this.settled
     const e = this.evals.get(a.fen)
     a.bestDone = !!e && this.evalDone(e, this.settled)
-    if (!e) return
-    if (e.move && e.score && (!a.best || e.depth > a.best.depth ||
-      (e.depth === a.best.depth && (e.move !== a.best.uci || !sameScore(e.score, a.best.score))))) {
+    if (e?.move && e.score && (!a.best || e.depth >= a.best.depth)) {
       const san = a.best?.uci === e.move ? a.best.san : sanOf(a.fen, e.move)
       a.best = { uci: e.move, score: e.score, depth: e.depth, san }
     }
@@ -472,30 +443,34 @@ export class Analysis {
 
   private evalJob(fen: string, depth: number): Job | null {
     const e = this.evals.get(fen)
-    return e && this.evalDone(e, depth) ? null : { kind: 'eval', key: `eval|${depth}|${fen}`, fen, depth }
+    if (e && this.evalDone(e, depth)) return null
+    return { key: `eval|${depth}|${fen}`, search: () => this.searchPosition(fen, depth) }
   }
 
   private linesJob(fen: string, count: number, depth: number): Job | null {
     const l = this.lineCache.get(linesKey(fen, count))
-    return l && this.linesDone(l, depth) ? null : { kind: 'lines', key: `lines|${depth}|${count}|${fen}`, fen, count, depth }
+    if (l && this.linesDone(l, depth)) return null
+    return { key: `lines|${depth}|${count}|${fen}`, search: () => this.searchLines(fen, count, depth) }
   }
 
   private movesJob(target: Target, depth: number): Job | null {
-    const key = this.key(target)
-    const searched = this.cache.get(key)?.searched ?? 0
-    return searched >= depth ? null : { kind: 'moves', key: `moves|${depth}|${key}`, entry: key, target, depth }
+    const key = targetKey(target)
+    if ((this.cache.get(key)?.searched ?? 0) >= depth) return null
+    return { key: `moves|${depth}|${key}`, search: () => this.searchMoves(key, target, depth) }
   }
 
   /** Bulk scoring: Stockfish's choice first, then only the moves that aren't it or scored yet. */
-  private scoreJob(target: Target, depth: number, key: string): Job | null {
+  private scoreJob(target: Target, depth: number): Job | null {
+    const key = targetKey(target)
     const finished = this.cache.get(key)?.movesDone
     const a = this.scoreEntry(target, depth, key)
-    if (!a?.bestDone) return { kind: 'best', key: `best|${key}`, entry: key, target, depth }
+    if (!a?.bestDone) return { key: `best|${key}`, search: () => this.searchBest(key, target, depth) }
     if (a.movesDone) {
       if (!finished) this.notifySoon()
       return null
     }
-    return { kind: 'moves', key: `moves|${key}`, entry: key, target: { fen: target.fen, moves: this.unscored(a, target, depth) }, depth }
+    const moves = this.unscored(a, target, depth)
+    return { key: `moves|${key}`, search: () => this.searchMoves(key, { ...target, moves }, depth) }
   }
 
   /** Bulk scoring's entry for a target, from what is known in its position at this depth. */
@@ -518,56 +493,38 @@ export class Analysis {
   /** A new set of moves where bulk scoring already found Stockfish's choice at this depth, in this
    * visit or a kept one: starts from that and from the moves scored there. */
   private seed(key: string, target: Target, depth: number): PositionAnalysis | undefined {
-    const others = (this.scored.get(key.slice(0, key.lastIndexOf('|'))) ?? []).filter((o) => o.bestDone)
-    const kept = this.saved.get(savedId(depth, target.fen))
-    if (!others.length && !kept) return undefined
+    const known = this.saved.get(savedId(depth, target.fen))
+    if (!known) return undefined
     const a = this.entry(key, target.fen)
-    if (kept) {
-      a.best = { ...kept.best }
-      a.bestDone = true
-      for (const m of target.moves) {
-        const score = kept.moves[m]
-        if (score) a.moves.set(m, { uci: m, score: score.score, depth: score.depth })
-      }
-    }
-    for (const o of others) {
-      if (!a.bestDone || (o.best?.depth ?? -1) > (a.best?.depth ?? -1)) {
-        a.best = o.best
-        a.bestDone = true
-      }
-      for (const m of target.moves) {
-        const score = o.moves.get(m)
-        if (score && score.depth > (a.moves.get(m)?.depth ?? -1)) a.moves.set(m, score)
-      }
+    a.best = { ...known.best }
+    a.bestDone = true
+    for (const uci of target.moves) {
+      const score = known.moves[uci]
+      if (score) a.moves.set(uci, { uci, score: score.score, depth: score.depth })
     }
     return a
   }
 
-  /** Keeps bulk scoring's results for the next visit (keepScores). */
+  /** Keeps bulk scoring's results, for other moves in the position and the next visit (keepScores). */
   private remember(depth: number, fen: string, a: PositionAnalysis): void {
-    if (!this.scoreStore || !a.bestDone || !a.best) return
+    if (!a.bestDone || !a.best) return
     const id = savedId(depth, fen)
-    const kept = this.saved.get(id)
-    const p: SavedPosition = kept ?? { best: { ...a.best }, moves: {}, at: 0 }
-    if (a.best.depth >= p.best.depth) p.best = { uci: a.best.uci, san: a.best.san, score: a.best.score, depth: a.best.depth }
+    const best = { ...a.best }
+    const p = this.saved.get(id) ?? { best, moves: {}, at: 0 }
+    if (best.depth >= p.best.depth) p.best = best
     for (const [m, score] of a.moves) {
       if (score.depth >= depth && score.depth >= (p.moves[m]?.depth ?? 0)) p.moves[m] = { score: score.score, depth: score.depth }
     }
     p.at = Date.now()
     this.saved.set(id, p)
-    this.unsaved = true
-    this.saveTimer ??= setTimeout(() => {
-      this.saveTimer = null
-      void this.saveScores()
-    }, SAVE_DELAY)
+    if (this.scoreStore) this.saveTimer ??= setTimeout(() => void this.saveScores(), SAVE_DELAY)
   }
 
   /** Writes the results not kept yet, with those another tab kept in the meantime. */
   private async saveScores(): Promise<void> {
     const store = this.scoreStore
-    if (!store || !this.unsaved) return
-    this.unsaved = false
-    if (this.saveTimer) clearTimeout(this.saveTimer)
+    if (!store || !this.saveTimer) return
+    clearTimeout(this.saveTimer)
     this.saveTimer = null
     try {
       for (const [id, p] of keptPositions(await store.get<SavedScores>(SCORES_KEY))) {
@@ -623,7 +580,7 @@ export class Analysis {
   private bulkJob(targets: Target[]): Job | null {
     if (!this.savedLoaded) return null
     for (const target of targets) {
-      const job = this.scoreJob(target, target.depth!, this.key(target))
+      const job = this.scoreJob(target, target.depth!)
       if (job) return job
     }
     return null
@@ -643,10 +600,16 @@ export class Analysis {
   private start(engine: UciEngine, job: Job): void {
     this.running = job.key
     try {
-      if (job.kind === 'moves') this.searchMoves(engine, job.entry, job.target, job.depth)
-      else if (job.kind === 'best') this.searchBest(engine, job.entry, job.target, job.depth)
-      else if (job.kind === 'lines') this.searchLines(engine, job.fen, job.count, job.depth)
-      else this.searchPosition(engine, job.fen, job.depth)
+      const search = job.search()
+      engine.start({
+        ...search,
+        onEnd: (completed) => {
+          this.running = null
+          search.onEnd(completed)
+          this.notifySoon()
+          this.pump()
+        },
+      })
     } catch {
       this.running = null
     }
@@ -665,17 +628,13 @@ export class Analysis {
         bestDone: false,
       }
       this.cache.set(key, entry)
-      if (key.startsWith('score ')) {
-        const position = key.slice(0, key.lastIndexOf('|'))
-        this.scored.set(position, [...(this.scored.get(position) ?? []), entry])
-      }
     }
     return entry
   }
 
-  private searchMoves(engine: UciEngine, key: string, target: Target, depth: number): void {
+  private searchMoves(key: string, target: Target, depth: number): SearchJob {
     const a = this.entry(key, target.fen)
-    engine.start({
+    return {
       fen: target.fen,
       moves: target.moves,
       multipv: target.moves.length,
@@ -687,23 +646,20 @@ export class Analysis {
         this.notifySoon()
       },
       onEnd: (completed) => {
-        this.running = null
         const reached = target.moves.every((m) => (a.moves.get(m)?.depth ?? 0) >= depth)
         if (completed || reached) {
           a.searched = Math.max(a.searched, depth)
           a.movesDone = true
         }
-        if (key.startsWith('score ')) this.remember(depth, target.fen, a)
-        this.notifySoon()
-        this.pump()
+        if (target.depth) this.remember(depth, target.fen, a)
       },
-    })
+    }
   }
 
   /** Bulk scoring's open search. A candidate that is Stockfish's choice takes its score. */
-  private searchBest(engine: UciEngine, key: string, target: Target, depth: number): void {
+  private searchBest(key: string, target: Target, depth: number): SearchJob {
     const a = this.entry(key, target.fen)
-    engine.start({
+    return {
       fen: target.fen,
       multipv: 1,
       depth,
@@ -711,27 +667,23 @@ export class Analysis {
         if (line.multipv !== 1) return
         if (a.best && line.depth < a.best.depth) return
         const san = a.best?.uci === line.move ? a.best.san : sanOf(target.fen, line.move)
-        a.best = { uci: line.move, score: toWhite(line.score, a.turn), depth: line.depth, san }
+        a.best = { uci: line.move, san, score: toWhite(line.score, a.turn), depth: line.depth }
         this.notifySoon()
       },
       onEnd: (completed) => {
-        this.running = null
         const best = a.best
         if (completed || (best && best.depth >= depth)) {
           a.bestDone = true
           if (best && target.moves.includes(best.uci)) a.moves.set(best.uci, { uci: best.uci, score: best.score, depth: best.depth })
-          if (best && target.moves.every((m) => m === best.uci)) a.movesDone = true
           this.remember(depth, target.fen, a)
         }
-        this.notifySoon()
-        this.pump()
       },
-    })
+    }
   }
 
-  private searchPosition(engine: UciEngine, fen: string, depth: number): void {
+  private searchPosition(fen: string, depth: number): SearchJob {
     const turn = turnOf(fen)
-    engine.start({
+    return {
       fen,
       multipv: 1,
       depth,
@@ -739,25 +691,22 @@ export class Analysis {
         if (line.multipv === 1 && this.recordEval(fen, turn, line)) this.notifySoon()
       },
       onEnd: (completed) => {
-        this.running = null
         if (completed) {
           const e = this.evalEntry(fen)
           e.done = Math.max(e.done, depth)
         }
-        this.notifySoon()
-        this.pump()
       },
-    })
+    }
   }
 
-  private searchLines(engine: UciEngine, fen: string, count: number, depth: number): void {
+  private searchLines(fen: string, count: number, depth: number): SearchJob {
     const turn = turnOf(fen)
     const entry = this.linesEntry(fen, count)
     // This search's own lines. A stopped search's lines (same position) stay on screen until
     // this one is at least as deep, and the two are never mixed.
     const fresh: EngineLine[] = []
     let shown = false
-    engine.start({
+    return {
       fen,
       multipv: count,
       depth,
@@ -772,16 +721,13 @@ export class Analysis {
         this.notifySoon()
       },
       onEnd: (completed) => {
-        this.running = null
         if (completed) {
           entry.done = Math.max(entry.done, depth)
           const e = this.evalEntry(fen)
           if (e.score) e.done = Math.max(e.done, depth)
         }
-        this.notifySoon()
-        this.pump()
       },
-    })
+    }
   }
 
   /** A search's best line is its position's evaluation, unless the one known is deeper. */

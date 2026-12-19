@@ -11,7 +11,7 @@ import type { Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
 import './training-board.css'
 
-const roles: Record<string, string> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
+export const roles: Record<string, string> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' }
 const team = (c: Color): 'white' | 'black' => (c === 'w' ? 'white' : 'black')
 
 /** Keep chess.js in charge of legality, notation, en passant and promotion choices. `only`: UCI moves. */

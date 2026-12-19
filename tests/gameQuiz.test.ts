@@ -1,16 +1,15 @@
 import { createElement } from 'react'
 import { expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import { GameResults, type GameBatch } from '../src/practice/GameResults'
 import { readPgnGames } from '../src/practice/gameCheck'
 import { pgnRecords } from '../src/practice/pgnFiles'
 import { reviewGames } from '../src/practice/reviewGames'
-import { buildRepertoire } from '../src/repertoire'
 import { DEFAULT_PRACTICE } from '../src/storage/slots'
 import { renderPage } from './render'
+import { repertoire } from './books'
 
-const rep = buildRepertoire(parsePgn(`[Event "Nf3 and Nc3"]
-1.e4 e5 {Secret answer Nf3} 2.Nf3 (2.Nc3) Nc6 *`).games)
+const rep = repertoire(`[Event "Nf3 and Nc3"]
+1.e4 e5 {Secret answer Nf3} 2.Nf3 (2.Nc3) Nc6 *`)
 
 function render(batch: GameBatch) {
   // Accessible text and collapsed elements count too, generated names and styles don't.
@@ -26,7 +25,7 @@ async function review(pgn: string): Promise<GameBatch> {
   const { games } = pgnRecords(id, await readPgnGames(pgn))
   const local = await reviewGames([{ account: { provider: 'pgn', username: 'Robin', id, name: 'games.pgn' }, games, start: 0, end: Infinity }],
     rep, 'w', true, new AbortController().signal)
-  return { rows: local.rows, local: { ...local, label: 'White · games.pgn' } }
+  return { local: { ...local, label: 'White · games.pgn' } }
 }
 
 it('keeps move cues out of the quiz, including other positions and skipped games', async () => {
@@ -51,7 +50,7 @@ it('keeps move cues out of the quiz, including other positions and skipped games
 1.e4 e5 2.Qz9 *`)
   const learn = render(batch)
   for (const san of ['Nf3', 'Nc3', 'Bc4']) expect(learn).toContain(san)
-  const quiz = render({ ...batch, quiz: true, detail: batch.local.rows[0] })
+  const quiz = render({ ...batch, quiz: true, detail: batch.local.recent!.groups[0].games[0] })
   expect(quiz).toContain('Position 1 of 2')
   expect(quiz).toContain('White to move')
   // Typing a move is one keyboard step away, not a field on screen.
@@ -73,7 +72,7 @@ it('shows no game score when there is nothing to review or quiz', async () => {
 
 it('shows each count once with a compact breakdown', () => {
   const html = render({
-    rows: [], quiz: true,
+    quiz: true,
     local: {
       label: 'White · Lichess', rows: [], checked: 28, received: 39, skipped: { 'Non-standard games': 11 },
       recent: { limit: 3, groups: [], encounters: 44, positions: 17 },

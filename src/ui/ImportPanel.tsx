@@ -5,8 +5,9 @@ import type { Upload } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { SAMPLES } from '../sample'
 import type { SlotInfo } from '../storage/slots'
-import { OpeningPicker } from './BrowseOpenings'
+import { ImportProgress, OpeningPicker } from './BrowseOpenings'
 import { repertoireName } from './format'
+import { ErrorText } from './Warnings'
 
 export function ImportPanel({
   color,
@@ -46,15 +47,7 @@ export function ImportPanel({
   const input = useRef<HTMLInputElement>(null)
   const sample = SAMPLES.find((s) => s.id === (color === 'w' ? 'white-e4' : 'black-caro'))
   const source = reduced.find((i) => (i.slot.id ?? 'legacy') === reducedId) ?? reduced[0]
-  if (busy)
-    return (
-      <div className="import-progress">
-        <span role="status">{busy}</span>
-        <button className="link" onClick={cancel}>
-          Cancel
-        </button>
-      </div>
-    )
+  if (busy) return <ImportProgress busy={busy} cancel={cancel} />
   return (
     <div
       className="import-panel"
@@ -185,11 +178,7 @@ export function ImportPanel({
           </Button>
         </form>
       )}
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} />
       {!method && !replacing && sample && (
         <div className="alt-sources">
           <Button size="sm" onClick={() => upload({ kind: 'text', text: sample.pgn, name: sample.fileName })}>

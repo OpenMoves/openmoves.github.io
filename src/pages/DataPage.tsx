@@ -2,6 +2,7 @@
 // Reached from a small link beside the tools, so the everyday pages stay uncluttered.
 
 import { Button, TextInput } from '@mantine/core'
+import { useDocumentTitle } from '@mantine/hooks'
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { providers } from '../practice/gameSources'
 import { routeHref, type Page } from '../router'
@@ -26,12 +27,12 @@ import { AppHeader, Footer } from '../ui/Chrome'
 import { Dialog } from '../ui/Dialog'
 import { downloadBlob } from '../ui/download'
 import { plural, repertoireName, toolName } from '../ui/format'
-import { useTitle } from './common'
+import { ErrorText } from '../ui/Warnings'
 import './data.css'
 
 // ---- this tab and the others ----------------------------------------------------------
 
-export function useStale(): StaleState | null {
+function useStale(): StaleState | null {
   const guard = storageGuard()
   return useSyncExternalStore(guard.subscribe, guard.stale)
 }
@@ -314,11 +315,7 @@ function RestoreDialog({ backup, onClose }: { backup: CheckedBackup; onClose(): 
         )}
       </p>
       <BackupButton label="Back up this browser first" />
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
+      <ErrorText error={error} />
     </Dialog>
   )
 }
@@ -336,12 +333,12 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
   const input = useRef<HTMLInputElement>(null)
   const retry = useRef<HTMLButtonElement>(null)
   const description = useId()
-  const inputId = useId()
+  const form = useId()
   const confirmed = typed.trim().toLowerCase() === CONFIRM_WORD
-  const listed = inventory !== null && inventory !== 'error' ? inventory : null
-  const nothingToBackUp = !!listed && listed.total === 0
+  const saved = inventory === 'error' ? null : inventory
+  const nothingToBackUp = saved?.total === 0
   // Stockfish's saved scores are deleted too, though never backed up.
-  const nothing = nothingToBackUp && !listed.scores
+  const nothing = nothingToBackUp && !saved.scores
 
   useEffect(() => {
     if (step === 'warn') cancel.current?.focus()
@@ -408,7 +405,7 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
   } else if (step === 'confirm' || step === 'deleting') {
     body = (
       <form
-        id={inputId + '-form'}
+        id={form}
         className="data-confirm"
         onSubmit={(event) => {
           event.preventDefault()
@@ -438,7 +435,7 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
         <Button disabled={busy} onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" form={inputId + '-form'} variant="filled" color="red" disabled={!confirmed || busy}>
+        <Button type="submit" form={form} variant="filled" color="red" disabled={!confirmed || busy}>
           Delete all data
         </Button>
       </>
@@ -474,11 +471,9 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
       </div>
     )
     actions = (
-      <>
-        <Button ref={retry} variant="filled" onClick={() => location.reload()}>
-          Reload
-        </Button>
-      </>
+      <Button ref={retry} variant="filled" onClick={() => location.reload()}>
+        Reload
+      </Button>
     )
   }
   return (
@@ -492,7 +487,7 @@ function DeleteDialog({ onClose }: { onClose(): void }) {
 // ---- the page --------------------------------------------------------------------------
 
 export function DataPage() {
-  useTitle('OpenMoves · Your data')
+  useDocumentTitle('OpenMoves · Your data')
   const persistent = store().persistent
   const [notice] = useState(readNotice)
   const noticeRef = useRef<HTMLParagraphElement>(null)
@@ -571,7 +566,7 @@ export function DataPage() {
           <h2 id="data-backup">Backup</h2>
           <p>Save everything to one file. Restore it later, or in another browser to carry on there.</p>
           <div className="data-buttons">
-            <BackupButton primary nothing={inventory !== null && inventory !== 'error' && inventory.total === 0} />
+            <BackupButton primary nothing={inventory !== 'error' && inventory?.total === 0} />
             <Button
               disabled={!persistent || !!stale}
               aria-describedby={persistent ? undefined : 'restore-unavailable'}
@@ -585,11 +580,7 @@ export function DataPage() {
               You can’t restore here because this tab can’t save.
             </p>
           )}
-          {restoreError && (
-            <p className="error" role="alert">
-              {restoreError}
-            </p>
-          )}
+          <ErrorText error={restoreError} />
           <input
             ref={input}
             type="file"

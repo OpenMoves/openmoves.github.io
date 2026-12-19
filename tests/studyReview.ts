@@ -10,68 +10,22 @@
 // ?flows=A,B,… runs some of them.
 
 import { Chess } from 'chess.js'
-import { parsePgn } from '../src/pgn/parse'
-import { buildDeck, type Exercise } from '../src/practice/deck'
-import { buildLines } from '../src/practice/lines'
+import type { Exercise } from '../src/practice/deck'
 import { sessionChoices } from '../src/practice/session'
 import { summarize, type MoveCard, type Progress } from '../src/practice/srs'
-import { buildRepertoire, uciOf } from '../src/repertoire'
-import type { Guard } from '../src/storage/generation'
+import { uciOf } from '../src/repertoire'
 import { slotKey } from '../src/storage/keys'
-import type { KV } from '../src/storage/kv'
-import { check, sleep as pause, waitFor } from './pageKit'
-
-const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
-
-function buttonMatching(label: string | RegExp, scope: ParentNode = document) {
-  return Array.from(scope.querySelectorAll('button')).find((b) => {
-    const text = b.textContent?.trim() ?? ''
-    return typeof label === 'string' ? text === label : label.test(text)
-  })
-}
-
-function button(label: string | RegExp, scope: ParentNode = document) {
-  const found = buttonMatching(label, scope)
-  check(found instanceof HTMLButtonElement, `Missing button ${label}`)
-  return found
-}
-
-const driver = window as unknown as {
-  __driver?: boolean; __snap?: string | null; __click?: [number, number] | null; __key?: string | null
-}
-
-async function snap(name: string) {
-  if (!driver.__driver) return
-  driver.__snap = name
-  await waitFor(() => driver.__snap === null, 'Screenshot ' + name + ' timed out', 20000)
-}
-
-/** A trusted tap at a point of the viewport, from the driver. */
-async function tap(x: number, y: number) {
-  check(driver.__driver, 'Playing moves needs the CDP driver for trusted input')
-  driver.__click = [Math.round(x), Math.round(y)]
-  await waitFor(() => driver.__click === null, 'Tap timed out', 10000)
-}
-
-/** A trusted key press, from the driver. */
-async function press(key: string) {
-  check(driver.__driver, 'Keys need the CDP driver for trusted input')
-  driver.__key = key
-  await waitFor(() => driver.__key === null, 'Key timed out', 10000)
-}
+import { button, check, driver, findButton, frame, openApp, press, report, sleep as pause, snap, square, tap, waitFor } from './pageKit'
+import { deckOf } from './books'
 
 const params = new URLSearchParams(location.search)
 const flows = new Set((params.get('flows') ?? 'A,B,C,D,E,F,G,H').split(','))
 const metrics: Record<string, unknown> = { flows: [...flows], viewport: [innerWidth, innerHeight] }
-;(window as unknown as { __metrics: unknown }).__metrics = metrics
+driver.__metrics = metrics
 const log = (flow: string, value: unknown) => {
   metrics[flow] = value
   console.info(flow + ' ' + JSON.stringify(value))
 }
-
-const PREFIX = 'openmoves-study-review-test-'
-const TEST_DB = PREFIX + crypto.randomUUID()
-const factory = window.indexedDB
 
 const WHITE = [
   '[Event "Ruy"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4 Nf6 5. O-O Be7 6. Re1 b5 7. Bb3 d6 8. c3 O-O 9. h3 *',
@@ -84,10 +38,6 @@ const BLACK = [
 ].join('\n\n') + '\n'
 const W = { color: 'w', id: 'feed0000000000a1' } as const
 const B = { color: 'b', id: 'feed0000000000b1' } as const
-
-function deckOf(pgn: string, color: 'w' | 'b') {
-  return buildDeck(buildLines(buildRepertoire(parsePgn(pgn).games), { color, maxMove: null, chapters: null }), null)
-}
 
 // ---- synthetic write failures for one key ------------------------------------------------------
 
@@ -137,22 +87,11 @@ function currentFen() {
   return chess.fen()
 }
 
-const nextButton = () => buttonMatching(/^Next →$/) ?? buttonMatching(/^Compare positions →$/)
+const nextButton = () => findButton(/^Next →$/) ?? findButton(/^Compare positions →$/)
 
 function questionReady() {
   return !!document.querySelector('.trainer .drill-board cg-board') && !document.querySelector('.replay-progress') &&
     !nextButton() && !!document.querySelector('.trainer .drill-task h1')
-}
-
-function square(name: string, color: 'w' | 'b'): [number, number] {
-  const board = document.querySelector('.drill-board cg-board')
-  check(board, 'Missing practice board')
-  const r = board.getBoundingClientRect()
-  const file = name.charCodeAt(0) - 97
-  const rank = Number(name[1]) - 1
-  const col = color === 'w' ? file : 7 - file
-  const row = color === 'w' ? 7 - rank : rank
-  return [r.left + (r.width * (col + 0.5)) / 8, r.top + (r.height * (row + 0.5)) / 8]
 }
 
 /** Plays the repertoire's move in the position on the board until the trainer accepts it. */
@@ -197,36 +136,15 @@ const NEXT_REVIEW = /^Review finished\. Next review (in \d+ hours|tomorrow)\.$/
 // ---- the run ---------------------------------------------------------------------------------------
 
 async function run() {
-  // Only the app's own database name is redirected, and only in this test document.
-  const open = factory.open.bind(factory)
-  Object.defineProperty(window, 'indexedDB', {
-    value: new Proxy(factory, {
-      get(target, prop) {
-        if (prop === 'open') return (name: string, version?: number) => open(name === 'openup' ? TEST_DB : name, version)
-        const value = Reflect.get(target, prop)
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    }),
-  })
-  history.replaceState(null, '', '#/practice')
-  const { openIndexedDb } = await import('../src/storage/kv')
-  const { guardStorage } = await import('../src/storage/generation')
-  const slots = await import('../src/storage/slots')
-  await import('../src/main')
-  const { setEvaluation } = await import('../src/engine/evaluation')
-  for (const area of ['reduce', 'opponent'] as const) setEvaluation(area, false)
-  await waitFor(() => slots.currentStore(), 'The app did not open its store')
-
   // Seeding goes through a second connection, while the app shows the library.
-  const other: Guard = await guardStorage(await openIndexedDb(TEST_DB), { channel: TEST_DB, listen: false })
-  const kv: KV = other.kv
+  const { slots, kv } = await openApp('openmoves-study-review-test-')
   const settings = { ...slots.DEFAULT_PRACTICE, replayScope: 'skip', sound: false, comparePositions: false, autoNext: false } as const
   await slots.saveFile(kv, 'practice', W, 'White.pgn', WHITE)
   await slots.saveFile(kv, 'practice', B, 'Black.pgn', BLACK)
   await slots.saveSettings(kv, W, settings)
   await slots.saveSettings(kv, B, settings)
 
-  const decks = { w: deckOf(WHITE, 'w'), b: deckOf(BLACK, 'b') }
+  const decks = { w: deckOf(WHITE, { color: 'w' }), b: deckOf(BLACK, { color: 'b' }) }
   const maps = { w: movesByPosition(decks.w), b: movesByPosition(decks.b) }
   // Moves that are one card each (a shared first move could be several deck entries).
   const single = (deck: Exercise[]) => deck.filter((item) => deck.filter((other) => other.key === item.key).length === 1)
@@ -260,7 +178,7 @@ async function run() {
   async function startReview(color: 'w' | 'b', progress: Progress) {
     const [first] = sessionChoices(decks[color], progress, Date.now())
     check(first?.session.mode === 'review', 'No review to start')
-    const start = await waitFor(() => buttonMatching(first.label + ' →'), 'Missing ' + first.label)
+    const start = await waitFor(() => findButton(first.label + ' →'), 'Missing ' + first.label)
     start.click()
     await waitFor(questionReady, 'The review did not start')
     return first.label
@@ -303,7 +221,7 @@ async function run() {
     await snap('B-overview')
     await pause(500)
     check(!document.querySelector('.trainer'), 'B: the missed move was asked again on its own')
-    check(buttonMatching(/^Review 1 move →$/), 'B: the missed move is not offered for a later review')
+    check(findButton(/^Review 1 move →$/), 'B: the missed move is not offered for a later review')
     await storedStage('w', target.key, 0, 'B: the miss')
     check((await stored('w'))[target.key].wrong === 1, 'B: the miss was not counted')
     log('B', { label, notice: notice() })
@@ -398,7 +316,7 @@ async function run() {
     button('End session').click()
     await waitFor(onOverview, 'F: End session did not return to the page')
     check(notice() === '', 'F: unexpected status: ' + notice())
-    await waitFor(() => buttonMatching(/^Review 2 moves →$/), 'F: the two unanswered moves are not offered')
+    await waitFor(() => findButton(/^Review 2 moves →$/), 'F: the two unanswered moves are not offered')
     await waitFor(async () => {
       const now = await stored('w')
       return due.filter((item) => now[item.key]?.stage === 2).length === 1
@@ -420,7 +338,7 @@ async function run() {
     check(link, 'G: no Review link in the session')
     link.click()
     const leave = await waitFor(() => {
-      const found = buttonMatching('End and leave')
+      const found = findButton('End and leave')
       return found && !found.disabled ? found : null
     }, 'G: no leave prompt', 6000)
     await snap('G-leave')
@@ -431,7 +349,7 @@ async function run() {
       return due.filter((item) => now[item.key]?.stage === 2).length === 1
     }, 'G: the answer was not saved', 6000)
     await openOverview('w')
-    await waitFor(() => buttonMatching(/^Review 1 move →$/), 'G: the unanswered move is not offered')
+    await waitFor(() => findButton(/^Review 1 move →$/), 'G: the unanswered move is not offered')
     log('G', { left: true })
   }
 
@@ -467,12 +385,4 @@ async function run() {
   metrics.banned = banned
 }
 
-const result = document.querySelector('#result')!
-run().then(() => {
-  result.textContent = 'PASS'
-  document.title = 'PASS Study review'
-}, (error: Error) => {
-  console.error(error)
-  result.textContent = 'FAIL ' + error.message
-  document.title = 'FAIL ' + error.message
-})
+report(run(), 'Study review')

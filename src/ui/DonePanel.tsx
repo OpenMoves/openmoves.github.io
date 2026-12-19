@@ -1,7 +1,7 @@
 import { Button } from '@mantine/core'
 import { useMemo } from 'react'
 import type { Color } from '../pgn/types'
-import { conflicts, routeTo, totals, visibleBranches, type Decision, type PNode, type Repertoire } from '../repertoire'
+import { conflicts, keptMoves, routeTo, totals, visibleBranches, type Decision, type PNode, type Repertoire } from '../repertoire'
 import { moveText, plural, shortLineText, sideName } from './format'
 
 interface Props {
@@ -18,7 +18,7 @@ export function DonePanel({ rep, color, version, unreviewed, onRestart, onNextUn
   const t = useMemo(() => totals(rep), [rep, version])
   const multiple = useMemo(
     () =>
-      visibleBranches(rep, 'mine', color).filter((b) => b.moves.filter((c) => c.enabled).length > 1),
+      visibleBranches(rep, 'mine', color).filter((b) => keptMoves(b).length > 1),
     [rep, color, version],
   )
   const pct = rep.original.lines ? Math.round((t.lines / rep.original.lines) * 100) : 100
@@ -45,10 +45,7 @@ export function DonePanel({ rep, color, version, unreviewed, onRestart, onNextUn
                 </button>{' '}
                 <span className="muted">
                   →{' '}
-                  {b.moves
-                    .filter((c) => c.enabled)
-                    .map((c) => c.san)
-                    .join(', ')}
+                  {keptMoves(b).map((c) => c.san).join(', ')}
                 </span>
               </li>
             ))}

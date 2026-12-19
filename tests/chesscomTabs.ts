@@ -14,60 +14,20 @@
 
 import { Chess } from 'chess.js'
 import { historyKey, type HistoryData, type HistoryGame } from '../src/practice/gameHistory'
-import type { Guard } from '../src/storage/generation'
-import { StaleDataError, type KV } from '../src/storage/kv'
+import { StaleDataError } from '../src/storage/kv'
 import { guardStorage as releasedGuard } from './released/generation'
 import { saveGamesWhole } from './released/writers'
-import { check, waitFor } from './pageKit'
-
-/** The first button in `scope` whose text is `label`, or matches it. */
-function buttonMatching(label: string | RegExp, scope: ParentNode = document) {
-  return Array.from(scope.querySelectorAll('button')).find((b) => {
-    const text = b.textContent?.trim() ?? ''
-    return typeof label === 'string' ? text === label : label.test(text)
-  })
-}
-
-function button(label: string | RegExp, scope: ParentNode = document) {
-  const found = buttonMatching(label, scope)
-  check(found instanceof HTMLButtonElement, `Missing button ${label}`)
-  return found
-}
-
-const driver = window as unknown as { __driver?: boolean; __snap?: string | null }
-
-/** Lets the driver take a screenshot. */
-async function snap(name: string) {
-  if (!driver.__driver) return
-  driver.__snap = name
-  await waitFor(() => driver.__snap === null, 'Screenshot ' + name + ' timed out', 20000)
-}
-
-/** Types into a React-controlled input. */
-function type(input: HTMLInputElement, text: string) {
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
-  input.dispatchEvent(new Event('input', { bubbles: true }))
-}
+import { button, check, driver, dropDatabases, findButton, openApp, report, snap, type, waitFor } from './pageKit'
 
 const PREFIX = 'openmoves-chesscom-tabs-test-'
-const TEST_DB = PREFIX + crypto.randomUUID()
-const factory = window.indexedDB
 const metrics: Record<string, unknown> = {}
-;(window as unknown as { __metrics: unknown }).__metrics = metrics
+driver.__metrics = metrics
 
 const LINE = '[Event "Line"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 *\n'
 const SLOT = { color: 'w', id: 'feed000000000002' } as const
 const ACCOUNT = { provider: 'chesscom', username: 'Kestrel' } as const
 const QUERY = { ...ACCOUNT, from: '', to: '' }
 const KEY = historyKey(QUERY, 'w', true)
-
-function drop(name: string) {
-  return new Promise<void>((resolve, reject) => {
-    const req = factory.deleteDatabase(name)
-    req.onsuccess = () => resolve()
-    req.onerror = () => reject(req.error)
-  })
-}
 
 // ---- a stand-in for Chess.com's Published-Data API ---------------------------------------------
 
@@ -215,32 +175,10 @@ function holdNext() {
 // ---- the run -----------------------------------------------------------------------------------
 
 async function run() {
-  for (const { name } of await factory.databases()) if (name?.startsWith(PREFIX)) await drop(name)
-  // Only the app's own database name is redirected, and only in this test document.
-  const open = factory.open.bind(factory)
-  Object.defineProperty(window, 'indexedDB', {
-    value: new Proxy(factory, {
-      get(target, prop) {
-        if (prop === 'open') return (name: string, version?: number) => open(name === 'openup' ? TEST_DB : name, version)
-        const value = Reflect.get(target, prop)
-        return typeof value === 'function' ? value.bind(target) : value
-      },
-    }),
-  })
-  history.replaceState(null, '', '#/practice')
-  const { openIndexedDb } = await import('../src/storage/kv')
-  const { guardStorage } = await import('../src/storage/generation')
-  const slots = await import('../src/storage/slots')
+  const { db, openIndexedDb, slots, other, kv } = await openApp(PREFIX)
   const { syncAccount } = await import('../src/practice/accountHistory')
   const { deleteAllData } = await import('../src/storage/reset')
-  await import('../src/main')
-  const { setEvaluation } = await import('../src/engine/evaluation')
-  for (const area of ['reduce', 'opponent'] as const) setEvaluation(area, false)
-  await waitFor(() => slots.currentStore(), 'The app did not open its store')
 
-  // The other tab: its own connection and guard.
-  const other: Guard = await guardStorage(await openIndexedDb(TEST_DB), { channel: TEST_DB, listen: false })
-  const kv: KV = other.kv
   await slots.saveFile(kv, 'practice', SLOT, 'Line.pgn', LINE)
   const syncThere = () => syncAccount(kv, ACCOUNT, new AbortController().signal, () => {})
   const stored = async () => ((await kv.get<HistoryData>(KEY + '/games'))?.games ?? []).map((g) => g.id).sort()
@@ -267,7 +205,7 @@ async function run() {
   const name = await waitFor(() => card()?.querySelector<HTMLInputElement>('input[aria-label="Chess.com username"]'), 'Missing Chess.com account')
   type(name, 'Kestrel')
   const ready = () => {
-    const found = buttonMatching('Update games', card()) ?? buttonMatching('Load all games', card())
+    const found = findButton('Update games', card()) ?? findButton('Load all games', card())
     return found && !found.disabled ? found : null
   }
   /** Clicks the card's update and waits until it finished with text matching `expect`. */
@@ -348,7 +286,7 @@ async function run() {
   console.info('3. rate limit: nothing saved, saved games kept; retry re-reads only the latest month')
 
   // 4a. A tab of the released version that opened before this page's update writes after it.
-  const old = await releasedGuard(await openIndexedDb(TEST_DB), { channel: TEST_DB + '-released', listen: false })
+  const old = await releasedGuard(await openIndexedDb(db), { channel: db + '-released', listen: false })
   const oldView = (await old.kv.get<HistoryData>(KEY + '/games'))!.games
   finish(9)
   r = await update(/1 new game/)
@@ -362,7 +300,7 @@ async function run() {
   old.close()
   await noneLost('after the released tab', 1, 2, 3, 4, 5, 6, 7, 8, 9)
   // 4b. A released tab writes first, during this page's update.
-  const older = await releasedGuard(await openIndexedDb(TEST_DB), { channel: TEST_DB + '-released2', listen: false })
+  const older = await releasedGuard(await openIndexedDb(db), { channel: db + '-released2', listen: false })
   finish(10)
   meanwhile = async () => {
     const list = (await older.kv.get<HistoryData>(KEY + '/games'))!.games
@@ -386,7 +324,7 @@ async function run() {
   const manage = card().querySelector<HTMLButtonElement>('button[aria-label="Manage saved games"]')
   check(manage, 'Missing Manage saved games')
   if (manage.getAttribute('aria-expanded') !== 'true') manage.click()
-  const removeSaved = await waitFor(() => buttonMatching('Remove saved games', card()), 'Manage saved games did not open')
+  const removeSaved = await waitFor(() => findButton('Remove saved games', card()), 'Manage saved games did not open')
   removeSaved.click()
   const ask = await waitFor(() => document.querySelector<HTMLDialogElement>('dialog.ask[open]'), 'No question before removing')
   button('Remove', ask).click()
@@ -425,20 +363,4 @@ async function run() {
   other.close()
 }
 
-async function cleanup() {
-  await drop(TEST_DB)
-  const left = (await factory.databases()).map((d) => d.name)
-  check(!left.some((name) => name?.startsWith(PREFIX)), 'Test database was not deleted')
-  console.info('test database deleted; databases left: ' + JSON.stringify(left))
-}
-
-const result = document.querySelector('#result')!
-run().finally(cleanup).then(
-  () => {
-    document.title = result.textContent = 'PASS — two-tab Chess.com games screens'
-  },
-  (error: Error) => {
-    document.title = result.textContent = `FAIL — ${error.message}`
-    console.error(error)
-  },
-)
+report(run().finally(() => dropDatabases(PREFIX)), 'two-tab Chess.com games screens')

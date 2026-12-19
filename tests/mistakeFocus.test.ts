@@ -7,7 +7,6 @@ import { Chess } from 'chess.js'
 import { describe, expect, it } from 'vitest'
 import type { PositionAnalysis } from '../src/engine/analysis'
 import type { Score } from '../src/engine/uci'
-import { parsePgn } from '../src/pgn/parse'
 import { createLineChecker, type CheckedGame } from '../src/practice/gameCheck'
 import { episodeVerdict } from './episodes'
 import { readGameLine } from './pgn'
@@ -21,9 +20,10 @@ import {
   type MoveVerdict,
   type ReplyMove,
 } from '../src/practice/opponentDeviations'
-import { buildRepertoire, positionKey } from '../src/repertoire'
+import { positionKey } from '../src/repertoire'
+import { repertoire } from './books'
 
-const BOOK = buildRepertoire(parsePgn('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 *').games)
+const BOOK = repertoire('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 *')
 const start = Date.parse('2026-12-01T00:00:00Z')
 
 const key = (sans: string) => {

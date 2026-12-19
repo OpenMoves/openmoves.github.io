@@ -1,6 +1,6 @@
 import type { Color, Game } from './types'
 
-export function getHeader(game: Game, name: string): string | undefined {
+export function getHeader(game: Pick<Game, 'headers'>, name: string): string | undefined {
   const lower = name.toLowerCase()
   return game.headers.find(([k]) => k.toLowerCase() === lower)?.[1]
 }

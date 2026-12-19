@@ -1,5 +1,6 @@
 // A verbatim copy of src/storage/generation.ts as released in 7f3364c (only the two import
-// paths differ), standing in for a tab of that version that is still open. Test fixture.
+// paths differ, and the page's own guard is left out), standing in for a tab of that version
+// that is still open. Test fixture.
 
 // Restoring a backup or deleting all data gives the stored data a new generation. Every
 // write from a tab checks, in the same transaction, that the generation is still the one
@@ -173,31 +174,4 @@ export async function guardStorage(raw: KV, { channel = CHANNEL, listen = true }
       listeners.clear()
     },
   }
-}
-
-// ---- the page's guard -------------------------------------------------------------------
-
-let active: Guard | null = null
-
-export function activateGuard(guard: Guard): void {
-  active = guard
-}
-
-/** For localStorage preferences: throws once this tab is out of date, so that it can't write. */
-export function assertWritable(): void {
-  active?.assertCurrent()
-}
-
-// Notification delivery is asynchronous. Use the same serialized IDB transaction
-// as repertoire writes, even for a preference that only lives in localStorage.
-// A write queued before a replacement either runs first or fails its generation
-// check. In particular it cannot sneak in after a delete with messages blocked.
-export function writePreference(write: () => void): boolean | Promise<boolean> {
-  if (!active) {
-    // Standalone helpers in non-browser tests. The app always initializes first.
-    if (typeof window !== 'undefined') return false
-    try { write(); return true } catch { return false }
-  }
-  if (!active.kv.persistent) return false
-  return active.kv.put({}, { local: write }).then(() => true, () => false)
 }

@@ -15,19 +15,12 @@
 // 3. Both: back to My deviations with the lines, then leaving releases the engine.
 
 import { Chess } from 'chess.js'
-import { check, sleep as pause, waitFor as poll } from './pageKit'
+import { after, engine, FakeStockfish, fenAfter, key, serveLichess } from './pageFakes'
+import {
+  button, check, choose, driver, findButton, openTemporaryApp, press as pressKeys, report, sleep as pause, snap, waitFor as poll,
+} from './pageKit'
 
 const waitFor = (test: () => unknown, message: string | (() => string), ms = 5000) => poll(test, message, ms, 16)
-
-function find(label: string, scope: Element = document.querySelector('#root')!) {
-  return Array.from(scope.querySelectorAll('button')).find((b) => b.textContent?.trim() === label)
-}
-
-function button(label: string, scope?: Element) {
-  const found = find(label, scope)
-  check(found instanceof HTMLButtonElement, `Missing button ${label}`)
-  return found
-}
 
 const visible = (el: Element | null | undefined): el is HTMLElement => !!el && el.getClientRects().length > 0
 
@@ -35,27 +28,13 @@ function checkWidth(phase: string) {
   check(document.documentElement.scrollWidth <= innerWidth + 1, phase + ': the page scrolls sideways')
 }
 
-function choose(select: HTMLSelectElement, value: string) {
-  select.value = value
-  select.dispatchEvent(new Event('change', { bubbles: true }))
-}
-
-const W = window as unknown as { __driver?: boolean; __snap?: string | null; __key?: string | null; __metrics?: unknown }
 const metrics: Record<string, unknown>[] = []
-W.__metrics = metrics
-
-/** Lets an outside driver take a screenshot. Without one, carries on at once. */
-async function snap(name: string) {
-  if (!W.__driver) return
-  W.__snap = name
-  await waitFor(() => W.__snap === null, 'Screenshot ' + name + ' timed out', 20000)
-}
+driver.__metrics = metrics
 
 /** A trusted key press on the focused element, from the driver. False without one. */
 async function press(key: string) {
-  if (!W.__driver) return false
-  W.__key = key
-  await waitFor(() => W.__key === null, 'Key ' + key + ' timed out', 20000)
+  if (!driver.__driver) return false
+  await pressKeys(key)
   await pause(60)
   return true
 }
@@ -94,20 +73,9 @@ function cgLastMove(root: Element) {
 
 // ---- a scripted Stockfish ---------------------------------------------------------------
 
-const key = (fen: string) => fen.split(' ').slice(0, 4).join(' ')
-
-function fenAfter(sans: string[]) {
-  const chess = new Chess()
-  for (const san of sans) chess.move(san)
-  return chess.fen()
-}
-const after = (sans: string[]) => key(fenAfter(sans))
-
-// Side-to-move scores (White is to move everywhere here): centipawns, or 'mate N'.
-type Value = number | `mate ${number}` | `mate -${number}`
-
+// White is to move everywhere here.
 // Opponent deviations: your candidate moves and Stockfish's best move.
-const SCORES: Record<string, { moves: Record<string, Value>; best: [string, Value] }> = {
+engine.scores = {
   [after(['e4', 'e5', 'Nf3', 'd6'])]: { moves: { d2d4: 45, f1c4: 35 }, best: ['d2d4', 45] },
   [after(['e4', 'e5', 'Nf3', 'd6', 'd4', 'exd4'])]: { moves: { d1d4: 20 }, best: ['f3d4', 40] },
   [after(['e4', 'e5', 'Nf3', 'd6', 'd4', 'exd4', 'Qxd4', 'Nc6'])]: { moves: { d4d1: -80 }, best: ['d4e3', 30] },
@@ -124,7 +92,7 @@ const START = new Chess().fen()
 const A = fenAfter(['e4', 'e5'])
 const B = fenAfter(['e4', 'c5'])
 const C = fenAfter(['e4', 'f6', 'd4', 'g5'])
-const LINES: Record<string, [Value, string][]> = {
+engine.lines = {
   [key(START)]: [[20, 'e2e4 e7e5 g1f3'], [15, 'd2d4 d7d5 c2c4'], [10, 'g1f3 d7d5 d2d4']],
   [key(A)]: [[30, 'g1f3 b8c6 f1b5'], [25, 'f1c4 g8f6 d2d3'], [20, 'b1c3 g8f6 f2f4']],
   [key(B)]: [[35, 'b1c3 b8c6 g2g3'], [20, 'g1f3 d7d6 d2d4'], [15, 'c2c3 d7d5 e4d5']],
@@ -135,92 +103,6 @@ const SHOWN: Record<'A' | 'B' | 'C', string[]> = {
   A: ['+0.30|2.Nf3 Nc6 3.Bb5', '+0.25|2.Bc4 Nf6 3.d3', '+0.20|2.Nc3 Nf6 3.f4'],
   B: ['+0.35|2.Nc3 Nc6 3.g3', '+0.20|2.Nf3 d6 3.d4', '+0.15|2.c3 d5 3.exd5'],
   C: ['#1|3.Qh5#', '+4.50|3.Nc3 Bg7 4.h4', '+4.00|3.Bd3 Nc6 4.c3'],
-}
-
-const rank = (v: Value) => typeof v === 'number' ? v : Number(v.slice(5)) > 0 ? 1e6 - Number(v.slice(5)) : -1e6 - Number(v.slice(5))
-const uciScore = (v: Value) => typeof v === 'number' ? 'cp ' + v : v
-
-const engine = {
-  hold: false,
-  lenient: false,
-  /** Like a real engine, a stopped search still prints its last lines before "bestmove". */
-  lateOnStop: false,
-  late: 0,
-  searches: [] as string[],
-  workers: [] as FakeStockfish[],
-}
-
-class FakeStockfish {
-  onmessage: ((event: { data: string }) => void) | null = null
-  onerror: (() => void) | null = null
-  private fen = ''
-  private multipv = 1
-  private pending: { fen: string; go: string; multipv: number } | null = null
-  private closed = false
-  constructor(readonly url: string) {
-    engine.workers.push(this)
-  }
-  postMessage(cmd: string) {
-    setTimeout(() => this.handle(cmd), 2)
-  }
-  terminate() {
-    this.closed = true
-  }
-  private say(text: string) {
-    if (!this.closed) this.onmessage?.({ data: text })
-  }
-  private handle(cmd: string) {
-    if (cmd === 'uci') this.say('id name FakeFish 1\nuciok')
-    else if (cmd === 'isready') this.say('readyok')
-    else if (cmd.startsWith('setoption name MultiPV value ')) this.multipv = Number(cmd.split(' ').at(-1))
-    else if (cmd.startsWith('position fen ')) this.fen = cmd.slice('position fen '.length)
-    else if (cmd.startsWith('go ')) {
-      this.pending = { fen: this.fen, go: cmd, multipv: this.multipv }
-      engine.searches.push(`${cmd} mpv${this.multipv} @ ${key(this.fen)}`)
-      if (!engine.hold) this.answer()
-    } else if (cmd === 'stop' && this.pending) {
-      const job = this.pending
-      this.pending = null
-      if (engine.lateOnStop) {
-        engine.late++
-        this.info(job)
-      }
-      this.say('bestmove 0000')
-    }
-  }
-  /** Prints the search's lines; returns its best move. */
-  private info(job: { fen: string; go: string; multipv: number }): string {
-    const depth = Number(/depth (\d+)/.exec(job.go)![1])
-    const k = key(job.fen)
-    const line = (i: number, v: Value, pv: string) =>
-      this.say(`info depth ${depth} seldepth ${depth} multipv ${i + 1} score ${uciScore(v)} nodes 1 pv ${pv}`)
-    const searchmoves = /searchmoves (.*)$/.exec(job.go)?.[1].split(' ')
-    if (searchmoves) {
-      let entry = SCORES[k]
-      if (!entry && engine.lenient) entry = { moves: {}, best: [searchmoves[0], 0] }
-      check(entry, 'Searched an unexpected position ' + job.fen)
-      check(searchmoves.length === job.multipv, 'MultiPV does not match the candidate moves')
-      const lines = searchmoves.map((m) => [m, entry.moves[m] ?? 0] as const).sort((a, b) => rank(b[1]) - rank(a[1]))
-      lines.forEach(([m, v], i) => line(i, v, m))
-      return lines[0][0]
-    }
-    let lines: [Value, string][] | undefined = LINES[k]
-    if (!lines && SCORES[k]) lines = [[SCORES[k].best[1], SCORES[k].best[0]]]
-    if (!lines && engine.lenient) lines = new Chess(job.fen).moves({ verbose: true }).slice(0, 3).map((m) => [0, m.lan])
-    check(lines?.length, 'Searched an unexpected position ' + job.fen)
-    lines.slice(0, job.multipv).forEach(([v, pv], i) => line(i, v, pv))
-    return lines[0][1].split(' ')[0]
-  }
-  answer() {
-    const job = this.pending
-    if (!job) return
-    this.pending = null
-    this.say('bestmove ' + this.info(job))
-  }
-  static release() {
-    engine.hold = false
-    for (const w of engine.workers) w.answer()
-  }
 }
 
 // ---- games ------------------------------------------------------------------------------
@@ -246,43 +128,23 @@ const BOOK = '[Event "Main"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *\n\n[Event "Sicil
   '[Event "Odd"]\n\n1. e4 f6 2. d4 g5 3. Nc3 *\n'
 
 async function run() {
-  const request: { onerror?: () => void } = {}
-  Object.defineProperty(window, 'indexedDB', { value: { open: () => request } })
-  Object.defineProperty(window, 'localStorage', { value: null })
-  Object.defineProperty(navigator, 'storage', { value: undefined })
   Object.defineProperty(window, 'Worker', { value: FakeStockfish })
-  history.replaceState(null, '', '#/practice')
-  await import('../src/main')
-  const { store, saveFile, saveProgress } = await import('../src/storage/slots')
+  const { kv, slots: { saveFile, saveProgress } } = await openTemporaryApp('#/practice', () => document.querySelector('.import-panel'))
   const { analysis } = await import('../src/engine/analysis')
   const inside = analysis as unknown as { watched: Map<string, number>; watchedLines: Map<string, unknown> }
-  await waitFor(() => request.onerror, 'Database open did not start')
-  request.onerror!()
-  await waitFor(() => document.querySelector('.import-panel'), 'Temporary library did not open')
-  const kv = store()
-  check(!kv.persistent, 'Expected temporary storage')
 
   const slot = { color: 'w', id: 'feed00000000cafe' } as const
   await saveFile(kv, 'practice', slot, 'Mine.pgn', BOOK)
   await saveProgress(kv, slot, {}, { savedAt: when, moves: [1] })
   const { saveGameUsername } = await import('../src/storage/gameUsernames')
   saveGameUsername('lichess', 'Fixture')
-  const fetchBefore = window.fetch
   let downloads = 0
   let step = 'setup'
   const downloadSteps: string[] = []
-  window.fetch = async (input, init) => {
-    const { url } = new Request(input, init)
-    // The app's own files (sound samples) come from this test server.
-    if (new URL(url).origin === location.origin) return fetchBefore(input, init)
+  const restoreFetch = serveLichess(GAMES, when, () => {
     downloads++
     downloadSteps.push(step)
-    check(url.startsWith('https://lichess.org/api/games/user/fixture?'), 'Unexpected request ' + url)
-    return new Response(GAMES.map(([id, moves], i) => JSON.stringify({
-      id, createdAt: when + i * 60_000, variant: 'standard', status: 'resign', moves,
-      players: { white: { user: { name: 'Fixture' } }, black: { user: { name: 'Opponent' + (i + 1) } } },
-    })).join('\n'))
-  }
+  })
 
   try {
     location.hash = '#/games/white/' + slot.id
@@ -298,7 +160,7 @@ async function run() {
       await waitFor(() => !filters().hidden && visible(filters()), 'Filters did not open')
     }
     const closeFilters = async () => {
-      const view = find('View board')
+      const view = findButton('View board')
       if (phone && view && visible(view)) view.click()
       await pause(50)
     }
@@ -481,7 +343,7 @@ async function run() {
     check(!lateB || lateB.lines.every((l) => l.depth < analysis.depth), 'Late lines of a stopped search were kept at full depth')
     check(shownLines().length === 0 || shownLines().every((l) => SHOWN.C.includes(l)), 'Stale lines on the mate position: ' + shownLines().join(' / '))
     engine.lateOnStop = false
-    FakeStockfish.release()
+    engine.release()
     await waitFor(() => JSON.stringify(shownLines()) === JSON.stringify(SHOWN.C), () => 'Wrong lines for the mate position: ' + shownLines().join(' / '))
     await waitFor(() => score() === '#1', () => 'Mate not shown: ' + score())
     check(Number(fill()!.style.getPropertyValue('--white')) >= 0.99, 'Bar not full for a mate for White')
@@ -574,7 +436,7 @@ async function run() {
     const startLines = (s: string) => s.includes('mpv3') && s.endsWith('@ ' + key(START))
     await waitFor(() => engine.searches.slice(switched).some(startLines),
       () => 'The starting board’s lines did not interrupt scoring: ' + engine.searches.slice(switched).join(' / '), 8000)
-    FakeStockfish.release()
+    engine.release()
     // Every position in your next 2 moves is scored without asking.
     await waitFor(() => scoreStatus().startsWith('All scored 7 / 7'), () => 'Scoring did not finish: ' + scoreStatus(), 8000)
     {
@@ -726,17 +588,8 @@ async function run() {
     check(downloads === 1, 'Games were downloaded again: ' + downloadSteps.join(', '))
     metrics.push({ phase: 'done', downloads, downloadSteps, searches: engine.searches.length, late: engine.late, violations })
   } finally {
-    window.fetch = fetchBefore
+    restoreFetch()
   }
 }
 
-const result = document.querySelector('#result')!
-run().then(
-  () => {
-    document.title = result.textContent = 'PASS — review focus and Stockfish lines tests'
-  },
-  (error: Error) => {
-    document.title = result.textContent = `FAIL — ${error.message}`
-    console.error(error)
-  },
-)
+report(run(), 'review focus and Stockfish lines tests')

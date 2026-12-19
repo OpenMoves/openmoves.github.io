@@ -1,55 +1,61 @@
-// Pieces shared by Study's two modes, Learn and Practice: the header, the left column (the
-// repertoire, its modes and the page's cards), and the board when there is nothing to ask.
+// Pieces shared by Study's two modes, Learn and Practice: the page around them, and the board
+// when there is nothing to ask.
 
 import { Button } from '@mantine/core'
 import type { MouseEvent, ReactNode } from 'react'
 import type { EvalArea } from '../engine/evaluation'
 import type { PracticeDoc } from '../pages/actions'
-import { START_FEN, type Color } from '../pgn/types'
+import type { Color } from '../pgn/types'
 import type { Repertoire } from '../repertoire'
 import { routeHref } from '../router'
 import type { PracticeSettings } from '../storage/slots'
 import { TrainingBoard } from '../board/TrainingBoard'
-import { AppHeader } from '../ui/Chrome'
+import { AppHeader, Footer } from '../ui/Chrome'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { repertoireName, sideName } from '../ui/format'
 import { ModeSwitch } from '../ui/ModeSwitch'
 import { openReplace } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
-import { MovesCard, useExplore } from './ExploreLines'
-import { playMove, stopSounds, unlockAudio } from './sound'
+import { chapterStart, MovesCard, useExplore } from './ExploreLines'
+import { playFor, stopSounds, unlockFor } from './sound'
 
-type Follow = (event: MouseEvent<HTMLAnchorElement>) => void
-
-/** onNavigate: a running session's answers are saved before a link leaves it. */
-export function StudyHeader({ doc, settings, onSettings, onNavigate }: {
-  doc: PracticeDoc; settings: PracticeSettings; onSettings(settings: PracticeSettings): void; onNavigate?: Follow
+/** The header, the board with what is beside it (`children`), and the left column: the repertoire, its modes and the page's `cards`. */
+export function StudyPage({ doc, settings, practice = false, cards, children, onSettings, onMode, onNavigate }: {
+  doc: PracticeDoc
+  settings: PracticeSettings
+  practice?: boolean
+  cards: ReactNode
+  children: ReactNode
+  onSettings(settings: PracticeSettings): void
+  /** Goes to the other mode. */
+  onMode(): void
+  /** A running session's answers are saved before a link leaves it. */
+  onNavigate?(event: MouseEvent<HTMLAnchorElement>): void
 }) {
   return (
-    <AppHeader page="practice" onNavigate={onNavigate}>
-      <a className="link small" href={routeHref({ page: 'reduce', ...doc.slot, editPractice: true })} onClick={onNavigate}>
-        Reduce this repertoire
-      </a>
-      <div className="top-actions">
-        <SoundToggle settings={settings} onSettings={onSettings} />
-      </div>
-    </AppHeader>
-  )
-}
-
-export function StudySide({ doc, practice, onMode, children }: {
-  doc: PracticeDoc; practice: boolean; onMode(practice: boolean): void; children?: ReactNode
-}) {
-  return (
-    <div className="study-side">
-      <header className="setup-head">
-        <div className="setup-title">
-          <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
+    <div className="trainer" onPointerDownCapture={() => unlockFor(settings)}>
+      <AppHeader page="practice" onNavigate={onNavigate}>
+        <a className="link small" href={routeHref({ page: 'reduce', ...doc.slot, editPractice: true })} onClick={onNavigate}>
+          Reduce this repertoire
+        </a>
+        <div className="top-actions">
+          <SoundToggle settings={settings} onSettings={onSettings} />
         </div>
-        <ModeSwitch second="Practice" on={practice} onChange={onMode} />
-      </header>
-      <Warnings warnings={doc.warnings} onReplace={() => openReplace(doc.slot)} />
-      {children}
+      </AppHeader>
+      <main className="drill-grid">
+        {children}
+        <div className="study-side">
+          <header className="setup-head">
+            <div className="setup-title">
+              <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
+            </div>
+            <ModeSwitch second="Practice" on={practice} onChange={onMode} />
+          </header>
+          <Warnings warnings={doc.warnings} onReplace={() => openReplace(doc.slot)} />
+          {cards}
+        </div>
+      </main>
+      <Footer />
     </div>
   )
 }
@@ -59,9 +65,8 @@ export function StudyEnd({ area, color, settings, rep, later, children }: {
   area: EvalArea; color: Color; settings: PracticeSettings; rep?: Repertoire; later?: ReadonlySet<string>; children: ReactNode
 }) {
   const chapter = settings.chapters?.[0] ?? 0
-  const start = rep?.nodeOf.get(rep.games[chapter].root)!.pos
-  const explore = useExplore({ rep: rep ?? null, chapter, start, steps: [], later, settings })
-  const fen = rep ? explore.fen : START_FEN
+  const explore = useExplore({ rep, chapter, start: rep && chapterStart(rep, chapter), steps: [], later, settings })
+  const { fen } = explore
   return (
     <>
       <section className="drill-board">
@@ -91,12 +96,11 @@ function SoundToggle({ settings, onSettings }: { settings: PracticeSettings; onS
       aria-pressed={sound}
       title={sound ? 'Mute board sounds' : 'Unmute board sounds'}
       onClick={() => {
+        const next = { ...settings, sound: !sound }
         if (sound) stopSounds()
-        else {
-          unlockAudio(settings.soundSet)
-          void playMove('e4', settings.soundSet, false, settings.volume)
-        }
-        onSettings({ ...settings, sound: !sound })
+        unlockFor(next)
+        playFor(next, 'e4')
+        onSettings(next)
       }}
     >
       <svg

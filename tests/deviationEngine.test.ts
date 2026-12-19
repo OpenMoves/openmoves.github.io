@@ -8,8 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Chess } from 'chess.js'
 import stockfishPackage from 'stockfish/package.json'
 import type { SavedScores } from '../src/engine/analysis'
-import { parsePgn } from '../src/pgn/parse'
-import { buildRepertoire, positionKey } from '../src/repertoire'
+import { positionKey } from '../src/repertoire'
 import { createLineChecker, type SavedLine } from '../src/practice/gameCheck'
 import {
   assessReply,
@@ -21,6 +20,8 @@ import {
 import { memoryKV, StaleDataError, type KV } from '../src/storage/kv'
 import { SCORES_KEY } from '../src/storage/registry'
 import { episodeVerdict } from './episodes'
+import { repertoire } from './books'
+import { fakeLocal } from './fakeLocal'
 
 class FakeWorker {
   static all: FakeWorker[] = []
@@ -52,6 +53,11 @@ class FakeWorker {
     this.search = null
     this.say('bestmove ' + move)
   }
+  /** Ends the running search with one line. */
+  answer(depth: number, cp: number, pv: string) {
+    this.say(`info depth ${depth} seldepth ${depth} multipv 1 score cp ${cp} nodes 1 pv ${pv}`)
+    this.finish(pv.split(' ')[0])
+  }
   terminate() {
     this.terminated = true
   }
@@ -78,7 +84,7 @@ function line(sans: string[]): SavedLine {
 }
 
 function checked(bookPgn: string, sans: string[], color: 'w' | 'b') {
-  const check = createLineChecker(buildRepertoire(parsePgn(bookPgn).games), color, false, true)
+  const check = createLineChecker(repertoire(bookPgn), color, false, true)
   const { result, deviation: scan } = check(line(sans))
   expect(scan?.kind).toBe('opponent')
   const row = { number: 1, white: 'A', black: 'B', date: '2026-01-01 00:00:00', time: 1, error: '', result, deviation: scan } as DeviationRow
@@ -87,19 +93,31 @@ function checked(bookPgn: string, sans: string[], color: 'w' | 'b') {
 
 const deviationRows = () => checked(BOOK, GAME, 'w')
 
+/** Scoring 3.d4 alone, and its id among the kept scores. */
+function setup(depth = 12) {
+  const { deviation, groups } = deviationRows()
+  const plan = evaluationPlan(groups, 1, undefined, depth)
+  const reply = deviation.replies[0]
+  const target = plan.targetOf(reply)!
+  const judge = () => assessReply(reply, target, analysis.get(target), 'w')
+  return { plan, reply, id: `${depth}|${positionKey(reply.fen)}`, judge }
+}
+
+/** Starts the engine on a plan. */
+async function start(plan: ReturnType<typeof evaluationPlan>) {
+  analysis.focus(plan.targets)
+  await tick()
+  return FakeWorker.all.at(-1)!
+}
+
 let engine: typeof import('../src/engine/analysis')
 let analysis: typeof import('../src/engine/analysis')['analysis']
 
 beforeEach(async () => {
   FakeWorker.all = []
-  const store = new Map<string, string>()
   vi.stubGlobal('Worker', FakeWorker)
   vi.stubGlobal('document', { baseURI: 'http://127.0.0.1:5741/' })
-  vi.stubGlobal('localStorage', {
-    getItem: (k: string) => store.get(k) ?? null,
-    setItem: (k: string, v: string) => void store.set(k, v),
-    removeItem: (k: string) => void store.delete(k),
-  })
+  vi.stubGlobal('localStorage', fakeLocal())
   vi.resetModules()
   engine = await import('../src/engine/analysis')
   analysis = engine.analysis
@@ -144,13 +162,11 @@ describe('scoring replies with the shared engine', () => {
     // Coming back restarts the unfinished search.
     analysis.focus(plan.targets)
     expect(worker.search?.go).toBe('go depth 12')
-    worker.say('info depth 12 seldepth 20 multipv 1 score cp 160 nodes 1 pv f1c4')
-    worker.finish('f1c4')
+    worker.answer(12, 160, 'f1c4')
     // Stockfish prefers another move: yours is searched next, alone.
     expect(judge().status).toBe('pending')
     expect(worker.search).toEqual({ go: 'go depth 12 searchmoves d2d4', fen: d4.fen })
-    worker.say('info depth 12 seldepth 20 multipv 1 score cp 30 nodes 1 pv d2d4 e5d4')
-    worker.finish('d2d4')
+    worker.answer(12, 30, 'd2d4 e5d4')
     expect(judge()).toMatchObject({ status: 'scored', loss: 130, mistake: true, best: { san: 'Bc4' }, depth: 12 })
 
     // The next position, from Black's reply, is searched next.
@@ -161,43 +177,29 @@ describe('scoring replies with the shared engine', () => {
   })
 
   it('needs one search when you played Stockfish\'s move', async () => {
-    const { deviation, groups } = deviationRows()
-    const plan = evaluationPlan(groups, 1, undefined, 12)
-    const reply = deviation.replies[0]
-    const judge = () => assessReply(reply, plan.targetOf(reply), analysis.get(plan.targetOf(reply)!), 'w')
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
-    worker.say('info depth 12 multipv 1 score cp 40 pv d2d4')
-    worker.finish('d2d4')
+    const { plan, judge } = setup()
+    const worker = await start(plan)
+    worker.answer(12, 40, 'd2d4')
     expect(judge()).toMatchObject({ status: 'scored', loss: 0, mistake: false, played: { cp: 40 }, depth: 12 })
     expect(worker.search).toBeNull()
     expect(worker.sent.filter((c) => c.startsWith('go '))).toEqual(['go depth 12'])
   })
 
   it('checks a move tried on the board with one search, and Stockfish\'s own move with none', async () => {
-    const { deviation, groups } = deviationRows()
-    const plan = evaluationPlan(groups, 1, undefined, 12)
-    const reply = deviation.replies[0]
-    const main = plan.targetOf(reply)!
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
-    worker.say('info depth 12 multipv 1 score cp 160 pv f1c4')
-    worker.finish('f1c4')
-    worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
-    worker.finish('d2d4')
+    const { plan, reply } = setup()
+    const worker = await start(plan)
+    worker.answer(12, 160, 'f1c4')
+    worker.answer(12, 30, 'd2d4')
     expect(worker.search).toBeNull()
     const goes = () => worker.sent.filter((c) => c.startsWith('go '))
-    const tried = (uci: string) => ({ fen: main.fen, moves: [uci], depth: 12 })
+    const tried = (uci: string) => ({ fen: reply.fen, moves: [uci], depth: 12 })
     const judge = (uci: string) => assessReply({ ...reply, uci }, tried(uci), analysis.get(tried(uci)), 'w')
 
     // Stockfish's choice is known already: only the move is searched.
     analysis.focus([tried('b1c3'), ...plan.targets])
     expect(worker.search).toEqual({ go: 'go depth 12 searchmoves b1c3', fen: reply.fen })
     expect(judge('b1c3').status).toBe('pending')
-    worker.say('info depth 12 multipv 1 score cp 90 pv b1c3')
-    worker.finish('b1c3')
+    worker.answer(12, 90, 'b1c3')
     expect(judge('b1c3')).toMatchObject({ status: 'scored', loss: 70, mistake: false, best: { san: 'Bc4' } })
     expect(goes()).toEqual(['go depth 12', 'go depth 12 searchmoves d2d4', 'go depth 12 searchmoves b1c3'])
 
@@ -211,23 +213,15 @@ describe('scoring replies with the shared engine', () => {
   })
 
   it('keeps the moves already scored when a position gains a move', async () => {
-    const { deviation, groups } = deviationRows()
-    const plan = evaluationPlan(groups, 1, undefined, 12)
-    const reply = deviation.replies[0]
-    const main = plan.targetOf(reply)!
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
-    worker.say('info depth 12 multipv 1 score cp 160 pv f1c4')
-    worker.finish('f1c4')
-    worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
-    worker.finish('d2d4')
+    const { plan, reply } = setup()
+    const worker = await start(plan)
+    worker.answer(12, 160, 'f1c4')
+    worker.answer(12, 30, 'd2d4')
     // Another game played 3.Nc3 here: one search, for that move alone.
-    const grown = { fen: main.fen, moves: ['b1c3', 'd2d4'], depth: 12 }
+    const grown = { fen: reply.fen, moves: ['b1c3', 'd2d4'], depth: 12 }
     analysis.focus([grown])
     expect(worker.search).toEqual({ go: 'go depth 12 searchmoves b1c3', fen: reply.fen })
-    worker.say('info depth 12 multipv 1 score cp -20 pv b1c3')
-    worker.finish('b1c3')
+    worker.answer(12, -20, 'b1c3')
     expect(assessReply({ ...reply, uci: 'b1c3' }, grown, analysis.get(grown), 'w')).toMatchObject({ status: 'scored', loss: 180, mistake: true })
     expect(assessReply(reply, grown, analysis.get(grown), 'w')).toMatchObject({ status: 'scored', loss: 130, mistake: true })
     // A different depth is a different search.
@@ -236,18 +230,9 @@ describe('scoring replies with the shared engine', () => {
   })
 
   it('keeps the scoring depth apart from Evaluation\'s, and keeps each depth\'s scores', async () => {
-    const { deviation, groups } = deviationRows()
-    const reply = deviation.replies[0]
-    const at = (depth: number) => {
-      const plan = evaluationPlan(groups, 1, undefined, depth)
-      return { plan, judge: () => assessReply(reply, plan.targetOf(reply), analysis.get(plan.targetOf(reply)!), 'w') }
-    }
-    const twelve = at(12)
-    analysis.focus(twelve.plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
-    worker.say('info depth 12 multipv 1 score cp 40 pv d2d4')
-    worker.finish('d2d4')
+    const twelve = setup()
+    const worker = await start(twelve.plan)
+    worker.answer(12, 40, 'd2d4')
     expect(twelve.judge()).toMatchObject({ status: 'scored', loss: 0 })
 
     // Evaluation's depth changes nothing here.
@@ -256,7 +241,7 @@ describe('scoring replies with the shared engine', () => {
     expect(worker.search).toBeNull()
 
     // Another scoring depth is scored again, and switching back needs no search.
-    const fourteen = at(14)
+    const fourteen = setup(14)
     expect(fourteen.judge().status).toBe('pending')
     analysis.focus(fourteen.plan.targets)
     expect(worker.search?.go).toBe('go depth 14')
@@ -269,23 +254,17 @@ describe('scoring replies with the shared engine', () => {
     const plan = evaluationPlan(groups, 1)
     const reply = deviation.replies[0]
     const judge = () => assessReply(reply, plan.targetOf(reply), analysis.get(plan.targetOf(reply)!), 'w')
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
+    const worker = await start(plan)
     // A quick turn of both, then at the chosen depth.
     expect(worker.search?.go).toBe('go depth 10 searchmoves d2d4')
-    worker.say('info depth 10 multipv 1 score cp 25 pv d2d4')
-    worker.finish('d2d4')
+    worker.answer(10, 25, 'd2d4')
     expect(worker.search?.go).toBe('go depth 10')
-    worker.say('info depth 10 multipv 1 score cp 30 pv d2d4')
-    worker.finish('d2d4')
+    worker.answer(10, 30, 'd2d4')
     expect(judge().status).toBe('pending')
     expect(worker.search?.go).toBe('go depth 18 searchmoves d2d4')
-    worker.say('info depth 18 multipv 1 score cp 20 pv d2d4')
-    worker.finish('d2d4')
+    worker.answer(18, 20, 'd2d4')
     expect(worker.search?.go).toBe('go depth 18')
-    worker.say('info depth 18 multipv 1 score cp 40 pv d2d4')
-    worker.finish('d2d4')
+    worker.answer(18, 40, 'd2d4')
     expect(judge()).toMatchObject({ status: 'scored', loss: 0, mistake: false })
 
     analysis.setDepth(22)
@@ -301,15 +280,11 @@ describe('scoring replies with the shared engine', () => {
     const plan = evaluationPlan(groups, 3, undefined, 12)
     const reply = deviation.replies[0]
     expect(reply.san).toBe('Nf6')
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
+    const worker = await start(plan)
     // Stockfish reports for Black, the side to move: d5 +0.20 for Black, then Nf6 −0.50.
-    worker.say('info depth 12 multipv 1 score cp 20 pv d7d5')
-    worker.finish('d7d5')
+    worker.answer(12, 20, 'd7d5')
     expect(worker.search?.go).toBe('go depth 12 searchmoves g8f6')
-    worker.say('info depth 12 multipv 1 score cp -50 pv g8f6')
-    worker.finish('g8f6')
+    worker.answer(12, -50, 'g8f6')
     const target = plan.targetOf(reply)!
     expect(analysis.get(target)!.moves.get('g8f6')!.score).toEqual({ cp: 50 })
     expect(assessReply(reply, target, analysis.get(target), 'b'))
@@ -317,13 +292,11 @@ describe('scoring replies with the shared engine', () => {
   })
 
   it('reports a failed engine and gives no score until a retry succeeds', async () => {
-    const { deviation, groups } = deviationRows()
-    const plan = evaluationPlan(groups, 1, undefined, 12)
-    const reply = deviation.replies[0]
+    const { plan, judge } = setup()
     analysis.focus(plan.targets)
     FakeWorker.all[0].onerror?.()
     expect(analysis.status).toBe('failed')
-    expect(assessReply(reply, plan.targetOf(reply), analysis.get(plan.targetOf(reply)!), 'w').status).toBe('pending')
+    expect(judge().status).toBe('pending')
     analysis.retry()
     await tick()
     expect(analysis.status).toBe('ready')
@@ -332,17 +305,13 @@ describe('scoring replies with the shared engine', () => {
   })
 
   it('scores in the background: a board on screen is searched first', async () => {
-    const { deviation, groups } = deviationRows()
-    const plan = evaluationPlan(groups, 1, undefined, 12)
-    const board = deviation.replies[0].fen
+    const { plan, reply } = setup()
+    const board = reply.fen
     const stop = analysis.watchLines(board, 3)
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
+    const worker = await start(plan)
     // The board's lines at Evaluation's depth, then the scoring at its own.
     expect(worker.search).toEqual({ go: 'go depth 18', fen: board })
-    worker.say('info depth 18 multipv 1 score cp 30 pv d2d4')
-    worker.finish('d2d4')
+    worker.answer(18, 30, 'd2d4')
     expect(worker.search).toEqual({ go: 'go depth 12', fen: board })
     stop()
   })
@@ -350,15 +319,12 @@ describe('scoring replies with the shared engine', () => {
   it('lets the engine go once the page stops scoring', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     try {
-      const { groups } = deviationRows()
-      const plan = evaluationPlan(groups, 1, undefined, 12)
+      const { plan } = setup()
       analysis.focus(plan.targets)
       await vi.advanceTimersByTimeAsync(0)
       const worker = FakeWorker.all[0]
-      worker.say('info depth 12 multipv 1 score cp 160 pv f1c4')
-      worker.finish('f1c4')
-      worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
-      worker.finish('d2d4')
+      worker.answer(12, 160, 'f1c4')
+      worker.answer(12, 30, 'd2d4')
       analysis.focus([])
       await vi.advanceTimersByTimeAsync(31_000)
       expect(worker.terminated).toBe(true)
@@ -384,24 +350,11 @@ describe('keeping scores between visits', () => {
     vi.useRealTimers()
   })
 
-  function setup() {
-    const { deviation, groups } = deviationRows()
-    const plan = evaluationPlan(groups, 1, undefined, 12)
-    const reply = deviation.replies[0]
-    const target = plan.targetOf(reply)!
-    const judge = () => assessReply(reply, target, analysis.get(target), 'w')
-    return { plan, reply, id: '12|' + positionKey(reply.fen), judge }
-  }
-
   /** Scores 3.d4 as KEPT says, with two searches. */
   async function score(plan: ReturnType<typeof setup>['plan']) {
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all.at(-1)!
-    worker.say('info depth 12 multipv 1 score cp 160 pv f1c4')
-    worker.finish('f1c4')
-    worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
-    worker.finish('d2d4')
+    const worker = await start(plan)
+    worker.answer(12, 160, 'f1c4')
+    worker.answer(12, 30, 'd2d4')
   }
 
   /** The page goes to the background, or is reloaded or closed. */
@@ -450,14 +403,10 @@ describe('keeping scores between visits', () => {
     analysis.keepScores(kv)
     await tick()
     const { plan, id } = setup()
-    analysis.focus(plan.targets)
-    await tick()
-    const worker = FakeWorker.all[0]
+    const worker = await start(plan)
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    worker.say('info depth 12 multipv 1 score cp 160 pv f1c4')
-    worker.finish('f1c4')
-    worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
-    worker.finish('d2d4')
+    worker.answer(12, 160, 'f1c4')
+    worker.answer(12, 30, 'd2d4')
     const other = { best: { uci: 'g1f3', san: 'Nf3', score: { cp: 25 }, depth: 12 }, moves: {}, at: 1 }
     await kv.put({ [SCORES_KEY]: { engine: ENGINE, positions: { '12|another': other } } })
     await vi.advanceTimersByTimeAsync(engine.SAVE_DELAY - 1)
@@ -491,8 +440,7 @@ describe('keeping scores between visits', () => {
     await tick()
     const worker = FakeWorker.all[0]
     expect(worker.search).toEqual({ go: 'go depth 12 searchmoves d2d4', fen: reply.fen })
-    worker.say('info depth 12 multipv 1 score cp 30 pv d2d4')
-    worker.finish('d2d4')
+    worker.answer(12, 30, 'd2d4')
     expect(judge()).toMatchObject({ status: 'scored', loss: 130, mistake: true })
   })
 

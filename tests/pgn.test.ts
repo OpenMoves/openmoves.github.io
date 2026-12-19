@@ -1,30 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { chapterTitles, detectOrientation } from '../src/pgn/headers'
 import { parsePgn, parsePgnAsync } from '../src/pgn/parse'
-import type { MoveNode } from '../src/pgn/types'
 import { writeGame } from '../src/pgn/write'
-import { SAMPLE_PGN } from '../src/sample'
-
-/** Compact, comparable picture of a game tree. */
-function shape(n: MoveNode): unknown {
-  return {
-    san: n.san,
-    nags: n.nags,
-    before: n.commentsBefore,
-    after: n.commentsAfter,
-    kids: n.children.map(shape),
-  }
-}
-
-function sans(n: MoveNode): string[] {
-  return n.children.map((c) => c.san)
-}
-
-function mainline(n: MoveNode): string[] {
-  const out: string[] = []
-  for (let c = n.children[0]; c; c = c.children[0]) out.push(c.san)
-  return out
-}
+import { mainline, SAMPLE_PGN, sans, shape } from './books'
 
 describe('parsePgn', () => {
   it('reads headers and the main line', () => {
@@ -108,15 +86,6 @@ describe('parsePgn', () => {
     const re1 = games[0].root.children[0].children[0].children[0].children[0].children[0].children[0].children[0].children[0].children[0]
     expect(re1.san).toBe('Re1')
     expect(re1.nags).toEqual([5])
-  })
-
-  it('merges duplicate moves at the same position', () => {
-    const { games } = parsePgn('1. e4 e5 (1... e5 2. Nf3) (1... c5) 2. Bc4 *')
-    const e4 = games[0].root.children[0]
-    expect(sans(e4)).toEqual(['e5', 'c5'])
-    // The written main line continues 2.Bc4; the variation's 2.Nf3 stays a variation.
-    expect(sans(e4.children[0])).toEqual(['Bc4', 'Nf3'])
-    expect(mainline(games[0].root)).toEqual(['e4', 'e5', 'Bc4'])
   })
 
   it('starts from a FEN header', () => {

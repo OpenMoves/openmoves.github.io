@@ -136,9 +136,15 @@ class Page {
 const byText = (sel, text) => `[...document.querySelectorAll(${JSON.stringify(sel)})].find((e) => ${
   text instanceof RegExp ? `${text}.test(e.textContent.trim())` : `e.textContent.trim() === ${JSON.stringify(text)}`})`
 const q = (sel) => `document.querySelector(${JSON.stringify(sel)})`
-const rectOf = (expr) => `(() => { const e = ${expr}; if (!e) return null; const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width), height: Math.round(r.height) } })()`
+const rectFn = `((e) => { if (!e) return null; const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), width: Math.round(r.width), height: Math.round(r.height) } })`
+const rectOf = (expr) => `${rectFn}(${expr})`
 // The largest visible board: chessground (.cg-wrap) or the static SVG board.
 const boardExpr = `[...document.querySelectorAll('.cg-wrap, svg.board')].filter((b) => b.getBoundingClientRect().width > 0).sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0]`
+
+// The Evaluation switch in `scope` that is on screen (narrow layouts have another copy).
+const evalToggle = (scope) => `[...document.querySelectorAll(${JSON.stringify(scope + ' .eval-toggle')})].find((e) => e.getClientRects().length)`
+// Whether the quiz shows its typed-move field, or the button that opens it.
+const typedMoveShown = `[...document.querySelectorAll('.game-quiz input, .game-quiz summary, .game-quiz .move-keyboard-reveal')].some((e) => e.getBoundingClientRect().width > 2)`
 
 const results = []
 function check(ok, message) { if (!ok) throw new Error(message) }
@@ -150,20 +156,34 @@ async function fresh(label) {
   return page
 }
 
-async function seeded(page, url = '/tests/reviewApp.html#/practice') {
-  await page.goto(origin + url)
+/** A fresh page of this size with the app open and the synthetic repertoires saved. */
+async function seeded(label, width = 1024, height = 664, touch = false) {
+  const page = await fresh(label)
+  await page.viewport(width, height, touch)
+  await page.goto(origin + '/tests/reviewApp.html#/practice')
   await page.waitFor(`!!document.querySelector('.import-panel, .start-main')`, 'library', 15000)
   await page.eval('window.__seed()')
+  return page
+}
+
+/** Ends a scenario, which fails if the page had errors. */
+async function finish(page) {
+  check(!page.problems.length, 'page problems: ' + JSON.stringify(page.problems))
+  await page.close()
+}
+
+/** On a phone the filters are a drawer, closed once games are saved. */
+async function openFilters(page) {
+  if (!(await page.eval(`!!document.querySelector('#review-filters')?.hidden`))) return
+  await page.click(q('.filter-toggle'), 'open filters')
+  await sleep(400) // the drawer scrolls itself into view
 }
 
 async function loadLichess(page, name) {
   const field = q('.account-card[data-provider=lichess] input[aria-label="Lichess username"]')
   await page.waitFor(field, 'Lichess card', 15000)
   if ((await page.eval(`${field}.value`)) !== name) {
-    if (await page.eval(`document.querySelector('#review-filters').hidden`)) {
-      await page.click(q('.filter-toggle'), 'open filters')
-      await sleep(400) // the drawer scrolls itself into view
-    }
+    await openFilters(page)
     await page.click(field, 'username field')
     await page.eval(`${field}.select()`)
     await page.typeText(name)
@@ -177,11 +197,7 @@ async function loadLichess(page, name) {
   const count = `${q('.account-card[data-provider=lichess] .game-summary .small')}?.textContent ?? ''`
   await page.waitFor(`/saved/.test(${count}) && !document.querySelector('.account-card[data-provider=lichess] form button[type=button]')`, 'games saved', 20000)
   if (!(await page.eval(`${q('.account-card[data-provider=lichess] .game-summary input[type=checkbox]')}.checked`))) {
-    // On a phone the filters close into a drawer once games are saved.
-    if (await page.eval(`document.querySelector('#review-filters').hidden`)) {
-      await page.click(q('.filter-toggle'), 'open filters')
-      await sleep(400)
-    }
+    await openFilters(page)
     await page.click(q('.account-card[data-provider=lichess] .game-summary input[type=checkbox]'), 'include Lichess')
     await page.waitFor(`${q('.account-card[data-provider=lichess] .game-summary input[type=checkbox]')}.checked`, 'Lichess included', 4000)
   }
@@ -191,9 +207,7 @@ async function loadLichess(page, name) {
 const scenarios = {}
 
 scenarios.baseline = async () => {
-  const page = await fresh('baseline')
-  await page.viewport(1024, 664)
-  await seeded(page)
+  const page = await seeded('baseline')
   const metrics = {}
   // Study reference: learn the White repertoire.
   await page.goto(origin + '/tests/reviewApp.html#/practice/white/aaaa000000000001')
@@ -234,7 +248,6 @@ scenarios.baseline = async () => {
   await page.close()
 }
 
-
 // ---- board rectangle comparison ------------------------------------------------------------
 
 const VIEW = (process.env.VIEW ?? '1024x664').split('x').map(Number)
@@ -243,7 +256,7 @@ const same = (a, b) => a && b && ['left', 'top', 'width', 'height'].every((k) =>
 const headExpr = `document.querySelector('.app-head, .trainer > .topbar')`
 
 /** Measures the board after it settles; records the header and the board. */
-async function measure(page, rects, name, shot = true) {
+async function measure(page, rects, name) {
   await page.waitFor(boardExpr, name + ' board', 15000)
   // Rectangles are compared as each view opens: at the top of the page.
   await page.eval('window.scrollTo(0, 0)')
@@ -253,13 +266,11 @@ async function measure(page, rects, name, shot = true) {
   const overflow = await page.eval('document.documentElement.scrollWidth - document.documentElement.clientWidth')
   rects[name] = { ...r, head: head?.height, overflow }
   log(name, JSON.stringify(rects[name]))
-  if (shot) await page.shot(`rects-${tag}-${name}`)
+  await page.shot(`rects-${tag}-${name}`)
 }
 
 scenarios.rects = async () => {
-  const page = await fresh('rects')
-  await page.viewport(VIEW[0], VIEW[1])
-  await seeded(page)
+  const page = await seeded('rects', ...VIEW)
   const rects = {}
   await page.goto(origin + '/tests/reviewApp.html#/practice/white/aaaa000000000001')
   await page.click(byText('button', /^Learn \d+ new moves?/), 'Learn button')
@@ -279,15 +290,14 @@ scenarios.rects = async () => {
   await measure(page, rects, 'recent-learn-dismissed')
   await page.click(q('button[aria-label="Next position"]'), 'next position')
   await measure(page, rects, 'recent-learn-next')
-  // Integration: the Stockfish area has a copy under the board for narrow layouts, hidden here.
-  await page.click(`[...document.querySelectorAll('.departure-board .eval-toggle')].find((e) => e.getClientRects().length)`, 'evaluation on')
+  await page.click(evalToggle('.departure-board'), 'evaluation on')
   await page.waitFor(`!!document.querySelector('.departure-board .eval-bar')`, 'eval bar')
   await measure(page, rects, 'eval-on')
-  await page.click(`[...document.querySelectorAll('.departure-board .eval-toggle')].find((e) => e.getClientRects().length)`, 'evaluation off')
+  await page.click(evalToggle('.departure-board'), 'evaluation off')
   await page.click(byText('.game-mode label', 'Quiz'), 'quiz')
   await page.waitFor(`!!document.querySelector('.game-quiz .cg-wrap')`, 'quiz board')
   await measure(page, rects, 'quiz')
-  rects.quizTypeVisible = await page.eval(`[...document.querySelectorAll('.game-quiz input, .game-quiz summary')].some((e) => e.getBoundingClientRect().width > 2)`)
+  rects.quizTypeVisible = await page.eval(typedMoveShown)
   await page.click(byText('.game-mode label', 'Learn'), 'learn')
   await page.click(byText('.comparison-mode button', 'Opponent deviations'), 'deviations')
   await page.waitFor(`!!document.querySelector('.deviation-board :is(.cg-wrap, svg.board)')`, 'deviation board', 15000)
@@ -322,38 +332,10 @@ scenarios.rects = async () => {
   await page.close()
 }
 
-
 // ---- phones and tablets: the board fits, notices stay below it, nothing overflows ----------
 
-scenarios.debugload = async () => {
-  const page = await fresh('debugload')
-  await page.viewport(VIEW[0], VIEW[1], VIEW[0] < 800)
-  await seeded(page)
-  await page.goto(origin + '/tests/reviewApp.html#/games')
-  await page.waitFor(`${q('.account-card[data-provider=lichess] input[aria-label="Lichess username"]')}`, 'Lichess card', 15000)
-  await page.click(q('.account-card[data-provider=lichess] input'))
-  await page.typeText('SynthA')
-  await page.click(`${q('.account-card[data-provider=lichess] form button[type=submit]')}`, 'Load/Update button')
-  await page.waitFor(`/saved/.test(${q('.account-card[data-provider=lichess] .game-summary .small')}?.textContent ?? '')`, 'games saved', 20000)
-  await page.click(q('.filter-toggle'), 'open filters')
-  await sleep(400)
-  const cb = q('.account-card[data-provider=lichess] .game-summary input[type=checkbox]')
-  log('target', JSON.stringify(await page.eval(`(() => { const e = ${cb}; e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height / 2; const hit = document.elementFromPoint(x, y); return { r: { x, y, w: r.width, h: r.height }, hit: hit?.outerHTML.slice(0, 120), same: hit === e || hit?.contains(e) || e.closest('label')?.contains(hit), innerHeight, vv: visualViewport.height } })()`)))
-  await page.click(cb, 'include')
-  await sleep(300)
-  for (let i = 0; i < 2; i++) {
-    log('state', JSON.stringify(await page.eval(`({ hidden: document.querySelector('#review-filters')?.hidden, below: document.querySelector('.review-workspace')?.dataset.below, checked: ${q('.account-card[data-provider=lichess] .game-summary input[type=checkbox]')}?.checked, box: ${rectOf(q('.account-card[data-provider=lichess] .game-summary input[type=checkbox]'))}, view: !!document.querySelector('.view-board'), active: document.activeElement?.outerHTML.slice(0, 80) })`)))
-    await sleep(300)
-  }
-  await page.shot('debugload')
-  await page.close()
-}
-
 scenarios.mobile = async () => {
-  const page = await fresh('mobile')
-  const touch = VIEW[0] < 800
-  await page.viewport(VIEW[0], VIEW[1], touch)
-  await seeded(page)
+  const page = await seeded('mobile', ...VIEW, VIEW[0] < 800)
   const rects = {}
   const fits = (name) => {
     const r = rects[name]
@@ -383,7 +365,7 @@ scenarios.mobile = async () => {
   await page.waitFor(`!!document.querySelector('.game-quiz .cg-wrap')`, 'quiz board')
   await measure(page, rects, 'quiz')
   fits('quiz')
-  rects.quizTypeVisible = await page.eval(`[...document.querySelectorAll('.game-quiz input, .game-quiz summary, .game-quiz .move-keyboard-reveal')].some((e) => e.getBoundingClientRect().width > 2)`)
+  rects.quizTypeVisible = await page.eval(typedMoveShown)
   check(!rects.quizTypeVisible, 'quiz shows a typed-move field')
   await page.click(byText('.comparison-mode button', 'Opponent deviations'), 'deviations')
   await page.waitFor(`!!document.querySelector('.deviation-board :is(.cg-wrap, svg.board)')`, 'deviation board', 15000)
@@ -398,7 +380,6 @@ scenarios.mobile = async () => {
   await page.close()
 }
 
-
 // ---- closing a partial-results warning ---------------------------------------------------------
 
 const notice = `!!document.querySelector('.partial-notice')`
@@ -412,9 +393,7 @@ async function settled(page) {
 }
 
 scenarios.dismiss = async () => {
-  const page = await fresh('dismiss')
-  await page.viewport(1024, 664)
-  await seeded(page)
+  const page = await seeded('dismiss')
   await page.goto(origin + '/tests/reviewApp.html#/games')
   await loadLichess(page, 'SynthA')
   await settled(page)
@@ -479,16 +458,13 @@ scenarios.dismiss = async () => {
   await other.shot('dismiss-second-tab')
   check(!other.problems.length, 'second tab problems: ' + JSON.stringify(other.problems))
   await other.close()
-  check(!page.problems.length, 'page problems: ' + JSON.stringify(page.problems))
-  await page.close()
+  await finish(page)
 }
 
 // Opponent deviations keeps Stockfish's scores in the app's store: after a reload, the same
 // results come back without a single scoring search (depth 12; the board's Evaluation is apart).
 scenarios.keptscores = async () => {
-  const page = await fresh('keptscores')
-  await page.viewport(1024, 664)
-  await seeded(page)
+  const page = await seeded('keptscores')
   await page.goto(origin + '/tests/reviewApp.html#/games')
   await loadLichess(page, 'SynthA')
   await settled(page)
@@ -524,15 +500,12 @@ scenarios.keptscores = async () => {
   check(again.status === first.status, `status changed: ${first.status} → ${again.status}`)
   check(again.ranking === first.ranking, 'results changed after the reload')
   await page.shot('keptscores-after-reload')
-  check(!page.problems.length, 'page problems: ' + JSON.stringify(page.problems))
-  await page.close()
+  await finish(page)
 }
 
 // Without localStorage the warning stays closed for this tab, through in-app navigation.
 scenarios.nostorage = async () => {
-  const page = await fresh('nostorage')
-  await page.viewport(1024, 664)
-  await seeded(page)
+  const page = await seeded('nostorage')
   await page.cmd('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'localStorage', { configurable: true, get() { throw new DOMException('Blocked', 'SecurityError') } })` })
   await page.goto(origin + '/tests/reviewApp.html?blocked#/games')
   check(await page.eval(`(() => { try { localStorage; return false } catch { return true } })()`), 'localStorage still available')
@@ -568,9 +541,7 @@ async function squareCenter(page, square) {
 
 scenarios.quizkeys = async () => {
   const touch = VIEW[0] < 800
-  const page = await fresh('quizkeys')
-  await page.viewport(VIEW[0], VIEW[1], touch)
-  await seeded(page)
+  const page = await seeded('quizkeys', ...VIEW, touch)
   await page.goto(origin + '/tests/reviewApp.html#/games')
   await loadLichess(page, 'SynthA')
   await settled(page)
@@ -578,7 +549,7 @@ scenarios.quizkeys = async () => {
   await page.waitFor(`!!document.querySelector('.game-quiz .cg-wrap')`, 'quiz board')
   await page.eval('window.scrollTo(0, 0)')
   await sleep(300)
-  check(!(await page.eval(`[...document.querySelectorAll('.game-quiz input, .game-quiz summary, .game-quiz .move-keyboard-reveal')].some((e) => e.getBoundingClientRect().width > 2)`)), 'a typed-move field is visible')
+  check(!(await page.eval(typedMoveShown)), 'a typed-move field is visible')
   // Pointer or touch: a wrong move, graded at once.
   const a2 = await squareCenter(page, 'a2'), a3 = await squareCenter(page, 'a3')
   if (touch) {
@@ -620,16 +591,13 @@ scenarios.quizkeys = async () => {
     check(await page.eval(`!!document.querySelector('.game-quiz input[aria-label="Your move"]')`), 'field closed on the next position')
     await page.shot('quiz-keyboard-next')
   }
-  check(!page.problems.length, 'page problems: ' + JSON.stringify(page.problems))
-  await page.close()
+  await finish(page)
 }
 
 // ---- Reduce: the shared header asks before leaving unapplied changes --------------------------
 
 scenarios.reduceguard = async () => {
-  const page = await fresh('reduceguard')
-  await page.viewport(1024, 664)
-  await seeded(page)
+  const page = await seeded('reduceguard')
   await page.goto(origin + '/tests/reviewApp.html#/reduce/white/aaaa000000000001/practice')
   await page.waitFor(`!!document.querySelector('.review .review-main svg.board')`, 'reduce board', 15000)
   await page.click(byText('.nav-options button', 'All'), 'All positions')
@@ -649,10 +617,8 @@ scenarios.reduceguard = async () => {
   await page.waitFor(`!!document.querySelector('dialog[open]')`, 'leave dialog again')
   await page.click(byText('dialog[open] button', 'Leave'), 'leave')
   await page.waitFor(`location.hash.startsWith('#/games')`, 'on Review')
-  check(!page.problems.length, 'page problems: ' + JSON.stringify(page.problems))
-  await page.close()
+  await finish(page)
 }
-
 
 // ---- board pages: one board, Evaluation top right, bar at the right edge (board/UI task) ------
 
@@ -671,7 +637,7 @@ scenarios.boardui = async () => {
   // Rectangles of the first visible match of each selector, plus the board.
   const rects = (sels) => page.eval(`(() => {
     const vis = (s) => [...document.querySelectorAll(s)].find((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
-    const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { top: Math.round(b.top), bottom: Math.round(b.bottom), left: Math.round(b.left), right: Math.round(b.right), width: Math.round(b.width), height: Math.round(b.height) } }
+    const r = ${rectFn}
     const out = { board: r(${boardExpr}), overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth }
     for (const [k, s] of Object.entries(${JSON.stringify(sels)})) out[k] = r(vis(s))
     return out })()`)
@@ -697,14 +663,11 @@ scenarios.boardui = async () => {
   }
   const sameBoard = (name, a, b) => !wide || expect(a && b && ['left', 'top', 'width', 'height'].every((k) => Math.abs(a[k] - b[k]) <= 1), `${name}: board ${JSON.stringify(a)} moved from ${JSON.stringify(b)}`)
   const mode = async (sel, text) => {
-    if (await page.eval(`!!document.querySelector('#review-filters')?.hidden`)) {
-      await page.click(q('.filter-toggle'), 'open filters')
-      await sleep(400)
-    }
+    await openFilters(page)
     await page.click(byText(sel, text), text)
   }
   const toggleOn = async (scope, label) => {
-    const sw = `[...document.querySelectorAll(${JSON.stringify(scope + ' .eval-toggle')})].find((e) => e.getClientRects().length)`
+    const sw = evalToggle(scope)
     await page.click(sw, label + ' switch')
     await page.waitFor(`${sw}?.getAttribute('aria-checked') === 'true'`, label + ' on')
     await page.waitFor(`!!document.querySelector('.eval-frame[data-bar] .eval-bar')`, label + ' bar')

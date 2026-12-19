@@ -73,7 +73,6 @@ export const isStoredData = (key: string) => !['internal', 'cache', 'unknown'].i
 /** Kept only to save work: deleted with the data, never backed up or restored. */
 export const isCacheEntry = (key: string) => entryCategory(key) === 'cache'
 
-export const LOCAL_PREFIXES = ['openmoves.', 'openup.'] as const
 export const ORDER_KEY = 'openup.prefs.v1'
 export const ENGINE_KEY = 'openup.engine.v1'
 /** A review saved by the first version (see migrateLegacy). */
@@ -117,7 +116,6 @@ export type LocalCategory = 'order' | 'engine' | 'legacy' | 'username' | 'review
 
 /** Null for keys that belong to something else on this web address. */
 export function localCategory(key: string): LocalCategory | null {
-  if (!LOCAL_PREFIXES.some(prefix => key.startsWith(prefix))) return null
   if (key === ORDER_KEY) return 'order'
   if (key === ENGINE_KEY) return 'engine'
   if ((LEGACY_KEYS as readonly string[]).includes(key)) return 'legacy'
@@ -125,7 +123,7 @@ export function localCategory(key: string): LocalCategory | null {
   if (key.startsWith(REVIEW_PREFIX)) {
     const name = key.slice(REVIEW_PREFIX.length)
     if (['side', 'comparison', 'encounters', 'replyWindow', 'scoreDepth', 'dismissed', 'books.w', 'books.b', 'several'].includes(name) ||
-        Object.hasOwn(providers, name) || /^accounts\.(lichess|chesscom)$/.test(name) ||
+        Object.hasOwn(providers, name) || extraAccountsProvider(key) ||
         /^dates\.(lichess|chesscom)\.[a-z0-9_-]+$/i.test(name)) return 'review'
   }
   return null

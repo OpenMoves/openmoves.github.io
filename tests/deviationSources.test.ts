@@ -1,13 +1,12 @@
 // Opponent deviations in an uploaded PGN, and the links back to each game. Synthetic PGN only.
 
 import { describe, expect, it } from 'vitest'
-import { parsePgn } from '../src/pgn/parse'
 import { gameLink, groupDeviations, isDeviationRow, scanCounts, type DeviationRow } from '../src/practice/opponentDeviations'
-import { buildRepertoire } from '../src/repertoire'
 import { reviewPgn } from './pgn'
+import { repertoire } from './books'
 
-const white = buildRepertoire(parsePgn('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 *').games)
-const black = buildRepertoire(parsePgn('1.e4 c5 2.Nf3 d6 *').games)
+const white = repertoire('1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 *')
+const black = repertoire('1.e4 c5 2.Nf3 d6 *')
 
 function pgnGame(headers: Record<string, string>, moves: string) {
   return Object.entries(headers).map(([k, v]) => `[${k} "${v}"]`).join('\n') + '\n\n' + moves + ' *\n'
