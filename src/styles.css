@@ -1942,6 +1942,10 @@ button.game-row[aria-pressed='true'] {
   overflow: auto;
 }
 @media (min-width: 801px) {
+  .drill-task:not(:has(.context)) {
+    gap: 0.4rem;
+    min-height: 9.25rem;
+  }
   .drill-task .context {
     max-height: 45svh;
   }
