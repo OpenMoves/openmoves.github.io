@@ -122,14 +122,16 @@ function Workspace({ route, infos, refresh }: { route: Route; infos: SlotInfo[];
           </div>
           {books.length > 1 && (
             <div className="game-summary small">
-              <span className="muted">{selected.length} of {books.length} selected</span>
+              <span className="training-label muted">
+                {selected.length} of {books.length} selected
+                {selected.length > 1 && <Tip label="What counts as prepared">A move in any selected repertoire counts as prepared.</Tip>}
+              </span>
               <button className="link" onClick={() => changeSelection(selected.length === books.length ? [] : books.map(slotId))}>
                 {selected.length === books.length ? 'Clear all' : 'Select all'}
               </button>
             </div>
           )}
           {!selected.length && <p role="status">Select a repertoire to review.</p>}
-          {selected.length > 1 && <p className="muted small">A move in any selected repertoire counts as prepared.</p>}
           {error ? (
             <p className="error" role="alert">{error} <button className="link" onClick={() => {
               setOpened(undefined)
