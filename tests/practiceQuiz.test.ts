@@ -276,7 +276,6 @@ describe('practice screen', () => {
     expect(chosen(html, 'Mode')).toBe('Learn')
     expect(html).toMatch(/value="Practice"/)
     expect(html).toMatch(/aria-current="page">Study</)
-    expect(html).toMatch(/<a class="link small" href="#\/reduce\/white(\/[^"/]+)?\/practice">Reduce this repertoire<\/a>/)
     expect(html).not.toMatch(/>Practice<\/a>/)
   })
 

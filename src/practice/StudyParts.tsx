@@ -7,7 +7,6 @@ import type { EvalArea } from '../engine/evaluation'
 import type { PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import type { Repertoire } from '../repertoire'
-import { routeHref } from '../router'
 import type { PracticeSettings } from '../storage/slots'
 import { TrainingBoard } from '../board/TrainingBoard'
 import { AppHeader, Footer } from '../ui/Chrome'
@@ -35,12 +34,7 @@ export function StudyPage({ doc, settings, practice = false, cards, children, on
   return (
     <div className="trainer" onPointerDownCapture={() => unlockFor(settings)}>
       <AppHeader page="practice" onNavigate={onNavigate}>
-        <a className="link small" href={routeHref({ page: 'reduce', ...doc.slot, editPractice: true })} onClick={onNavigate}>
-          Reduce this repertoire
-        </a>
-        <div className="top-actions">
-          <SoundToggle settings={settings} onSettings={onSettings} />
-        </div>
+        <SoundToggle settings={settings} onSettings={onSettings} />
       </AppHeader>
       <main className="drill-grid">
         {children}

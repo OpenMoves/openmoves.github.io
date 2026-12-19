@@ -499,12 +499,10 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   return (
     <div className="review" inert={saving} aria-busy={saving}>
       <AppHeader page="reduce" onNavigate={follow}>
-        <div className="top-actions">
-          <Button size="sm" onClick={() => setDownloadOpen(true)}>
-            Download PGN
-          </Button>
-          {saveButton('sm')}
-        </div>
+        <Button size="sm" onClick={() => setDownloadOpen(true)}>
+          Download PGN
+        </Button>
+        {saveButton('sm')}
       </AppHeader>
       <main className="review-main">
         {wide ? (

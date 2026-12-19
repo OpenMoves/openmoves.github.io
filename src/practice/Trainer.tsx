@@ -7,10 +7,10 @@ import type { PracticeDoc, StudyPosition } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { preparedReplies, uciOf, type Repertoire, type RNode } from '../repertoire'
 import type { Slot } from '../storage/keys'
-import { store, type PracticeSettings } from '../storage/slots'
+import type { PracticeSettings } from '../storage/slots'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { moveText, sideName, timeAgo } from '../ui/format'
-import { Dialog } from '../ui/Dialog'
+import { ask } from '../ui/dialogs'
 import { answerArrows } from '../ui/moveArrows'
 import { ProgressBar } from '../ui/ProgressBar'
 import { NextButton, usePageKeys } from '../ui/NextButton'
@@ -70,13 +70,36 @@ export function Trainer({
   onPractice,
   children,
 }: Props) {
-  const [leaving, setLeaving] = useState<{ href: string; saved: Promise<boolean> } | null>(null)
-  const leave = (href: string) => setLeaving({ href, saved: onSave() })
+  const [leaving, setLeaving] = useState(false)
+  // A retry needs the page's latest values.
+  const save = useEffectEvent(onSave)
+  /** Saves, then goes there. Only a failed save is a reason to ask first. */
+  async function leave(href: string) {
+    if (leaving) return
+    const here = location.hash
+    setLeaving(true)
+    let choice: string | null = 'retry'
+    while (choice === 'retry' && !(await save().catch(() => false))) {
+      choice = await ask({
+        title: 'Leave without saving?',
+        body: <p>Couldn’t save progress or settings. Leaving now may lose changes.</p>,
+        choices: [
+          { id: 'stay', label: 'Stay here' },
+          { id: 'leave', label: 'Leave without saving', kind: 'danger' },
+          { id: 'retry', label: 'Retry', kind: 'primary' },
+        ],
+      })
+    }
+    // Back can leave while this waits.
+    if (location.hash !== here) return
+    if (choice === 'retry' || choice === 'leave') location.hash = href
+    else setLeaving(false)
+  }
   function follow(event: MouseEvent<HTMLAnchorElement>) {
     // Preserve native open-in-new-tab/window behavior.
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
-    leave(event.currentTarget.hash)
+    void leave(event.currentTarget.hash)
   }
 
   // Changing filters during Learn can open up more new moves. Keep the
@@ -172,18 +195,10 @@ export function Trainer({
 
   return (
     <StudyPage doc={doc} settings={settings} onSettings={onSettings} onNavigate={follow} onMode={onPractice} cards={children}>
-      {leaving && (
-        <LeaveSession
-          {...leaving}
-          active={!!item}
-          onStay={() => setLeaving(null)}
-          onRetry={() => leave(leaving.href)}
-        />
-      )}
       {item && (
         <Question
           key={round.id}
-          paused={!!leaving}
+          paused={leaving}
           item={item}
           retry={session.mode === 'learn' && history.some((a) => a.item.key === item.key)}
           solved={round.solved}
@@ -216,53 +231,6 @@ export function PgnNotes({ notes }: { notes: { label: string; text: string }[] }
         </p>
       ))}
     </div>
-  )
-}
-
-function LeaveSession({ active, href, saved, onStay, onRetry }: {
-  active: boolean
-  href: string
-  saved: Promise<boolean>
-  onStay(): void
-  onRetry(): void
-}) {
-  const [status, setStatus] = useState<'saving' | 'saved' | 'failed'>('saving')
-  useEffect(() => {
-    // Escape or Back can dismiss the prompt while a write is pending.
-    let current = true
-    const origin = location.hash
-    void saved.then(ok => {
-      if (!current || location.hash !== origin) return
-      if (ok && !active) location.hash = href
-      else setStatus(ok ? 'saved' : 'failed')
-    })
-    return () => { current = false }
-  }, [active, href, saved])
-
-  return (
-    <Dialog question title={active ? 'End this session?' : 'Leave review?'} describedBy="leave-message" onClose={onStay}
-      actions={(
-        <>
-          <Button onClick={onStay}>{active ? 'Keep studying' : 'Stay here'}</Button>
-          {status === 'failed' ? (
-            <>
-              <Button variant="filled" color="red" onClick={() => { location.hash = href }}>Leave without saving</Button>
-              <Button variant="filled" onClick={() => { setStatus('saving'); onRetry() }}>Retry</Button>
-            </>
-          ) : (
-            <Button variant="filled" disabled={status === 'saving'} onClick={() => { location.hash = href }}>
-              {active ? 'End and leave' : 'Leave'}
-            </Button>
-          )}
-        </>
-      )}>
-      <p id="leave-message" role="status">
-        {status === 'saving' ? 'Saving progress…'
-          : status === 'failed' ? 'Couldn’t save progress or settings. Leaving now may lose changes.'
-          : store().persistent ? 'Your progress is saved. This session won’t resume.'
-          : 'Progress stays in this tab until reload. This session won’t resume.'}
-      </p>
-    </Dialog>
   )
 }
 

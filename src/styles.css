@@ -529,14 +529,10 @@ kbd {
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
-.session-controls {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  flex: 1 1 auto;
-}
 .top-actions {
   display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 0.4rem;
   margin-left: auto;
 }
@@ -546,9 +542,6 @@ kbd {
   }
   .topbar .tabs a {
     padding-inline: 0.6rem;
-  }
-  .session-controls {
-    gap: 0.6rem;
   }
 }
 @media (max-width: 999px) {
@@ -561,16 +554,16 @@ kbd {
     justify-content: center;
   }
 }
-/* The tools in one row, the page's controls in the next. */
+/* The tools in one row, Reduce's buttons in the next. */
 @media (max-width: 800px) {
   .topbar {
     position: static;
     justify-content: space-between;
   }
-  .session-controls {
+  .review .top-actions {
     flex-basis: 100%;
   }
-  .topbar .tabs a, .session-controls button {
+  .topbar .tabs a, .top-actions button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -583,11 +576,11 @@ kbd {
   }
 }
 @media (max-width: 520px) {
-  .topbar, .session-controls {
+  .topbar, .top-actions {
     gap: 0.35rem;
   }
   .topbar .tabs {
-    flex: 1;
+    flex: 1 1 auto;
   }
   .topbar .tabs a {
     flex: 1 0 auto;
@@ -597,10 +590,10 @@ kbd {
     min-height: 2.75rem;
   }
   .review .top-actions {
-    flex: 1 1 auto;
+    justify-content: flex-start;
   }
 }
-@media (max-width: 352px) {
+@media (max-width: 380px) {
   .topbar {
     padding-inline: 0.35rem;
   }

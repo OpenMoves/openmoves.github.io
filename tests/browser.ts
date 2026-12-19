@@ -201,18 +201,10 @@ async function run() {
   for (const key of nextKeys) check(!sendKey(document.body, key), 'Unanswered exercise consumed Next')
   const originalUrl = location.hash
   const activeBoard = document.querySelector('.trainer cg-board')
-  const practiceNav = document.querySelector<HTMLAnchorElement>('.trainer nav a[href="#/games"]')!
-  practiceNav.focus()
-  practiceNav.click()
-  const leavePrompt = () => document.querySelector('.trainer dialog[open]')?.textContent ?? ''
-  await waitFor(() => leavePrompt().includes('until reload'), 'Missing temporary progress prompt')
-  check(document.activeElement === button('Keep studying'), 'Leaving should require an explicit choice')
-  button('Keep studying').click()
-  await waitFor(() => !document.querySelector('dialog[open]'), 'Could not keep studying')
-  check(location.hash === originalUrl && document.querySelector('cg-board') === activeBoard, 'Cancel reset the board')
-  check(document.activeElement === practiceNav, 'Cancel lost the navigation focus')
+  const reduceNav = document.querySelector<HTMLAnchorElement>('.trainer nav a[href="#/reduce"]')!
+  const leavePrompt = () => document.querySelector('dialog[open]')?.textContent ?? ''
 
-  // Delay and then fail a settings transaction that was already in progress when leaving.
+  // Leaving asks only when something couldn't be saved. Delay and then fail a settings transaction that was already in progress when leaving.
   const write = kv.put
   let failWrite!: () => void
   kv.put = entries => Object.keys(entries).some(key => key.endsWith('/settings'))
@@ -221,17 +213,27 @@ async function run() {
   const sounds = document.querySelector<HTMLButtonElement>('.trainer .sound-toggle')!
   sounds.click()
   await waitFor(() => failWrite, 'Expected the sound preference to be saved')
-  button('Reduce this repertoire').click()
-  await waitFor(() => document.querySelector('.trainer dialog[open]'), 'Missing leave prompt')
-  check(button('End and leave').disabled && location.hash === originalUrl, 'Left before saving')
-  kv.put = write
+  reduceNav.focus()
+  reduceNav.click()
+  await new Promise(resolve => setTimeout(resolve, 200))
+  check(!leavePrompt() && location.hash === originalUrl, 'Left before saving')
+  kv.put = entries => Object.keys(entries).some(key => key.endsWith('/settings'))
+    ? Promise.reject(new Error('Synthetic storage failure'))
+    : write(entries)
   failWrite()
   await waitFor(() => leavePrompt().includes('Leave without saving'), 'Failed save was hidden')
   check(location.hash === originalUrl && document.querySelector('cg-board') === activeBoard, 'Save failure closed practice')
+  button('Stay here').click()
+  await waitFor(() => !leavePrompt(), 'Could not keep studying')
+  check(location.hash === originalUrl && document.querySelector('cg-board') === activeBoard, 'Staying reset the board')
+  check(document.activeElement === reduceNav, 'Staying lost the navigation focus')
+  reduceNav.click()
+  await waitFor(() => leavePrompt(), 'Second failed save was hidden')
+  kv.put = write
   button('Retry').click()
-  await waitFor(() => leavePrompt().includes('End and leave') && !button('End and leave').disabled, 'Could not retry save')
-  button('End and leave').click()
-  await waitFor(() => document.querySelector('.review .top-actions'), 'Could not reduce from an active session')
+  await waitFor(() => location.hash === '#/reduce', 'Could not leave after a retry')
+  location.hash = originalUrl.replace('practice', 'reduce') + '/practice'
+  await waitFor(() => document.querySelector('.review .top-actions'), 'Could not reduce the repertoire')
   button('Add to my repertoire').click()
   await waitFor(() => document.querySelector('.session-actions'), 'Could not return from Reduce')
   check(location.hash === originalUrl, 'Reduce created a duplicate Practice repertoire')
@@ -342,7 +344,7 @@ async function run() {
     check(location.hash === '#/practice/white/' + slot.id, 'Wrong Practice identity after saving')
     check((await readText(kv, 'practice', slot))?.includes('Nf3') === enabled, 'Unexpected playable moves')
     check(JSON.stringify(await readProgress(kv, slot)) === JSON.stringify(saved), 'Lost scheduled review')
-    if (!enabled) control('Reduce this repertoire').click()
+    if (!enabled) location.hash = '#/reduce/white/' + slot.id + '/practice'
   }
 
   // Cached review uses the same position matcher, with one validated union of books.

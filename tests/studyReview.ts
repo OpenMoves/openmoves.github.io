@@ -337,13 +337,7 @@ async function run() {
     const link = document.querySelector<HTMLAnchorElement>('.trainer a[href="#/games"]')
     check(link, 'G: no Review link in the session')
     link.click()
-    const leave = await waitFor(() => {
-      const found = findButton('End and leave')
-      return found && !found.disabled ? found : null
-    }, 'G: no leave prompt', 6000)
-    await snap('G-leave')
-    leave.click()
-    await waitFor(() => location.hash.startsWith('#/games'), 'G: did not leave')
+    await waitFor(() => location.hash.startsWith('#/games'), 'G: did not leave', 6000)
     await waitFor(async () => {
       const now = await stored('w')
       return due.filter((item) => now[item.key]?.stage === 2).length === 1

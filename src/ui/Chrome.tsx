@@ -38,7 +38,7 @@ export function AppHeader({ page, onNavigate, children }: {
         </svg>
         <span>Your data</span>
       </a>
-      {children && <div className="session-controls">{children}</div>}
+      {children && <div className="top-actions">{children}</div>}
     </header>
   )
 }
