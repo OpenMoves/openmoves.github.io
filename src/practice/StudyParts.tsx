@@ -12,6 +12,7 @@ import { TrainingBoard } from '../board/TrainingBoard'
 import { AppHeader, Footer } from '../ui/Chrome'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { repertoireName, sideName } from '../ui/format'
+import { LineRow } from '../ui/LineNav'
 import { ModeSwitch } from '../ui/ModeSwitch'
 import { openReplace } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
@@ -19,16 +20,18 @@ import { chapterStart, MovesCard, useExplore } from './ExploreLines'
 import { playFor, stopSounds, unlockFor } from './sound'
 
 /** The header, the board with what is beside it (`children`), and the left column: the repertoire, its modes and the page's `cards`. */
-export function StudyPage({ doc, settings, practice = false, cards, children, onSettings, onMode, onNavigate }: {
+export function StudyPage({ doc, settings, practice = false, ways, cards, children, onSettings, onMode, onNavigate }: {
   doc: PracticeDoc
   settings: PracticeSettings
   practice?: boolean
+  /** The switch between the mode's own ways, under the modes. */
+  ways: ReactNode
   cards: ReactNode
   children: ReactNode
   onSettings(settings: PracticeSettings): void
   /** Goes to the other mode. */
   onMode(): void
-  /** A running session's answers are saved before a link leaves it. */
+  /** Learn's answers are saved before a link leaves it. */
   onNavigate?(event: MouseEvent<HTMLAnchorElement>): void
 }) {
   return (
@@ -44,6 +47,7 @@ export function StudyPage({ doc, settings, practice = false, cards, children, on
               <h1 title={doc.fileName}>{repertoireName(doc.fileName)}</h1>
             </div>
             <ModeSwitch second="Practice" on={practice} onChange={onMode} />
+            {ways}
           </header>
           <Warnings warnings={doc.warnings} onReplace={() => openReplace(doc.slot)} />
           {cards}
@@ -68,7 +72,7 @@ export function StudyEnd({ area, color, settings, rep, later, children }: {
           <TrainingBoard fen={fen} color={color} settings={settings} last={explore.last} enabled={!!rep} playBoth
             onPlay={rep && explore.play} label={`${explore.title} · ${sideName(color)} at bottom`} />
         </EvalFrame>
-        {rep && <div className="drill-path"><span>{explore.path}</span>{explore.nav}</div>}
+        {rep && <LineRow nav={explore.nav}>{explore.path}</LineRow>}
       </section>
       <BoardPanel area={area} fen={fen}>
         {explore.looking ? explore.card(<Button onClick={explore.reset}>Back to learning</Button>) : (

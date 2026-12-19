@@ -2,16 +2,16 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Color } from '../pgn/types'
 import type { Repertoire, RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { lineText, moveText, plural, sideName } from '../ui/format'
+import { lineText, moveText, sideName } from '../ui/format'
 import { ExploreLines } from './ExploreLines'
 import { DepartureBoard } from './DepartureBoard'
 import type { DepartureGroup, YourTurn } from './departures'
-import { gameLabel, LoadingLabel, quizSequence, RecentEncounters, StartingBoard } from './reviewParts'
+import { gameLabel, opponentLabel, quizSequence, RecentEncounters, StartingBoard } from './reviewParts'
 import type { ReviewResult } from './reviewGames'
 
 /** My deviations in the saved games, and what is open on the board. */
 export interface GameBatch {
-  local: ReviewResult & { label: string }
+  local: ReviewResult
   quiz?: boolean
   quizOrder?: string[]
   // The original path and board stay fixed even when a transposition becomes
@@ -56,7 +56,6 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
     })
   }, [batch, selected, onChange, sequence])
   const active = useRef<HTMLButtonElement>(null)
-  const list = useRef<HTMLHeadingElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const previous = useRef({ detail, practicing, line })
   useLayoutEffect(() => {
@@ -91,8 +90,8 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
       <ExploreLines move={line} rep={rep} color={color} settings={settings} />
     </section>
   ) : null
-  const excluded = local.received - count
-  const noPosition = !count ? `No games could be checked as ${sideName(color)}.`
+  const skipped = Object.entries(local.skipped).map(([reason, total]) => `${reason} (${total})`).join(', ')
+  const noPosition = !count ? `No games could be checked as ${sideName(color)}.${skipped && ` Skipped: ${skipped}.`}`
     : summary?.encounters ? summary.limit === 1
       ? 'No deviations in the latest encounter at each position.'
       : `No deviations in the latest encounters (up to ${summary.limit} per position).`
@@ -122,11 +121,6 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
                 <GameDetail game={game} onClose={closeGame} />
               </>
             )}
-            onMatches={() => {
-              onChange({ ...batch, detail: undefined })
-              list.current?.focus()
-              list.current?.scrollIntoView({ block: 'start' })
-            }}
             onPractice={onPractice}
             onView={setLine}
             onSelect={(group) => {
@@ -144,36 +138,8 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
       </div>
       {/* Without a board here, the notices still show, after the results. */}
       {!selected && extra && notices}
-      <div className="card study-panel game-summary-card">
-        <div className="game-summary">
-          <strong>{local.label}</strong>
-        </div>
-        <p role="status" className="game-counts">
-          <LoadingLabel loading={loading} />
-          {local.received} processed · {count} checked{!excluded && ' · 0 skipped'}
-        </p>
-        {excluded > 0 && (
-          <details open={!count}>
-            <summary aria-label={`Skipped games (${excluded})`}>{excluded} skipped</summary>
-            {Object.entries(local.skipped).map(([reason, total]) => (
-              <div key={reason} className="game-summary muted">
-                <span>{reason}</span><span>{total}</span>
-              </div>
-            ))}
-          </details>
-        )}
-        {count > 0 && summary ? (
-          <details className="game-method">
-            <summary>Last {summary.limit} per position · {groups.length} flagged / {plural(summary.positions, 'position')}</summary>
-            <p className="muted">
-              Up to {plural(summary.limit, 'encounter')} per position, newest first. Includes repertoire moves.
-              {' '}Compared with your repertoire, not engine-scored.
-            </p>
-          </details>
-        ) : count > 0 && <span className="muted small">Compared with your repertoire, not engine-scored.</span>}
-      </div>
       {!practicing && !quiz && !!displayed.length && (
-        <RecentEncounters count={displayed.length} headingRef={list} label="Game results">
+        <RecentEncounters count={displayed.length} label="Game results">
           {displayed.map((game) => (
             <button
               key={game.sourceId + '-' + game.result.ply}
@@ -182,8 +148,9 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
               aria-pressed={sameVisit(game, detail)}
               onClick={() => open(game)}
             >
-              <span>{gameLabel(game)}</span>
-              <strong>{(game.result.kind === 'own' ? 'You left prep · ' : 'In prep · ') + moveText(game.result.played)} →</strong>
+              <span>{opponentLabel(game, color)}</span>
+              {game.result.kind === 'own' ? <strong className="off-prep">{moveText(game.result.played)} →</strong>
+                : <strong>In prep · {moveText(game.result.played)} →</strong>}
             </button>
           ))}
         </RecentEncounters>

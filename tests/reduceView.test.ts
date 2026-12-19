@@ -40,18 +40,18 @@ describe('Reduce navigation', () => {
     expect(html).not.toContain('Review order')
   })
 
-  it('only shows a separate jump when Next would go to a previously viewed position', () => {
+  it('links to the next unreviewed position in the list, until there are none', () => {
     const rep = repertoire('1.e4 (1.d4 d5) e5 (1...c5) 2.Nf3 (2.Bc4) Nc6 3.Bb5 (3.Bc4) *')
-    const [first, second] = visibleBranches(rep, 'mine', 'w', 'depth')
+    const [first, ...rest] = visibleBranches(rep, 'mine', 'w', 'depth')
     first.reviewed = true
     const html = view(rep)
     expect(button(html, 'Add to my repertoire')).toContain('data-variant="filled"')
     expect(button(html, 'Download PGN')).toContain('data-variant="default"')
     expect(html).toContain('Only this')
     expect(html).not.toContain('Main line only')
-    expect(html).not.toContain('Next unreviewed')
-    second.reviewed = true
-    expect(view(rep)).toContain('Next unreviewed')
+    expect(html).toContain('Next unreviewed →')
+    for (const position of rest) position.reviewed = true
+    expect(view(rep)).not.toContain('Next unreviewed →')
   })
 
   it.each(['w', 'b'] as const)('defaults to the moving side and respects resumed filters for %s', color => {

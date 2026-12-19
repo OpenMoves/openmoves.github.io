@@ -7,7 +7,7 @@ import { moveComments, preparedReplies, uciOf, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { BoardEngine, EvalFrame } from '../ui/Evaluation'
 import { lineText, moveText, sideName } from '../ui/format'
-import { earlier, LineNav, lineSteps, type LineTo } from '../ui/LineNav'
+import { earlier, LineNav, LineRow, lineSteps, MovePath, usePeek, type LineTo } from '../ui/LineNav'
 import { playFor, unlockFor } from './sound'
 
 export type KeyboardEntry = { open: boolean; setOpen(open: boolean): void }
@@ -50,7 +50,12 @@ export function Continuation({
   const number = (i: number) => moveNo + Math.floor((i + (color === 'b' ? 1 : 0)) / 2)
   const notation = (move: RNode, i: number) => ({ san: move.san, color: move.color, moveNo: number(i) })
   const line = lineText(path.map(notation))
-  const view = ply < 1 ? earlier(before, before.moves.length + ply) : null
+  /** The whole line, and how much of it is on the board. */
+  const steps = [...before.moves, ...moves.map((move, i) => ({ ...notation(move, i), from: move.from, to: move.to, fen: move.fen }))]
+  const at = before.moves.length + ply
+  const [peeked, peek] = usePeek(steps)
+  const onBoard = peeked ?? at
+  const view = ply < 1 || onBoard !== at ? earlier({ start: before.start, moves: steps }, onBoard) : null
   const fen = view?.board.fen ?? attempt?.after ?? current.fen
   const area = practicing ? 'drill' : 'analysis'
 
@@ -61,12 +66,15 @@ export function Continuation({
   }, [attempt])
 
   function go(next: number, typed = false) {
+    peek(null)
     setTyping(typed)
     setPly(next)
     setShown(false)
     setOutside('')
     setAttempt(null)
   }
+
+  const to = (place: number) => go(place - before.moves.length)
 
   function choose(move: RNode, typed = false) {
     unlockFor(settings)
@@ -102,10 +110,7 @@ export function Continuation({
             />
           </div>
         </EvalFrame>
-        <div className="drill-path">
-          <span>{view?.label ?? line}</span>
-          <LineNav {...lineSteps(before.moves.length + ply, before.moves.length + moves.length, (to) => go(to - before.moves.length))} />
-        </div>
+        <LineRow nav={<LineNav {...lineSteps(at, steps.length, to)} />}><MovePath steps={steps} current={onBoard} onGo={to} onPeek={peek} /></LineRow>
         <BoardEngine area={area} fen={fen} slot={engineSlot} />
       </div>
       <section className="card study-panel departure-info">
@@ -161,12 +166,11 @@ export function Continuation({
 }
 
 /**
- * entry: a typed move behind a "Type a move" control. reveal: that control is out of
+ * A field for a typed move. With `entry` it is behind a "Type a move" button, which is out of
  * sight until the keyboard reaches it, so pointer and touch players see only the board.
  */
-export function MoveEntry({ fen, busy, autoFocus, entry, reveal, onPlay }: {
+export function MoveEntry({ fen, busy, autoFocus, entry, onPlay }: {
   entry?: KeyboardEntry
-  reveal?: boolean
   fen: string
   busy: boolean
   autoFocus?: boolean
@@ -202,19 +206,12 @@ export function MoveEntry({ fen, busy, autoFocus, entry, reveal, onPlay }: {
       {invalid && <span role="alert" className="error">Enter a legal move in chess notation.</span>}
     </form>
   )
-  if (!entry) return form
-  if (reveal) return entry.open ? form : (
+  return !entry || entry.open ? form : (
     <button type="button" className="link move-keyboard-reveal" onClick={() => {
       setOpened(true)
       entry.setOpen(true)
     }}>
       Type a move
     </button>
-  )
-  return (
-    <details className="move-keyboard" open={entry.open} onToggle={e => entry.setOpen(e.currentTarget.open)}>
-      <summary>Type a move</summary>
-      {form}
-    </details>
   )
 }

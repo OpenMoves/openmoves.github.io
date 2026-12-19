@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   answer,
+  inDays,
   INTERVALS,
   MAX_RETRY_GAP,
   MAX_STAGE,
@@ -19,12 +20,13 @@ describe('review pace', () => {
     ['relaxed', 2],
   ] as const)('scales each new interval at the %s pace, including the final stage', (reviewPace, scale) => {
     let card = answer(undefined, 'right', 123, undefined, { reviewPace })
-    expect(card.due).toBe(123 + INTERVALS[0] * scale)
+    const days = (stage: number) => Math.max(1, Math.round(INTERVALS[stage - 1] * scale))
+    expect(card.due).toBe(inDays(days(1), 123))
     for (let i = 1; i <= MAX_STAGE; i++) {
       const now = card.due
       card = answer(card, 'right', now, undefined, { reviewPace })
       expect(card.stage).toBe(Math.min(i + 1, MAX_STAGE))
-      expect(card.due).toBe(now + INTERVALS[card.stage - 1] * scale)
+      expect(card.due).toBe(inDays(days(card.stage), now))
     }
   })
 
@@ -32,8 +34,8 @@ describe('review pace', () => {
     const initial = answer(undefined, 'right', 0)
     const pace = { reviewPace: 'frequent' } as const
     const early = answer(initial, 'right', 10, undefined, pace)
-    expect(early).toMatchObject({ stage: 1, right: 2, due: INTERVALS[0] })
-    expect(answer(early, 'right', early.due, undefined, pace).due).toBe(early.due + INTERVALS[1] / 2)
+    expect(early).toMatchObject({ stage: 1, right: 2, due: inDays(1, 0) })
+    expect(answer(early, 'right', early.due, undefined, pace).due).toBe(inDays(2, early.due))
     expect(initial).toEqual(answer(undefined, 'right', 0))
   })
 
@@ -44,8 +46,17 @@ describe('review pace', () => {
     const miss = answer(shown, 'wrong', 36, 'other', pace)
     expect(miss).toMatchObject({ stage: 0, due: 36, wrong: 1, confusedWith: 'other' })
     const recalled = answer(miss, 'right', 40, undefined, pace)
-    expect(recalled.due).toBe(40 + 2 * INTERVALS[0])
+    expect(recalled.due).toBe(inDays(2, 40))
     expect(recalled.confusedWith).toBeUndefined()
+  })
+
+  it('brings moves back on a day, from 4 am, however late or early they were learned', () => {
+    const due = (...time: [number, number, number, number, number]) => new Date(answer(undefined, 'right', new Date(...time).getTime()).due)
+    expect(due(2026, 11, 19, 9, 30)).toEqual(new Date(2026, 11, 20, 4))
+    expect(due(2026, 11, 19, 23, 59)).toEqual(new Date(2026, 11, 20, 4))
+    // Past midnight it is still the evening before.
+    expect(due(2026, 11, 20, 1, 0)).toEqual(new Date(2026, 11, 20, 4))
+    expect(due(2026, 11, 31, 4, 0)).toEqual(new Date(2027, 0, 1, 4))
   })
 
   it('falls back to standard intervals for an unknown setting', () => {
@@ -66,7 +77,7 @@ function retryAfter(outcome: 'wrong' | 'learned', settings: ScheduleSettings, kn
     for (const item of deck.slice(1)) progress[item.key] = answer(undefined, 'right', 0)
   }
   for (let i = 0; i <= MAX_RETRY_GAP; i++) {
-    const next = pickNext(deck, progress, i + 2, recent, false, settings)
+    const next = pickNext(deck, progress, i + 2, recent, settings)
     if (next === first) return i
     if (!next) throw new Error('Session ended before the retry')
     const previous = progress[next.key]
@@ -85,11 +96,9 @@ describe('intervening questions', () => {
     }
   })
 
-  it('uses known cards near the end and shortens a long gap for small decks', () => {
+  it('asks again at once when nothing else is due, never a move that isn’t', () => {
     const settings = { retryGap: MAX_RETRY_GAP, shownGap: 5 }
-    expect(retryAfter('wrong', settings, 12)).toBe(MAX_RETRY_GAP)
-    expect(retryAfter('wrong', settings, 4)).toBe(4)
-    expect(retryAfter('learned', settings, 6)).toBe(5)
+    expect(retryAfter('wrong', settings, 12)).toBe(0)
     expect(retryAfter('learned', settings, 0)).toBe(0)
   })
 

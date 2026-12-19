@@ -5,37 +5,32 @@
 import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
 import { useWindowEvent } from '@mantine/hooks'
-import { cloneElement, type ReactElement, type ReactNode, type Ref, type RefObject } from 'react'
+import { cloneElement, type ReactElement, type ReactNode, type RefObject } from 'react'
 import type { EvalArea } from '../engine/evaluation'
 import { START_FEN, type Color } from '../pgn/types'
 import type { PracticeSettings } from '../storage/slots'
 import { TrainingBoard, type BoardProps } from '../board/TrainingBoard'
 import { BoardEngine, BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { sideName } from '../ui/format'
-import { useLookBack, type LineTo } from '../ui/LineNav'
+import { LineRow, useLookBack, type LineTo } from '../ui/LineNav'
 import { plainKey, releaseFocus } from '../ui/NextButton'
 import { MoveEntry, type KeyboardEntry } from './Continuation'
 import type { CheckedGame, GameRow } from './gameCheck'
 import { providers } from './gameSources'
 
+/** The game that is open: its site, or its place in the PGN, with both players and the time. */
 export function gameLabel(row: GameRow) {
-  return (row.provider ? providers[row.provider] + ' · ' : '') + `Game ${row.number} · ${row.white} – ${row.black} · ${row.date}`
+  return `${row.provider ? providers[row.provider] : 'Game ' + row.number} · ${row.white} – ${row.black} · ${row.date}`
+}
+
+/** A game in a list, by your opponent and the day. Without a name, it goes by its place in the PGN. */
+export function opponentLabel(row: CheckedGame, color: Color) {
+  const name = color === 'w' ? row.black : row.white
+  return `${name || 'Game ' + row.number} · ${gameDay(row)}`
 }
 
 /** Without the time of day. A game without a date keeps its "Date unknown". */
 export const gameDay = (row: CheckedGame) => (/^\d/.test(row.date) ? row.date.slice(0, 10) : row.date)
-
-/** The days of games listed newest first: one day, or oldest – newest. */
-export function dateRange(rows: readonly CheckedGame[]) {
-  const newest = gameDay(rows[0])
-  const oldest = gameDay(rows[rows.length - 1])
-  return newest === oldest ? newest : oldest + ' – ' + newest
-}
-
-/** What is loading, at the start of a status line. */
-export function LoadingLabel({ loading }: { loading?: string }) {
-  return loading ? <strong>Loading {loading}… </strong> : null
-}
 
 /** notices: warnings and errors, shown below the board. actions: controls after the status. */
 export function StartingBoard({ area = 'analysis', color, settings, notices, actions, children }: {
@@ -58,14 +53,14 @@ export function StartingBoard({ area = 'analysis', color, settings, notices, act
 /**
  * The board and its Evaluation, whose details go to `slot` on wide layouts, and the steps back
  * through the moves before it (`line`). A tap or key press on it starts audio (`onSound`).
- * `children`: what to say about that line.
+ * `replay`: the moves replayed so far, and the button for it.
  */
-export function PositionDiagram({ area, fen: position, color, label, board, line, slot, onSound, children }: {
+export function PositionDiagram({ area, fen: position, color, label, board, line, slot, onSound, replay }: {
   area: EvalArea; fen: string; color: Color; label: string; board: ReactElement<BoardProps>; line: LineTo
-  slot: HTMLElement | null; onSound(): void; children?: ReactNode
+  slot: HTMLElement | null; onSound(): void; replay?: { path: ReactNode; button: ReactNode }
 }) {
   // A wrong move or a replay on the board isn't the position in question.
-  const { view, nav } = useLookBack(line, board.props.fen)
+  const { view, back, path, nav } = useLookBack(line, board.props.fen)
   const fen = view?.board.fen ?? position
   return (
     <div className="position-diagram" onPointerDownCapture={onSound} onKeyDownCapture={onSound}>
@@ -74,10 +69,7 @@ export function PositionDiagram({ area, fen: position, color, label, board, line
           {view ? cloneElement(board, { ...view.board, arrows: board.props.arrows && [] }) : board}
         </div>
       </EvalFrame>
-      <div className="drill-path">
-        {view ? <span aria-live="polite">{view.label}</span> : children}
-        {nav}
-      </div>
+      <LineRow nav={<>{!back && replay?.button}{nav}</>}>{!back && replay?.path || path}</LineRow>
       <BoardEngine area={area} fen={fen} slot={slot} />
     </div>
   )
@@ -92,12 +84,12 @@ function ArrowSwitch({ on, onToggle }: { on: boolean; onToggle(): void }) {
 }
 
 /**
- * The card beside the board: the position's tools with the arrows switch, the feedback on your
- * move, the move field (Play again once your move stands), then the details (`children`).
+ * The card beside the board: the position's `tools`, if it has any, the feedback on your move with
+ * the arrows switch, the move field (Play again once your move stands), then the details (`children`).
  */
 export function PositionCard({ className, tools, arrows, feedback, done, doneNote, onReplay, entry, fen, busy, onPlay, children }: {
   className?: string
-  tools: ReactNode
+  tools?: ReactNode
   /** The arrows switch, shown while your move isn't on the board. */
   arrows?: { on: boolean; onToggle(): void }
   feedback: ReactNode
@@ -113,11 +105,11 @@ export function PositionCard({ className, tools, arrows, feedback, done, doneNot
 }) {
   return (
     <section className={'card study-panel departure-info' + (className ? ' ' + className : '')}>
-      <div className="position-tools">
-        {tools}
+      {tools}
+      <div className="position-head">
+        <div className="analysis-feedback" aria-live="polite">{feedback}</div>
         {arrows && !busy && <ArrowSwitch on={arrows.on} onToggle={arrows.onToggle} />}
       </div>
-      <div className="analysis-feedback" aria-live="polite">{feedback}</div>
       {done ? (
         <>
           {doneNote}
@@ -238,15 +230,12 @@ export function quizSequence<T>(items: readonly T[], order: readonly string[], k
 }
 
 /** The latest turns at the position on the board, newest first, one row each (`children`). */
-export function RecentEncounters({ className, count, headingRef, label, children }: {
-  className?: string; count: number; headingRef?: Ref<HTMLHeadingElement>; label: string; children: ReactNode
+export function RecentEncounters({ className, count, label, children }: {
+  className?: string; count: number; label: string; children: ReactNode
 }) {
   return (
     <section className={'card checked-games' + (className ? ' ' + className : '')}>
-      <div className="game-summary">
-        <h2 ref={headingRef} tabIndex={-1}>Recent encounters ({count})</h2>
-        <span className="muted small">Newest first</span>
-      </div>
+      <h2>Recent encounters ({count})</h2>
       <div className="game-rows" role="group" aria-label={label} onClick={(e) => {
         const row = (e.target as Element).closest('button')
         if (row) releaseFocus(row)

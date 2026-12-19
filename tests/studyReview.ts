@@ -11,7 +11,6 @@
 
 import { Chess } from 'chess.js'
 import type { Exercise } from '../src/practice/deck'
-import { sessionChoices } from '../src/practice/session'
 import { summarize, type MoveCard, type Progress } from '../src/practice/srs'
 import { uciOf } from '../src/repertoire'
 import { slotKey } from '../src/storage/keys'
@@ -174,14 +173,12 @@ async function run() {
     location.hash = routeOf(color)
     await waitFor(onOverview, 'The repertoire page did not open')
   }
-  /** Starts the first session the page offers, which must be a review of `expected`. */
-  async function startReview(color: 'w' | 'b', progress: Progress) {
-    const [first] = sessionChoices(decks[color], progress, Date.now())
-    check(first?.session.mode === 'review', 'No review to start')
-    const start = await waitFor(() => findButton(first.label + ' →'), 'Missing ' + first.label)
-    start.click()
+  /** Learn opens with the moves due. */
+  async function startReview(_color: 'w' | 'b', progress: Progress) {
+    const due = Object.values(progress).filter((card) => card.due <= Date.now()).length
+    check(due, 'Nothing is due')
     await waitFor(questionReady, 'The review did not start')
-    return first.label
+    return `${due} due`
   }
   const stored = (color: 'w' | 'b') => slots.readProgress(kv, slotOf(color))
   async function storedStage(color: 'w' | 'b', key: string, stage: number, what: string) {

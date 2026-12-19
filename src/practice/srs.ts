@@ -7,7 +7,7 @@
 // depth settings, and to a new version of the same file.
 
 import type { PNode, RNode } from '../repertoire'
-import type { Exercise } from './deck'
+import type { Exercise, LearnOrder } from './deck'
 
 export interface MoveCard {
   /** Rung on the ladder: 0 = just learned or just missed (asked again soon), 1… = recalled. */
@@ -27,10 +27,10 @@ export type Progress = Record<string, MoveCard>
 
 /** Orders due cards: moves just shown or missed (stage zero), then by due date. */
 export const byUrgency = (a: MoveCard, b: MoveCard) => Number(b.stage === 0) - Number(a.stage === 0) || a.due - b.due
-/** Orders known cards: the lowest rung, then the one not asked for longest. */
-export const weakestFirst = (a: MoveCard, b: MoveCard) => a.stage - b.stage || a.last - b.last
 
 export interface ScheduleSettings {
+  /** The order in which Learn goes through the new moves. Line by line when missing. */
+  learnOrder?: LearnOrder
   /** Intervening questions before retrying a miss or a guided move. */
   retryGap?: number
   shownGap?: number
@@ -44,14 +44,20 @@ function validGap(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isInteger(value) && value >= 0 && value <= MAX_RETRY_GAP ? value : fallback
 }
 
-const HOUR = 3_600_000
-
-/** Waiting time after a correct, due answer at each rung: 4 h, 1 d, 3 d, 1 w, 2 w, 1 mo, 3 mo, 6 mo. */
-export const INTERVALS = [4, 24, 72, 168, 336, 720, 2160, 4320].map((h) => h * HOUR)
+/** Days to wait after a correct, due answer at each rung. */
+export const INTERVALS = [1, 3, 7, 14, 30, 90, 180]
 export const MAX_STAGE = INTERVALS.length
 
-const wait = (stage: number, pace: ScheduleSettings['reviewPace']) =>
-  INTERVALS[stage - 1] * (pace === 'frequent' ? 0.5 : pace === 'relaxed' ? 2 : 1)
+/** The wait at a rung, in days. `part`: of the usual one. */
+const wait = (stage: number, pace: ScheduleSettings['reviewPace'], part = 1) =>
+  Math.max(1, Math.round(INTERVALS[stage - 1] * part * (pace === 'frequent' ? 0.5 : pace === 'relaxed' ? 2 : 1)))
+
+/** Moves come back on a day, never at an hour. Days start at 4 am: a late evening still counts as the day before. */
+export function inDays(days: number, now: number): number {
+  const day = new Date(now)
+  day.setHours(day.getHours() - 4)
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + days, 4).getTime()
+}
 
 /** A card's key: the position (without move counters) and your move there. */
 export function cardKey(from: PNode, move: RNode): string {
@@ -59,7 +65,7 @@ export function cardKey(from: PNode, move: RNode): string {
 }
 
 /**
- * `learned`: a new move, shown before you played it.
+ * `learned`: shown before you played it, as a new move is.
  * `right`: played from memory, first try, no hint.
  * `wrong`: a wrong move, or a hint was needed.
  */
@@ -76,12 +82,13 @@ export function answer(
     const missed = { stage: 0, due: now, right: card?.right ?? 0, wrong: (card?.wrong ?? 0) + 1, last: now }
     return confusedWith ? { ...missed, confusedWith } : missed
   }
-  if (!card && outcome === 'learned') return { stage: 0, due: now, right: 0, wrong: 0, last: now }
+  // Playing a move you were shown isn't remembering it: it stays due.
+  if (outcome === 'learned') return card ? { ...card, last: now } : { stage: 0, due: now, right: 0, wrong: 0, last: now }
   if (card && card.due > now) return { ...card, right: card.right + 1, last: now } // early: no promotion
   const stage = Math.min((card?.stage ?? 0) + 1, MAX_STAGE)
   return {
     stage,
-    due: now + wait(stage, settings.reviewPace),
+    due: inDays(wait(stage, settings.reviewPace), now),
     right: (card?.right ?? 0) + 1,
     wrong: card?.wrong ?? 0,
     last: now,
@@ -90,12 +97,12 @@ export function answer(
 
 /** A move your games show you know starts at the one-month rung, as if you had recalled it before.
  * Moves marked together come back over some three to five weeks, not all on one day. */
-const KNOWN_STAGE = 6
+const KNOWN_STAGE = 5
 
 function knownCard({ card, at, reviewPace }: Answer): MoveCard {
   let spread = 0
   for (let i = 0; i < card.length; i++) spread = (spread * 31 + card.charCodeAt(i)) % 101
-  return { stage: KNOWN_STAGE, due: at + Math.round(wait(KNOWN_STAGE, reviewPace) * (0.8 + spread * 0.004)), right: 0, wrong: 0, last: at }
+  return { stage: KNOWN_STAGE, due: inDays(wait(KNOWN_STAGE, reviewPace, 0.8 + spread * 0.004), at), right: 0, wrong: 0, last: at }
 }
 
 /** Learned from your games, and not asked since. No answer leaves a card like that. */
@@ -175,35 +182,25 @@ export function questionsBeforeRetry(
 
 /**
  * Pick a single decision. `recent` is newest first. By default leave two questions
- * after a miss and three after a demonstration. Shorten the gap for small decks.
- * A clean recall is already spaced by the card's due date.
+ * after a miss and three after a demonstration, as long as there is something else to ask.
  */
 export function pickNext(
   deck: Exercise[],
   progress: Progress,
   now: number,
   recent: Attempt[] = [],
-  extra = false,
   settings: ScheduleSettings = {},
 ): Exercise | null {
   let review: Exercise | null = null
   let fresh: Exercise | null = null
   let waiting: Exercise | null = null
   let waitingGap = -1
-  let weakest: Exercise | null = null
   const previous = recent[0]?.item
   const gaps = questionGaps(settings)
-  // Avoid cycling through the same few known moves when spacing a longer retry.
-  const avoidCount = Math.min(Math.max(gaps.wrong, gaps.learned, gaps.right), deck.length - 1)
-  const avoid = new Set(recent.slice(0, avoidCount).map((a) => a.item.key))
 
   for (const item of deck) {
     const card = progress[item.key]
-    if (card && card.due > now) {
-      if (avoid.has(item.key)) continue
-      if (!weakest || weakestFirst(card, progress[weakest.key]) < 0) weakest = item
-      continue
-    }
+    if (card && card.due > now) continue
 
     const gap = recent.findIndex((a) => a.item.key === item.key)
     if (gap >= 0 && gap < gaps[recent[gap].outcome]) {
@@ -218,18 +215,14 @@ export function pickNext(
       // Re-test recent misses as soon as the gap is up. Otherwise respect the due date.
       if (!review || byUrgency(card, progress[review.key]) < 0) review = item
     } else if (!item.prerequisite || progress[item.prerequisite]) {
-      // The deck is shallowest first. At the same depth, vary the reply we face.
-      if (!fresh || (fresh.ply === item.ply && fresh.branch === previous?.branch && item.branch !== previous.branch)) {
+      // The deck is in the order to learn it. Move by move, vary the reply we face at the same depth.
+      if (!fresh || (settings.learnOrder === 'moves' && fresh.ply === item.ply &&
+        fresh.branch === previous?.branch && item.branch !== previous.branch)) {
         fresh = item
       }
     }
   }
-
-  if (review || fresh) return review ?? fresh
-  // Near the end of a session, mix in weak known moves so the last difficult
-  // question still tests recall. Early correct answers don't advance their dates.
-  if (waiting) return weakest ?? waiting
-  return extra ? weakest : null
+  return review ?? fresh ?? waiting
 }
 
 /** Older backups contain line counts. The next practice save replaces them with move due dates. */

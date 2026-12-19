@@ -9,6 +9,9 @@ import type { Color } from '../pgn/types'
 import { moveChapters, type PNode, type Repertoire, type RNode } from '../repertoire'
 import { cardKey } from './srs'
 
+/** How often you were to move in each position, by its key, and played each move there, by its card. */
+export type Met = ReadonlyMap<string, number>
+
 export interface LineOptions {
   /** The side you play. */
   color: Color
@@ -16,6 +19,8 @@ export interface LineOptions {
   maxMove: number | null
   /** Only moves that appear in these chapters (game indices); null for all. */
   chapters: number[] | null
+  /** Follow the moves you meet most first, instead of in the order of the file. */
+  met?: Met
 }
 
 export interface PracticeLine {
@@ -54,12 +59,24 @@ export function practiceLine(
   return { start, moves, mine, cards, joins, chapter }
 }
 
-export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
-  const chapterSet = opts.chapters ? new Set(opts.chapters) : null
-  const allowed = (m: RNode) =>
+/** The moves of a position that the options leave. */
+export function movesIn({ maxMove, chapters }: Pick<LineOptions, 'maxMove' | 'chapters'>) {
+  const chapterSet = chapters ? new Set(chapters) : null
+  return (position: PNode) => position.moves.filter((m) =>
     m.enabled && !!m.from && // a null move can't be played on the board
-    (opts.maxMove == null || m.moveNo <= opts.maxMove) &&
-    (!chapterSet || moveChapters(m).some((c) => chapterSet.has(c)))
+    (maxMove == null || m.moveNo <= maxMove) &&
+    (!chapterSet || moveChapters(m).some((c) => chapterSet.has(c))))
+}
+
+export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
+  const { met, color } = opts
+  const chapterSet = opts.chapters ? new Set(opts.chapters) : null
+  const inScope = movesIn(opts)
+  const times = (m: RNode) => met?.get(m.color === color ? cardKey(m.parent!.pos, m) : m.pos.key) ?? 0
+  const movesFrom = (position: PNode) => {
+    const moves = inScope(position)
+    return met ? moves.sort((a, b) => times(b) - times(a)) : moves
+  }
 
   const found: PracticeLine[] = []
   const ids = new Set<string>()
@@ -85,7 +102,7 @@ export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
     if (expanded.has(start)) continue
     expanded.add(start)
     const path: RNode[] = []
-    const stack: { next: RNode[]; i: number }[] = [{ next: start.moves.filter(allowed), i: 0 }]
+    const stack: { next: RNode[]; i: number }[] = [{ next: movesFrom(start), i: 0 }]
     while (stack.length) {
       const frame = stack[stack.length - 1]
       if (frame.i >= frame.next.length) {
@@ -96,7 +113,7 @@ export function buildLines(rep: Repertoire, opts: LineOptions): PracticeLine[] {
       const m = frame.next[frame.i++]
       path.push(m)
       const joins = expanded.has(m.pos)
-      const next = joins ? [] : m.pos.moves.filter(allowed)
+      const next = joins ? [] : movesFrom(m.pos)
       expanded.add(m.pos)
       if (next.length) stack.push({ next, i: 0 })
       else {

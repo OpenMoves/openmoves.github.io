@@ -11,7 +11,7 @@ import { Continuation } from './Continuation'
 import { QuizTurn, type QuizVerdict } from './GameQuiz'
 import { AnalysisTurn } from './Trainer'
 import type { DepartureGroup, YourTurn } from './departures'
-import { dateRange, gameDay, PositionCard, PositionDiagram, RankingCard, showRow, usePositionKeys } from './reviewParts'
+import { gameDay, PositionCard, PositionDiagram, RankingCard, showRow, usePositionKeys } from './reviewParts'
 import { PositionNav } from '../ui/PositionNav'
 import { unlockFor } from './sound'
 
@@ -31,7 +31,6 @@ interface Props {
   /** Warnings and errors, shown below the board and above the list. */
   notices?: ReactNode
   onSelect(group: DepartureGroup): void
-  onMatches(): void
   onView(move: RNode): void
   onPractice(): void
 }
@@ -45,7 +44,7 @@ function positionLabel({ result }: YourTurn, hideLine = false) {
 /** My deviations: the positions where you left your repertoire, judged by your repertoire. */
 export function DepartureBoard({
   groups, encounterLimit, index, anchor, loading, color, settings, practicing, quiz, detail, score, children,
-  notices, onSelect, onMatches, onView, onPractice,
+  notices, onSelect, onView, onPractice,
 }: Props) {
   const panel = useRef<HTMLElement>(null)
   const active = useRef<HTMLButtonElement>(null)
@@ -60,7 +59,6 @@ export function DepartureBoard({
   const group = groups[index] ?? anchor
   const turn = detail ?? anchor.games[0]
   const { result } = turn
-  const visits = group.encounters
   const last = index === groups.length - 1
 
   useLayoutEffect(() => showRow(active.current, true), [group.key, index, practicing])
@@ -99,22 +97,9 @@ export function DepartureBoard({
   const judge = (move: Move): QuizVerdict => prepared.some((reply) => uciOf(reply) === move.lan) ? { status: 'right' }
     : { status: 'wrong', note: <>In your repertoire · <strong>{prepared.map((reply) => reply.san).join(' or ')}</strong></> }
 
-  const toolbar = (
+  const toolbar = (practicing || retired) && (
     <>
-      <div className="game-summary">
-        <span className="badge reason-new">Unscored</span>
-        {practicing ? (
-          <button className="link" onClick={() => window.history.back()}>Return to results</button>
-        ) : !retired && (
-          <button
-            className="link"
-            onClick={onMatches}
-            aria-label={'Show ' + plural(visits.length, 'encounter') + ', ' + plural(group.games.length, 'deviation')}
-          >
-            {plural(group.games.length, 'deviation') + ' in ' + plural(visits.length, 'encounter')} ↓
-          </button>
-        )}
-      </div>
+      {practicing && <button className="link" onClick={() => window.history.back()}>← Return to results</button>}
       {retired && <p role="status" className="muted">
         No longer flagged. {encounterLimit === 1 ? 'Your latest move here was in prep.'
           : `Your last ${encounterLimit} moves here were in prep.`}
@@ -135,6 +120,7 @@ export function DepartureBoard({
       {children || (
         <>
           <PositionNav label={retired ? 'Unranked' : `Position ${index + 1} of ${groups.length}`} positionKey={group.key}
+            done={index + 1} total={groups.length}
             onPrev={index > 0 ? () => select(index - 1) : undefined} onNext={last ? undefined : () => select(index + 1)} />
           {quiz ? (
             <QuizTurn
@@ -143,7 +129,6 @@ export function DepartureBoard({
               line={line}
               color={color}
               judge={judge}
-              unscored
               settings={settings}
               loading={loading}
               last={last}
@@ -169,7 +154,7 @@ export function DepartureBoard({
               if (!detail) select(index + 1)
             }}
           >
-            {({ board, fen, path, feedback, busy, done, continuation, play }) => continuation ? (
+            {({ board, fen, replay: replayed, feedback, busy, done, continuation, play }) => continuation ? (
               <Continuation
                 start={continuation}
                 line={line}
@@ -189,9 +174,7 @@ export function DepartureBoard({
               <>
                 <PositionDiagram area={practicing ? 'drill' : 'analysis'} fen={fen} color={color} slot={engineSlot} onSound={sound}
                   label={`${retired ? 'Unranked' : 'Position ' + (index + 1)}, ${sideName(color)} to move · ${positionLabel(turn)}`}
-                  board={board} line={line}>
-                  {practicing && path}
-                </PositionDiagram>
+                  board={board} line={line} replay={practicing ? replayed : undefined} />
                 <PositionCard tools={toolbar} feedback={feedback} done={done} doneNote={<p className="muted">End of saved line.</p>}
                   onReplay={replay} entry={entry} fen={result.position.fen} busy={busy}
                   arrows={practicing ? undefined : { on: arrowsVisible, onToggle: () => setArrowsVisible(!arrowsVisible) }}
@@ -203,15 +186,12 @@ export function DepartureBoard({
                   {!practicing && (
                     <>
                       {score || (!retired && (
-                        <>
-                          <p className="muted">{positionLabel(turn)} · {dateRange(visits)}</p>
-                          <div className="departure-moves">
-                            <span>Off prep</span>
-                            {group.moves.map(({ san, count }) => (
-                              <strong key={san} className="off-prep">{moveText({ ...played, san })} <span className="muted">×{count}</span></strong>
-                            ))}
-                          </div>
-                        </>
+                        <div className="departure-moves">
+                          <span>Off prep</span>
+                          {group.moves.map(({ san, count }) => (
+                            <strong key={san} className="off-prep">{moveText({ ...played, san })} <span className="muted">×{count}</span></strong>
+                          ))}
+                        </div>
                       ))}
                       <div className="departure-moves prepared">
                         <span>Prepared</span>

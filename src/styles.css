@@ -607,8 +607,11 @@ kbd {
 .board-col {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 0.75rem;
   min-width: 0;
+}
+.board-col > .line-row {
+  margin-top: 0;
 }
 /* A swipe from an empty square still scrolls down to the moves. */
 .review .training-board cg-board {
@@ -616,37 +619,40 @@ kbd {
 }
 
 /* Reduce's line. The moves to a position with a choice stand out. */
-.pathbar {
-  margin-left: -0.2rem;
-}
-.pathbar span.move {
-  display: inline-block;
-  cursor: default;
-}
-.pathbar .choice:not([aria-current]) {
+.move.choice:not([aria-current]) {
   color: var(--text);
 }
-.pathbar .choice {
+.move.choice {
   font-weight: 600;
 }
 
-/* Under every board: the line that led there, and ‹ › to step through it. */
-.line-row,
-.drill-path {
+/* Under every board: the moves that led there, and ‹ › to step through them. */
+.line-row {
   display: flex;
-  justify-content: space-between;
   align-items: baseline;
   gap: 0.5rem;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.7;
 }
-.position-diagram > .line-row,
-.drill-path {
-  margin-top: 0.8rem;
+.line-path {
+  flex: 1;
+  max-height: 4.8rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+/* The text starts in line with the board, not the button around it. */
+.line-path:has(.move) {
+  margin-left: -0.2rem;
+}
+.line-row > .link {
+  flex: none;
 }
 .line-nav {
   display: flex;
   flex: none;
   gap: 0.3rem;
-  margin-left: auto;
 }
 .line-nav button {
   font-size: 1.15rem;
@@ -889,8 +895,27 @@ kbd {
 }
 
 .outline {
+  container-type: inline-size;
   padding: 0;
   overflow: hidden;
+}
+/* The whole title row folds the list. The link to the next unreviewed position goes on top of it, before its arrow. */
+.outline-top {
+  display: grid;
+  align-items: center;
+}
+.outline-top > * {
+  grid-area: 1 / 1;
+}
+.outline-next {
+  justify-self: end;
+  margin-right: 2.3rem;
+}
+/* Too narrow for both. How many there are is also under the board. */
+@container (max-width: 300px) {
+  .outline-head .muted {
+    display: none;
+  }
 }
 .ol-scroll {
   max-height: 22rem;
@@ -1090,9 +1115,10 @@ kbd {
 /* ---- practice ------------------------------------------------------------------------ */
 
 .setup-head {
+  container-type: inline-size;
   display: flex;
   align-items: center;
-  gap: 0.9rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
   padding-top: 0.75rem;
 }
@@ -1106,6 +1132,21 @@ kbd {
   font-size: clamp(1.5rem, 3vw, 1.9rem);
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
+}
+/* What a mode shows, or in which order, is a switch under it. */
+.setup-head > :is(.wide-switch, p) {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.wide-switch .mantine-SegmentedControl-label {
+  padding-inline: 0.35rem;
+}
+/* Three names fit the narrowest column too. */
+@container (max-width: 300px) {
+  .wide-switch .mantine-SegmentedControl-label {
+    padding-inline: 0.1rem;
+    font-size: 0.78rem;
+  }
 }
 .unsaved {
   color: var(--muted);
@@ -1194,11 +1235,6 @@ kbd {
 .chapter-list .mantine-Checkbox-labelWrapper {
   flex: 1;
 }
-.chapter-list .mantine-Checkbox-label {
-  padding-block: 0.3rem;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
 .chapter-list > :not(.chapter-all, :has(:checked)) {
   color: var(--muted);
 }
@@ -1243,7 +1279,7 @@ kbd {
   display: none;
 }
 .departure-board {
-  gap: 0.7rem;
+  gap: 0.75rem;
 }
 .departure-board > * {
   min-width: 0;
@@ -1260,19 +1296,16 @@ kbd {
 .position-diagram {
   grid-area: diagram;
 }
-.position-nav {
+.departure-board > .nav {
   grid-area: nav;
+}
+.position-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.35rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
-}
-.game-summary-card {
-  display: flex;
-  flex-flow: row wrap;
-  align-items: center;
 }
 .position-dates span:last-child {
   white-space: nowrap;
@@ -1302,16 +1335,6 @@ kbd {
   align-items: center;
   gap: 0.45rem;
 }
-.game-summary-card > * {
-  min-width: 0;
-  max-width: 100%;
-}
-.game-summary-card details[open] {
-  flex-basis: 100%;
-}
-.game-results .game-summary-card p + p {
-  margin-top: 0;
-}
 .game-score {
   max-height: 15rem;
   line-height: 1.9;
@@ -1326,33 +1349,29 @@ kbd {
   grid-area: info;
   gap: 0.65rem;
 }
-.position-tools, .continuation-actions {
+.continuation-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.45rem 0.9rem;
 }
-.position-tools > .game-summary {
-  flex: 1 1 auto;
-  justify-content: flex-start;
-  gap: 0.35rem 0.75rem;
+/* What to do, or how your move was, with the arrows switch at its right. */
+.position-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
 }
-.position-tools .arrow-switch {
+.position-head > .analysis-feedback {
+  flex: 1;
+  min-width: 0;
+}
+.position-head .arrow-switch {
   padding: 0.2rem 0.55rem;
   border-radius: 0.4rem;
   color: var(--muted);
 }
-.position-tools .arrow-switch[aria-pressed="true"] {
+.position-head .arrow-switch[aria-pressed="true"] {
   color: var(--accent-strong);
-}
-.departure-info .move-keyboard summary {
-  width: fit-content;
-  padding-block: 0.35rem;
-  color: var(--accent-strong);
-  font-weight: 550;
-}
-.move-keyboard .analysis-move {
-  margin-block: 0.35rem;
 }
 .analysis-move {
   display: grid;
@@ -1387,7 +1406,7 @@ kbd {
   color: var(--muted);
 }
 /* The colors of the arrows on the board. */
-.departure-moves .off-prep {
+.departure-moves .off-prep, .game-row .off-prep {
   color: var(--danger);
 }
 .departure-moves strong span {
@@ -1397,7 +1416,7 @@ kbd {
   margin: 0.2rem 0 0.7rem;
 }
 
-.position-ranking .game-summary, .checked-games .game-summary {
+.position-ranking .game-summary, .checked-games h2 {
   margin-bottom: 0.65rem;
 }
 .position-ranking .game-row {
@@ -1419,10 +1438,6 @@ kbd {
   min-height: 2.75rem;
 }
 @media (max-width: 800px) {
-  .games-hub .setup-head {
-    padding: 0;
-    gap: 0.35rem;
-  }
   .games-hub .position-ranking {
     padding: 0.5rem 0.7rem;
   }
@@ -1711,24 +1726,6 @@ button.game-row[aria-pressed='true'] {
 .comparison-task dd {
   margin: 0;
 }
-.pathbar,
-.drill-path {
-  line-height: 1.7;
-  color: var(--muted);
-  font-size: 0.92rem;
-}
-.drill-path span {
-  overflow: auto;
-  max-height: 4.8rem;
-  overflow-wrap: anywhere;
-}
-.drill-path .link {
-  flex: none;
-}
-/* The text starts in line with the board, not the button around it. */
-.drill-path > span:has(> .move) {
-  margin-left: -0.2rem;
-}
 /* Study's left column, or the cards after the question on smaller screens. */
 .study-side {
   display: grid;
@@ -1883,10 +1880,7 @@ input[type='range'] {
     gap: 0.55rem;
     min-height: 0;
   }
-  .drill-path {
-    margin-top: 0.35rem;
-  }
-  .drill-path span {
+  .line-path {
     max-height: 3.15rem;
   }
 }

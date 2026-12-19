@@ -1,5 +1,5 @@
-// A Study repertoire, in two modes: Learn (the moves due, then new ones, in sessions on the
-// board) and Practice (a random quiz on the same selection).
+// A Study repertoire, in two modes: Learn (the moves due, then new ones) and Practice (an unscored
+// quiz on the same selection).
 
 import { Button } from '@mantine/core'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -14,17 +14,16 @@ import {
 } from '../storage/slots'
 import { confirm } from '../ui/dialogs'
 import { Foldable } from '../ui/Foldable'
-import { plural, sideName, timeAgo } from '../ui/format'
+import { onDay, plural, sideName } from '../ui/format'
+import { Segments } from '../ui/ModeSwitch'
 import { ProgressCounts } from '../ui/ProgressCounts'
 import { Tip } from '../ui/Tip'
 import { whenLeaving } from '../ui/whenLeaving'
-import { buildDeck, atDepth, type Exercise } from './deck'
+import { buildDeck, atDepth, type Exercise, type LearnOrder } from './deck'
 import { TrainingControls } from './TrainingControls'
 import { PracticeQuiz } from './PracticeQuiz'
+import { RandomLines } from './RandomLines'
 import { SavedGames, useSavedGames } from './SavedGames'
-import { StudyEnd, StudyPage } from './StudyParts'
-import { sessionChoices, stillToAsk, type Session } from './session'
-import { unlockFor } from './sound'
 import { buildLines } from './lines'
 import { applyAnswers, countMoves, fromGames, summarize, type Answer, type Outcome, type Progress } from './srs'
 import { Trainer } from './Trainer'
@@ -45,11 +44,9 @@ function serial() {
   }
 }
 
-/** What Learn opens with: the moves due, then new ones. With neither, its end screen. */
-function nextSession(deck: Exercise[], progress: Progress): Session | null {
-  const first = sessionChoices(deck, progress, Date.now())[0]?.session
-  return first && first.mode !== 'extra' ? first : null
-}
+const ORDERS: readonly (readonly [LearnOrder, string])[] = [
+  ['lines', 'Line by line'], ['common', 'Most common'], ['moves', 'Move by move'],
+]
 
 interface Props {
   guard: Guard
@@ -64,6 +61,7 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
   const { rep } = doc
   const { quiz } = useRoute()
   const wasQuiz = useRef(false)
+  const yourGames = useRef<HTMLDetailsElement>(null)
   const [settings, setSettings] = useState<PracticeSettings>(doc.settings)
   const [progress, setProgress] = useState<Progress>(doc.progress)
   const [saveFailed, setSaveFailed] = useState(false)
@@ -71,39 +69,32 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
   const [conflict, setConflict] = useState('')
   /** Progress was reset in another tab since this page read it. */
   const [resetElsewhere, setResetElsewhere] = useState('')
-  const [notice, setNotice] = useState<string>()
+  /** Starts Learn over, after a reset. */
+  const [started, setStarted] = useState(0)
   // The defaults for new repertoires as this page last read or saved them.
   const [defaultsSeen] = useState<SeenDefaults>(() => ({ value: doc.defaults }))
-  // Changing depth only filters the existing deck. No parsing or rebuilding paths mid-session.
+  const games = useSavedGames()
+  const { known, met: counted, reading: countingGames } = useKnownMoves(doc, color, games)
+  const order = settings.learnOrder ?? 'lines'
+  const met = order === 'common' ? counted : undefined
+  // Without games there is nothing to count: the lines come in the order of the file.
+  const noGames = order === 'common' && !games.reading && !games.sources.length
+  useEffect(() => {
+    if (noGames && yourGames.current) yourGames.current.open = true
+  }, [noGames])
+  // Changing depth only filters the existing deck. No parsing or rebuilding paths along the way.
   const all = useMemo(() => {
-    const lines = buildLines(rep, { color, maxMove: null, chapters: settings.chapters })
-    return buildDeck(lines, settings.chapters)
-  }, [rep, color, settings.chapters])
+    const lines = buildLines(rep, { color, maxMove: null, chapters: settings.chapters, met })
+    return buildDeck(lines, settings.chapters, order, met)
+  }, [rep, color, settings.chapters, order, met])
   const deck = useMemo(() => atDepth(all, settings.maxMove), [all, settings.maxMove])
   const deepest = useMemo(() => all.reduce((n, item) => Math.max(n, item.move.moveNo), 1), [all])
-  const later = useMemo(() => stillToAsk(deck, progress, Date.now()), [deck, progress])
-  const [running, setRunning] = useState<{ session: Session; id: number } | null>(() => {
-    const session = quiz ? null : nextSession(deck, progress)
-    return session && { session, id: 1 }
-  })
-
-  const run = (session: Session | null) => {
-    setNotice(undefined)
-    setRunning((prev) => session && { session, id: (prev?.id ?? 0) + 1 })
-  }
-  const start = (session: Session) => {
-    unlockFor(settings)
-    run(session)
-  }
 
   // Practice has its own address, so Back returns to Learn.
   useLayoutEffect(() => {
-    if (quiz) {
-      setRunning(null)
-      setNotice(undefined)
-      window.scrollTo(0, 0)
-    } else if (wasQuiz.current) {
-      run(nextSession(deck, progress))
+    // The move list and expanded settings can be several screens below the board.
+    window.scrollTo(0, 0)
+    if (!quiz && wasQuiz.current) {
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.study-side .game-mode input:checked')?.focus())
     }
     wasQuiz.current = !!quiz
@@ -113,10 +104,6 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
     window.history.replaceState({ ...(window.history.state ?? {}), [FROM_STUDY]: true }, '')
   }
 
-  // The move list and expanded settings can be several screens below the board.
-  useLayoutEffect(() => {
-    window.scrollTo(0, 0)
-  }, [running])
   const noChapters = settings.chapters?.length === 0
 
   // A write may still be in flight even when the debounce queue is empty.
@@ -154,7 +141,6 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
   const selectionEdited = useRef(false)
   const changeSettings = (next: PracticeSettings) => {
     if (next.maxMove !== settings.maxMove || next.chapters !== settings.chapters) selectionEdited.current = true
-    setNotice(undefined)
     setSettings(next)
   }
   const pending = useRef<{ progress: Progress; deck: Exercise[] } | null>(null)
@@ -253,8 +239,6 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
   const record = (card: string, outcome: Outcome, confusedWith?: string) => give([{ card, outcome, confusedWith }])
 
   // New moves that you already play in your games skip learning.
-  const games = useSavedGames()
-  const known = useKnownMoves(doc, color, games)
   const played = useMemo(() => known ? deck.flatMap(({ key }) => !progress[key] && known.has(key) ? [key] : []) : [],
     [known, deck, progress])
   const learnFromGames = settings.learnFromGames !== false
@@ -291,7 +275,7 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
       })
       setResetElsewhere('')
       setProgress({})
-      run(nextSession(deck, {}))
+      setStarted(started + 1)
     } catch (error) {
       answers.current.unshift(...unsaved)
       pending.current ??= queued
@@ -300,14 +284,18 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
   }
 
   if (quiz) {
+    const Quiz = settings.quiz === 'lines' ? RandomLines : PracticeQuiz
     return (
-      <PracticeQuiz
+      <Quiz
         key={`${settings.maxMove}|${settings.chapters?.join(',') ?? 'all'}`}
         color={color}
         doc={doc}
         deck={deck}
         settings={settings}
         saveFailed={saveFailed}
+        ways={<Segments wide label="What to practice" value={settings.quiz ?? 'positions'}
+          options={[['positions', 'Random positions'], ['lines', 'Random lines']]}
+          onChange={(quiz) => changeSettings({ ...settings, quiz })} />}
         onSettings={changeSettings}
         onReduce={reducePosition}
         onExit={() => {
@@ -320,27 +308,28 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
   const now = Date.now()
   const counts = countMoves(summarize(deck, progress, now), now)
   const learned = deck.filter(({ key }) => fromGames(progress[key])).length
-  const choices = sessionChoices(deck, progress, now)
-  const mode = running?.session.mode
-  /** A button for each kind of session this selection has, one of them highlighted. */
-  const startButtons = (highlight?: Session['mode']) => choices.map(({ session, label }) => (
-    <Button variant={session.mode === highlight ? 'filled' : 'default'} key={session.mode} onClick={() => start(session)}>
-      {label} →
-    </Button>
-  ))
+  const hold = order === 'common' && countingGames
+  const ways = (
+    <>
+      <Tip label="Order of new moves">
+        <strong>Line by line</strong>: one line to its end, then from memory, then the next line.{' '}
+        <strong>Most common</strong>: the same, but the lines you meet most in your games come first.{' '}
+        <strong>Move by move</strong>: your next move against every reply, then one move deeper.
+      </Tip>
+      <Segments wide label="Order of new moves" value={order} options={ORDERS}
+        onChange={(learnOrder) => changeSettings({ ...settings, learnOrder })} />
+      {noGames && <p className="small muted">Add your account in Your games to start with the lines you meet most.</p>}
+    </>
+  )
   const cards = (
     <>
       <section className="card drill-stats">
         <h2>Progress</h2>
-        <ProgressCounts live={!running} parts={[
+        <ProgressCounts live={!counts.due && !counts.fresh} parts={[
           { n: counts.due, label: 'due', tone: 'due' },
           { n: counts.fresh, label: 'new' },
           { n: counts.learned, label: 'up to date', tone: 'learned' },
         ]} />
-        {/* During a session, only when there is another kind to switch to. */}
-        {running && choices.some(({ session }) => session.mode !== mode) && (
-          <div className="row-actions session-actions">{startButtons(mode)}</div>
-        )}
         {(learned > 0 || (!learnFromGames && played.length > 0)) && (
           <p className="small muted" role="status">
             {learned ? `${plural(learned, 'move')} learned from your games` : `${plural(played.length, 'move')} you already play`}
@@ -367,7 +356,7 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
           />
         </div>
       </Foldable>
-      <details className="card live-settings your-games">
+      <details className="card live-settings your-games" ref={yourGames}>
         <summary>Your games</summary>
         <p className="small muted">
           Moves you often play count as learned.{' '}
@@ -381,51 +370,45 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
       </details>
     </>
   )
-  if (running) {
-    return (
-      <Trainer
-        color={color}
-        doc={doc}
-        deck={deck}
-        onSettings={changeSettings}
-        progress={progress}
-        settings={settings}
-        key={running.id}
-        session={running.session}
-        onAnswer={record}
-        onSave={saveBeforeLeaving}
-        onReduce={reducePosition}
-        onExit={(message) => {
-          flush()
-          setNotice(noChapters ? undefined : message)
-          setRunning(null)
-        }}
-        onPractice={() => {
-          flush()
-          openQuiz()
-        }}
-      >
-        {cards}
-      </Trainer>
-    )
-  }
+  const done = counts.total > 0
   return (
-    <StudyPage doc={doc} settings={settings} onSettings={changeSettings} onMode={openQuiz} cards={cards}>
-      <StudyEnd area="practice" color={color} settings={settings} rep={rep} later={later}>
-        <h2 id="quiz-end-title" tabIndex={-1} ref={focusHeading}>
-          {notice ? 'Session finished' : counts.total ? 'Nothing due right now' : 'No moves to study'}
-        </h2>
-        <p role="status">
-          {notice ?? (counts.total ? Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'
-            : noChapters ? 'Pick at least one chapter in Study settings.'
-            : `No moves for ${sideName(color)} at this depth.`)}
-        </p>
-        <div className="row-actions session-actions">
-          {startButtons(choices[0]?.session.mode)}
-          {counts.total > 0 && <Button variant="subtle" onClick={openQuiz}>Practice</Button>}
-        </div>
-      </StudyEnd>
-    </StudyPage>
+    <Trainer
+      key={started}
+      color={color}
+      doc={doc}
+      deck={deck}
+      onSettings={changeSettings}
+      progress={progress}
+      settings={settings}
+      hold={hold}
+      onAnswer={record}
+      onSave={saveBeforeLeaving}
+      onReduce={reducePosition}
+      onPractice={() => {
+        flush()
+        openQuiz()
+      }}
+      ways={ways}
+      end={hold && counts.fresh ? (
+        <p role="status">Reading your games…</p>
+      ) : (
+        <>
+          <h2 id="quiz-end-title" tabIndex={-1} ref={focusHeading}>{done ? 'All done for now' : 'No moves to study'}</h2>
+          <p role="status">
+            {done ? Number.isFinite(counts.nextDue) && `Next review ${onDay(counts.nextDue)}.`
+              : noChapters ? 'Pick at least one chapter in Study settings.'
+              : `No moves for ${sideName(color)} at this depth.`}
+          </p>
+          {done && (
+            <div className="row-actions session-actions">
+              <Button variant="filled" onClick={openQuiz}>Practice →</Button>
+            </div>
+          )}
+        </>
+      )}
+    >
+      {cards}
+    </Trainer>
   )
 }
 

@@ -1,7 +1,8 @@
-// Moves of yours that your own games show you already know.
+// What your own games say about your moves: the ones you already know, and how often you meet each.
 
 import type { Color } from '../pgn/types'
 import type { Repertoire } from '../repertoire'
+import type { Met } from './lines'
 import { countedLine, type ReviewSource } from './reviewGames'
 
 /** A move is known when you played it in at least 70% of your last 10 encounters with the position
@@ -24,15 +25,21 @@ export function preparedMoves(reps: Repertoire[], color: Color): Prepared {
   return prepared
 }
 
+export interface Played {
+  /** The cards (see cardKey) of the moves your games show you know. */
+  known: Set<string>
+  met: Met
+}
+
 /**
- * The cards (see cardKey) of the moves your games show you know. In a position, a game where you
- * played another prepared move, perhaps of another repertoire, says nothing about this one.
+ * Looks through your games. In a position, a game where you played another prepared move, perhaps
+ * of another repertoire, says nothing about whether you know this one.
  * Every saved game is looked at, whatever dates Review uses: only the latest ones count anyway.
  * Runs while you study, so it takes its time in short turns.
  */
 export async function knownMoves(
   sources: ReviewSource[], prepared: Prepared, color: Color, signal: AbortSignal,
-): Promise<Set<string>> {
+): Promise<Played> {
   const games = sources.flatMap((source) => {
     const always = { ...source, start: 0, end: Infinity }
     return source.games.map((game) => ({ game, source: always }))
@@ -60,7 +67,10 @@ export async function knownMoves(
     }
   }
   const known = new Set<string>()
+  const met = new Map<string, number>()
   for (const [position, list] of played) {
+    met.set(position, list.length)
+    for (const san of list) met.set(`${position}|${san}`, (met.get(`${position}|${san}`) ?? 0) + 1)
     const yours = prepared.get(position)!
     for (const san of yours) {
       const last = list.filter((move) => move === san || !yours.has(move)).slice(0, LAST)
@@ -68,5 +78,5 @@ export async function knownMoves(
       if (times >= TIMES && times >= SHARE * last.length) known.add(`${position}|${san}`)
     }
   }
-  return known
+  return { known, met }
 }

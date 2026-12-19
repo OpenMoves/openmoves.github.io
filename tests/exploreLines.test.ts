@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
 import type { MoveNode } from '../src/pgn/types'
 import { moveTree, placeAfter } from '../src/practice/ExploreLines'
-import { stillToAsk } from '../src/practice/session'
+import { stillToAsk } from '../src/practice/nextUp'
 import { answer } from '../src/practice/srs'
 import type { PNode, RNode } from '../src/repertoire'
 import { repertoire } from './books'
@@ -48,12 +48,11 @@ it('puts one mark for the moves hidden at a position, next to the others there',
   expect(without('d6')).toContain('1…e6 2.Bf4 …(2…c5 3.e3)')
 })
 
-it('counts the new and due moves as still to ask, and what is left of a session', () => {
-  const deck = ['a', 'b', 'c', 'd'].map((key) => ({ key }) as Parameters<typeof stillToAsk>[0][number])
-  // b was just shown, c was answered right, and so was d, which this session asks again.
-  const progress = { b: answer(undefined, 'learned', 1), c: answer(undefined, 'right', 1), d: answer(undefined, 'right', 1) }
+it('counts the new and due moves as still to ask', () => {
+  const deck = ['a', 'b', 'c'].map((key) => ({ key }) as Parameters<typeof stillToAsk>[0][number])
+  // b was just shown, and c was answered right.
+  const progress = { b: answer(undefined, 'learned', 1), c: answer(undefined, 'right', 1) }
   expect([...stillToAsk(deck, progress, 2)].sort()).toEqual(['a', 'b'])
-  expect([...stillToAsk(deck, progress, 2, ['d'])].sort()).toEqual(['a', 'b', 'd'])
 })
 
 it('follows the repertoire when you play its moves, and takes any other move too', () => {

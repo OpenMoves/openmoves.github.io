@@ -3,14 +3,14 @@
 
 import { NativeSelect } from '@mantine/core'
 import type { Move } from 'chess.js'
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { START_FEN, turnOf, type Color, type MoveNode } from '../pgn/types'
 import { loadPrefs, savePrefs } from '../prefs'
 import { pathTo, positionKey, sourceComments, type LineMove, type PNode, type Repertoire, type RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { TrainingBoard } from '../board/TrainingBoard'
 import { EvalFrame, EvalLine } from '../ui/Evaluation'
-import { LineNav } from '../ui/LineNav'
+import { earlier, LineNav, LineRow, MovePath, usePeek } from '../ui/LineNav'
 import { releaseFocus } from '../ui/NextButton'
 import { moveText, sideName, splitNags } from '../ui/format'
 import { chapterMove } from './notes'
@@ -87,7 +87,7 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
   later?: ReadonlySet<string>
   settings: PracticeSettings
 }) {
-  const [moved, setMoved] = useState<Place | null>(null)
+  const [moved, setPlace] = useState<Place | null>(null)
   const home = steps.at(-1)?.pos ?? start
   const homePlace: Place = { chapter, start, steps, ply: steps.length }
   const at = moved ?? homePlace
@@ -122,10 +122,15 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
     }
     if (place) setMoved(place)
   }
+  const shown = looking ? at : homePlace
+  const [peeked, setPeeked] = usePeek(shown.steps)
+  const setMoved = (place: Place | null) => {
+    setPeeked(null)
+    setPlace(place)
+  }
   const back = at.ply && rep ? (ply: number) => () => setMoved({ ...at, ply }) : undefined
 
   const { quality, other } = splitNags(source?.nags ?? [])
-  const shown = looking ? at : homePlace
   const comments = source ? sourceComments(source) : []
   const title = step ? `${moveText(step)}${quality} ${other}`.trim() : 'Starting position'
   const notes = (
@@ -138,12 +143,16 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
       {step && !step.pos && <p className="muted">Not in your repertoire.</p>}
     </>
   )
+  /** The position pointed at in the line. */
+  const peek = peeked === null || peeked === shown.ply ? null
+    : earlier({ start: shown.start?.fen ?? START_FEN, moves: shown.steps }, peeked).board
   return {
     looking,
+    peek,
     /** Whether anything was looked at since the page showed this. */
     moved: !!moved,
-    fen: step?.fen ?? at.start?.fen ?? START_FEN,
-    last: step,
+    fen: peek?.fen ?? step?.fen ?? at.start?.fen ?? START_FEN,
+    last: peek ? peek.last : step,
     title,
     notes,
     /** What Learn shows beside the board while you look around, with the way back. */
@@ -155,9 +164,9 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
       </section>
     ),
     nav: rep && <LineNav onStart={back?.(0)} onBack={back?.(at.ply - 1)} onForward={next && (() => setMoved(next))} onEnd={next && toEnd} />,
-    path: <MovePath steps={shown.steps} current={looking ? at.ply : undefined} onGo={rep ? (ply) => setMoved({ ...shown, ply }) : undefined} />,
+    path: <MovePath steps={shown.steps} current={peeked ?? shown.ply} onGo={rep ? (ply) => setMoved({ ...shown, ply }) : undefined} onPeek={setPeeked} />,
     tree: rep && (
-      <MoveTree rep={rep} chapter={at.chapter} current={source && rep.nodeOf.get(source)} hides={hides} onPick={setMoved} />
+      <MoveTree rep={rep} chapter={at.chapter} current={source && rep.nodeOf.get(source)} hides={hides} onPick={setPlace} />
     ),
     play(move: Move) {
       playFor(settings, move.san)
@@ -165,23 +174,6 @@ export function useExplore({ rep, chapter, start, steps, asked, later, settings 
     },
     reset: () => setMoved(null),
   }
-}
-
-/** The moves that led here, each going back to its position. */
-export function MovePath({ steps, current, onGo }: { steps: Step[]; current?: number; onGo?(ply: number): void }) {
-  if (!steps.length) return 'Starting position'
-  return steps.map((step, i) => (
-    <Fragment key={i}>
-      {i > 0 && ' '}
-      <button type="button" className="move" disabled={!onGo} aria-current={i + 1 === current ? 'step' : undefined}
-        onClick={(e) => {
-          onGo?.(i + 1)
-          releaseFocus(e.currentTarget)
-        }}>
-        {moveText(step, i === 0)}
-      </button>
-    </Fragment>
-  ))
 }
 
 /** A move of the list. Null stands for the ones that aren't shown at a position: "?" in the rows. */
@@ -329,10 +321,7 @@ export function ExploreLines({ move, rep, color, settings }: {
             label={`${explore.title}, ${sideName(turnOf(fen))} to move`} />
         </EvalFrame>
         <EvalLine area="analysis" fen={fen} />
-        <div className="drill-path">
-          <span>{explore.path}</span>
-          {explore.nav}
-        </div>
+        <LineRow nav={explore.nav}>{explore.path}</LineRow>
       </div>
       <div className="study-panel">
         {explore.notes}

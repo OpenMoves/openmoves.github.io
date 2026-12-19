@@ -4,7 +4,7 @@
 
 import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
-import { useLayoutEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
 import type { PracticeDoc, StudyPosition } from '../pages/actions'
 import type { Color } from '../pgn/types'
@@ -13,12 +13,12 @@ import type { Slot } from '../storage/keys'
 import type { PracticeSettings } from '../storage/slots'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { moveText, plural, sideName } from '../ui/format'
-import { useLookBack } from '../ui/LineNav'
+import { LineRow, useLookBack } from '../ui/LineNav'
 import { answerArrows } from '../ui/moveArrows'
 import { NextButton } from '../ui/NextButton'
 import { MoveEntry } from './Continuation'
 import type { Exercise } from './deck'
-import { MovePath, showBoard } from './ExploreLines'
+import { showBoard } from './ExploreLines'
 import { questionNotes } from './notes'
 import { nextDelay } from './playback'
 import { missedKeys, quizAnswer, quizPositions, quizRound, quizTally, type QuizPosition, type QuizResult, type Random } from './quiz'
@@ -29,7 +29,7 @@ import { PgnNotes } from './Trainer'
 import { useAutoAdvance } from './useAutoAdvance'
 import './gameQuiz.css'
 
-interface Props {
+export interface PracticeQuizProps {
   color: Color
   doc: PracticeDoc
   deck: Exercise[]
@@ -37,6 +37,8 @@ interface Props {
   saveFailed: boolean
   /** Tests pass a seeded generator. */
   random?: Random
+  /** The switch between random positions and random lines. */
+  ways?: ReactNode
   onSettings(settings: PracticeSettings): void
   /** Saves the moves kept at one position, then passes the new `doc` and `deck`. */
   onReduce(at: StudyPosition): Promise<void>
@@ -61,7 +63,7 @@ export function scopeText(settings: PracticeSettings, titles: string[]): string 
   return parts.join(' · ')
 }
 
-export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = Math.random, onSettings, onReduce, onExit }: Props) {
+export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = Math.random, ways, onSettings, onReduce, onExit }: PracticeQuizProps) {
   const positions = useMemo(() => quizPositions(deck), [deck])
   const [round, setRound] = useState<Round>(() => ({
     id: 0,
@@ -113,7 +115,7 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
     </section>
   )
   return (
-    <StudyPage doc={doc} settings={settings} onSettings={onSettings} practice onMode={onExit} cards={cards}>
+    <StudyPage doc={doc} settings={settings} onSettings={onSettings} practice ways={ways} onMode={onExit} cards={cards}>
       {quiz ? (
         <QuizQuestion
           key={round.id + '/' + round.index}
@@ -128,53 +130,54 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
           onResult={record}
           onNext={next}
         />
-      ) : (
+      ) : !positions.length ? <NothingToPractice color={color} settings={settings} onExit={onExit} /> : (
         <StudyEnd area="quiz" color={color} settings={settings}>
-          {positions.length ? (
-            <>
-              <h2 id="quiz-end-title" tabIndex={-1}>
-                {round.retry ? 'Retry complete' : 'Round complete'}
-              </h2>
-              <p role="status">
-                {round.retry ? 'You retried ' : 'You practiced '}
-                {plural(round.order.length, 'position')}: {tally.correct} correct on the first try, {tally.missed} missed.
-              </p>
-              <div className="row-actions session-actions">
-                {missed.length > 0 && (
-                  <Button variant="filled" autoFocus onClick={() => restart(missed, true)}>
-                    Retry {plural(missed.length, 'missed position')} →
-                  </Button>
-                )}
-                <Button
-                  variant={missed.length ? 'default' : 'filled'}
-                  autoFocus={!missed.length}
-                  onClick={() => restart(positions.map((p) => p.key), false)}
-                >
-                  New round · {plural(positions.length, 'position')} →
-                </Button>
-                <Button variant="subtle" onClick={onExit}>
-                  Back to Learn
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <h2 id="quiz-end-title">Nothing to practice</h2>
-              <p>
-                {settings.chapters?.length === 0
-                  ? 'No chapters are selected. Pick at least one chapter in Learn.'
-                  : `No ${sideName(color)} moves in this selection. Choose a deeper max depth or other chapters in Learn.`}
-              </p>
-              <div className="row-actions">
-                <Button variant="filled" autoFocus onClick={onExit}>
-                  Back to Learn
-                </Button>
-              </div>
-            </>
-          )}
+          <h2 id="quiz-end-title" tabIndex={-1}>
+            {round.retry ? 'Retry complete' : 'Round complete'}
+          </h2>
+          <p role="status">
+            {round.retry ? 'You retried ' : 'You practiced '}
+            {plural(round.order.length, 'position')}: {tally.correct} correct on the first try, {tally.missed} missed.
+          </p>
+          <div className="row-actions session-actions">
+            {missed.length > 0 && (
+              <Button variant="filled" autoFocus onClick={() => restart(missed, true)}>
+                Retry {plural(missed.length, 'missed position')} →
+              </Button>
+            )}
+            <Button
+              variant={missed.length ? 'default' : 'filled'}
+              autoFocus={!missed.length}
+              onClick={() => restart(positions.map((p) => p.key), false)}
+            >
+              New round · {plural(positions.length, 'position')} →
+            </Button>
+            <Button variant="subtle" onClick={onExit}>
+              Back to Learn
+            </Button>
+          </div>
         </StudyEnd>
       )}
     </StudyPage>
+  )
+}
+
+/** The chosen depth and chapters have none of your moves. */
+export function NothingToPractice({ color, settings, onExit }: Pick<PracticeQuizProps, 'color' | 'settings' | 'onExit'>) {
+  return (
+    <StudyEnd area="quiz" color={color} settings={settings}>
+      <h2 id="quiz-end-title">Nothing to practice</h2>
+      <p>
+        {settings.chapters?.length === 0
+          ? 'No chapters are selected. Pick at least one chapter in Learn.'
+          : `No ${sideName(color)} moves in this selection. Choose a deeper max depth or other chapters in Learn.`}
+      </p>
+      <div className="row-actions">
+        <Button variant="filled" autoFocus onClick={onExit}>
+          Back to Learn
+        </Button>
+      </div>
+    </StudyEnd>
   )
 }
 
@@ -190,7 +193,7 @@ function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, o
   titles: string[]
   settings: PracticeSettings
   slot: Slot
-  onReduce: Props['onReduce']
+  onReduce: PracticeQuizProps['onReduce']
   typing: boolean
   onTyped(typed: boolean): void
   onResult(result: QuizResult): void
@@ -233,7 +236,7 @@ function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, o
 
   const reduce = useReduceHere({ area: 'quiz', slot, position, previous: before.at(-1), onSave: onReduce })
   const boardFen = reduce.board?.fen ?? played?.move.after ?? position.fen
-  const { ply, view, go, nav } = useLookBack({ start: item.line.start.fen, moves: before }, boardFen)
+  const { view, path, nav } = useLookBack({ start: item.line.start.fen, moves: state.kind === 'right' ? [...before, state.answer] : before }, boardFen)
   const fen = view?.board.fen ?? boardFen
   useAutoAdvance(
     state.kind === 'right' && settings.autoNext === true && !view ? nextDelay(settings.advanceDelay, true, explanation) : null,
@@ -258,10 +261,7 @@ function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, o
             {...view && { ...view.board, arrows: undefined }}
           />
         </EvalFrame>
-        <div className="drill-path">
-          <span><MovePath steps={before} current={ply ?? undefined} onGo={go} /></span>
-          {nav}
-        </div>
+        <LineRow nav={nav}>{path}</LineRow>
       </section>
       <BoardPanel area="quiz" fen={fen}>
         {reduce.card ?? <section className="card drill-task" aria-labelledby="quiz-heading">

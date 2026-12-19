@@ -67,6 +67,12 @@ export function timeAgo(ms: number): string {
   return rtf.format(Math.round(s / 86400), 'day')
 }
 
+/** The day of a date: "today", "tomorrow", "in 3 days". */
+export function onDay(ms: number): string {
+  const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000)
+  return new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }).format(days, 'day')
+}
+
 /** Size of a text (as UTF-8 for plain ASCII PGN). */
 export function formatSize(chars: number): string {
   if (chars < 1024) return `${chars} B`

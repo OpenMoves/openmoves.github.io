@@ -2,7 +2,7 @@
 
 import { parsePgn } from '../src/pgn/parse'
 import type { MoveNode } from '../src/pgn/types'
-import { buildDeck } from '../src/practice/deck'
+import { buildDeck, type LearnOrder } from '../src/practice/deck'
 import { buildLines, type LineOptions } from '../src/practice/lines'
 import { buildRepertoire } from '../src/repertoire'
 import { SAMPLES } from '../src/sample'
@@ -22,8 +22,8 @@ export const linesOf = (pgn: string, options: Partial<LineOptions> = {}) =>
   buildLines(repertoire(pgn), { color: 'w', maxMove: null, chapters: null, ...options })
 
 /** The exercises of those lines. */
-export const deckOf = (pgn: string, options: Partial<LineOptions> = {}) =>
-  buildDeck(linesOf(pgn, options), options.chapters ?? null)
+export const deckOf = (pgn: string, options: Partial<LineOptions> = {}, order?: LearnOrder) =>
+  buildDeck(linesOf(pgn, options), options.chapters ?? null, order, options.met)
 
 // ---- what a parsed game tree holds ------------------------------------------------------------
 

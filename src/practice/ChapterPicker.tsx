@@ -8,7 +8,7 @@ export function ChapterPicker({ titles, value, onChange }: {
   onChange(value: number[] | null): void
 }) {
   const id = useId()
-  // Used when the list closes, so that ticking several doesn't restart the session each time.
+  // Used when the list closes, so that ticking several doesn't change the question each time.
   const [draft, setDraft] = useState<number[] | null>()
   const picked = draft === undefined ? value : draft
   const toggle = (i: number) => {

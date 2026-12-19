@@ -793,7 +793,7 @@ scenarios.boardui = async () => {
     await page.waitFor(`/Your move/i.test(document.querySelector('.branch .turn')?.innerText ?? '')`, 'your move')
     const similarSel = wide ? '.review-main > .reduce-left > .similar' : '.panel-col .branch .similar'
     await page.waitFor(`!!document.querySelector(${JSON.stringify(similarSel)})`, name + ' similar positions')
-    const r = await at(name, { left: '.review-main > .reduce-left', similar: '.similar', nav: '.board-col > .nav', path: '.board-col > .pathbar', engine: '.panel-col > .engine-card', branch: '.panel-col > .branch', cand: '.panel-col .cand' })
+    const r = await at(name, { left: '.review-main > .reduce-left', similar: '.similar', nav: '.board-col > .nav', path: '.board-col .line-path', engine: '.panel-col > .engine-card', branch: '.panel-col > .branch', cand: '.panel-col .cand' })
     if (wide) sameBoard(name, r.board, ref)
     expect(await page.eval(`document.querySelectorAll('.similar').length`) === 1, name + ': similar positions shown twice')
     if (wide) {

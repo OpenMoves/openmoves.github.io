@@ -1,8 +1,9 @@
-// Practice: a random quiz over the positions in the selected repertoire and scope.
+// Practice: random positions or whole lines from the selected repertoire and scope.
 // It reads the same deck as Study but never touches the spaced-repetition schedule.
 
 import { preparedReplies, uciOf, type PNode, type RNode } from '../repertoire'
 import type { Exercise } from './deck'
+import type { PracticeLine } from './lines'
 
 export interface QuizPosition {
   /** Position key (FEN without move counters). Unique within a quiz. */
@@ -55,6 +56,18 @@ export function shuffled<T>(items: readonly T[], random: Random = Math.random): 
     ;[out[i], out[j]] = [out[j], out[i]]
   }
   return out
+}
+
+/**
+ * The opponent's move in a random line: the line's own while you are in it, and otherwise any that
+ * leads to a position to `ask`. Null at the end of the line.
+ */
+export function lineReply(
+  position: PNode, line: PracticeLine, movesFrom: (position: PNode) => RNode[], ask: (position: PNode) => boolean,
+  random: Random = Math.random,
+): RNode | null {
+  const replies = movesFrom(position).filter((move) => ask(move.pos))
+  return replies.find((move) => line.moves.includes(move)) ?? shuffled(replies, random)[0] ?? null
 }
 
 /** A round asks every given position once, in random order. A new round

@@ -1,6 +1,6 @@
 import { uciOf } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
-import { replayStart, type Exercise } from './deck'
+import { follows, replayStart, type Exercise } from './deck'
 import { positionBefore } from './lines'
 
 export const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 1.5, 2]
@@ -83,13 +83,16 @@ interface Turn extends Pick<Exercise, 'key' | 'position' | 'move' | 'ply'> {
 }
 
 /** Freeze the route for this question. Edits apply from the next position so
- * changing a preference never jumps past a move the player is solving. */
+ * changing a preference never jumps past a move the player is solving.
+ * `solved`: the question before. When this one goes straight on from it, only the reply is played. */
 export function planTurns(
   item: Exercise,
   firstTime: boolean,
   replayFrom: number | null,
   settings: Pick<PracticeSettings, 'newMoveStart' | 'replayScope'> = {},
+  solved: Exercise | null = null,
 ): Turn[] {
+  if (follows(item, solved)) return [{ ...item, playback: { kind: 'reply', ply: item.ply - 1 } }]
   const mode = firstTime ? (settings.newMoveStart ?? 'play') : settings.replayScope
   if (mode !== 'play') {
     const from = mode === 'skip' || item.ply === 0 ? null : firstTime ? 0 : replayFrom

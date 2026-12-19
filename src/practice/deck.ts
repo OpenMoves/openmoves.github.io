@@ -1,7 +1,7 @@
 // Keep one exercise per decision, regardless of how many lines pass through it.
 // A reference into the book supplies the move order and the opponent's last move.
 import { moveChapters, type PNode, type RNode } from '../repertoire'
-import { positionBefore, type PracticeLine } from './lines'
+import { positionBefore, type Met, type PracticeLine } from './lines'
 
 export interface Exercise {
   key: string
@@ -18,7 +18,15 @@ export interface Exercise {
   prerequisite: string | null
 }
 
-export function buildDeck(lines: PracticeLine[], chapters: number[] | null): Exercise[] {
+/**
+ * The order in which new moves are learned. `lines`: a line to its end, then back to the last
+ * branch and on. `common`: the same, but the lines you meet most in your games first. `moves`:
+ * your next move against every reply, then the one after it.
+ */
+export type LearnOrder = 'lines' | 'common' | 'moves'
+
+/** `met`: how often you met each position, for the `common` order. */
+export function buildDeck(lines: PracticeLine[], chapters: number[] | null, order: LearnOrder = 'moves', met?: Met): Exercise[] {
   const selected = chapters ? new Set(chapters) : null
   const seen = new Set<string>()
   const deck: Exercise[] = []
@@ -52,8 +60,14 @@ export function buildDeck(lines: PracticeLine[], chapters: number[] | null): Exe
       deck.push({ key, position, move, line, ply, chapter, branch, opponentForks, prerequisite })
     }
   }
-  return deck.sort((a, b) => a.ply - b.ply)
+  if (order === 'moves') return deck.sort((a, b) => a.ply - b.ply)
+  const times = (item: Exercise) => met?.get(item.position.key) ?? 0
+  return order === 'common' ? deck.sort((a, b) => times(b) - times(a)) : deck
 }
+
+/** Whether a question goes straight on from the last answer: the opponent replies, and it is your move. */
+export const follows = (next: Exercise, solved: Exercise | null) =>
+  !!solved && next.ply > 0 && positionBefore(next.line, next.ply - 1) === solved.move.pos
 
 export function atDepth(deck: Exercise[], maxMove: number | null): Exercise[] {
   return maxMove == null ? deck : deck.filter((item) => item.move.moveNo <= maxMove)

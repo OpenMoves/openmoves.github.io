@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { openPractice, type PracticeDoc } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { listSlots, store } from '../storage/slots'
-import { knownMoves, preparedMoves, type Prepared } from './knownMoves'
+import { knownMoves, preparedMoves, type Played, type Prepared } from './knownMoves'
 import type { useSavedGames } from './SavedGames'
 
 /** What you play in any repertoire of this colour. One that can't be read is left out. */
@@ -16,16 +16,16 @@ async function prepare(doc: PracticeDoc, color: Color): Promise<Prepared> {
   return preparedMoves(reps, color)
 }
 
-/** The cards of the moves your saved games show you know, once they have been looked through. */
+/** What your saved games say about your moves, once they have been looked through. */
 export function useKnownMoves(doc: PracticeDoc, color: Color, games: ReturnType<typeof useSavedGames>) {
-  const [known, setKnown] = useState<Set<string>>()
+  const [played, setPlayed] = useState<Played>()
   const prepared = useRef<{ doc: PracticeDoc; moves: Promise<Prepared> }>(undefined)
-  const { sources } = games
-  // Half a history could make a move look better known than it is.
-  const ready = !games.reading && !games.included.some((a) => a.busy)
+  const { sources, reading } = games
+  const busy = games.included.some((a) => a.busy)
+  const some = sources.length > 0
   useEffect(() => {
-    if (!ready) return
-    if (!sources.length) return setKnown(undefined)
+    if (reading) return
+    if (!some) return setPlayed(undefined)
     const controller = new AbortController()
     const { signal } = controller
     if (prepared.current?.doc !== doc) {
@@ -38,13 +38,17 @@ export function useKnownMoves(doc: PracticeDoc, color: Color, games: ReturnType<
         }),
       }
     }
-    prepared.current.moves.then((prepared) => knownMoves(sources, prepared, color, signal)).then((next) => {
-      if (!signal.aborted) setKnown(next)
+    prepared.current.moves.then((prepared) => knownMoves(sources, prepared, color, signal)).then(({ known, met }) => {
+      // Half a history could make a move look better known than it is.
+      if (!signal.aborted) setPlayed({ known: busy ? new Set() : known, met })
     }).catch((error: unknown) => {
+      if (signal.aborted) return
       // Nothing is marked then: the moves are simply still to be learned.
-      if (!signal.aborted) console.warn('Couldn’t look through the saved games.', error)
+      console.warn('Couldn’t look through the saved games.', error)
+      setPlayed({ known: new Set(), met: new Map() })
     })
     return () => controller.abort()
-  }, [ready, sources, doc, color])
-  return known
+    // While games load, what was there at first is enough: it is looked through again at the end.
+  }, [reading, some, busy ? null : sources, busy, doc, color])
+  return { ...played, reading: !played && (reading || some) }
 }

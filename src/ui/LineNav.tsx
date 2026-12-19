@@ -1,8 +1,8 @@
 import { Button } from '@mantine/core'
-import { useState } from 'react'
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { positionKey, type LineMove } from '../repertoire'
 import { moveText } from './format'
-import { usePageKeys } from './NextButton'
+import { releaseFocus, usePageKeys } from './NextButton'
 
 interface Props {
   suspended?: boolean
@@ -34,6 +34,65 @@ export function LineNav({ suspended, onStart, onBack, onForward, onEnd }: Props)
       {button('›', 'Next move', '→', onForward)}
     </div>
   )
+}
+
+/** Under every board: the moves that led there (`children`), and ‹ › to step through them (`nav`). */
+export function LineRow({ nav, children }: { nav: ReactNode; children: ReactNode }) {
+  const path = useRef<HTMLDivElement>(null)
+  const shown = useRef<string | null>(null)
+  // A line too long for the row shows its latest moves.
+  useLayoutEffect(() => {
+    const row = path.current!
+    if (row.textContent === shown.current) return
+    shown.current = row.textContent
+    row.scrollTop = row.scrollHeight
+  })
+  return (
+    <div className="line-row">
+      <div className="line-path" ref={path} role="group" aria-label="Moves leading to this position">{children}</div>
+      {nav}
+    </div>
+  )
+}
+
+/**
+ * The moves of a line. Pointing at one shows its position until the cursor leaves them (`onPeek`),
+ * and a click goes there. `current`: how many of them are on the board, all unless it says otherwise.
+ * `isChoice`: the ones that stand out.
+ */
+export function MovePath({ steps, current = steps.length, isChoice, onGo, onPeek }: {
+  steps: readonly Pick<LineMove, 'san' | 'color' | 'moveNo'>[]
+  current?: number
+  isChoice?(ply: number): boolean
+  onGo?(ply: number): void
+  onPeek?(ply: number | null): void
+}) {
+  if (!steps.length) return 'Starting position'
+  return (
+    <span onPointerLeave={() => onPeek?.(null)}>
+      {steps.map((step, i) => (
+        <Fragment key={i}>
+          {i > 0 && ' '}
+          <button type="button" className={isChoice?.(i + 1) ? 'move choice' : 'move'} disabled={!onGo}
+            aria-current={i + 1 === current ? 'step' : undefined}
+            onPointerEnter={(e) => e.pointerType === 'mouse' && onPeek?.(i + 1)}
+            onClick={(e) => {
+              onGo?.(i + 1)
+              releaseFocus(e.currentTarget)
+            }}>
+            {moveText(step, i === 0)}
+          </button>
+        </Fragment>
+      ))}
+    </span>
+  )
+}
+
+/** The move of a line that is pointed at, until the line changes: how many moves lead to it, or null. */
+export function usePeek(moves: readonly { san: string }[]) {
+  const line = moves.map((move) => move.san).join(' ')
+  const [at, setAt] = useState<{ line: string; ply: number } | null>(null)
+  return [at?.line === line ? at.ply : null, (ply: number | null) => setAt(ply === null ? null : { line, ply })] as const
 }
 
 /** Goes through places 0 to `end` of a line, from place `at`. */
@@ -72,14 +131,20 @@ export function useLookBack(line: LineTo, fen: string) {
     setPly(null)
   }
   const { moves, start } = line
+  const [peeked, peek] = usePeek(moves)
   const played = positionKey(moves.at(-1)?.fen ?? start) !== positionKey(fen)
   const end = moves.length + (played ? 1 : 0)
-  const go = (to: number) => setPly(to < end ? to : null)
+  const go = (to: number) => {
+    peek(null)
+    setPly(to < end ? to : null)
+  }
+  const at = peeked ?? ply ?? end
   return {
-    ply,
     /** What the board shows instead of the page's own position, or null. */
-    view: ply === null ? null : earlier(line, ply),
-    go,
+    view: at < end ? earlier(line, at) : null,
+    /** Whether you went back, not just pointed at a move. */
+    back: ply !== null,
+    path: <MovePath steps={moves} current={at} onGo={go} onPeek={peek} />,
     nav: <LineNav {...lineSteps(ply ?? end, end, go)} />,
   }
 }

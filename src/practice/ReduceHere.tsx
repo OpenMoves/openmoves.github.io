@@ -11,6 +11,7 @@ import { positionComments, setMove, switchesDiffer, type PNode, type RNode } fro
 import type { Slot } from '../storage/keys'
 import { BranchPanel, playToKeep, useSwitchKeys } from '../ui/BranchPanel'
 import { moveArrows } from '../ui/moveArrows'
+import { NextButton } from '../ui/NextButton'
 
 /** `area`: the page's evaluation switch. `position`: the one to reduce, in the repertoire Study uses. `previous`: the move that led there. */
 export function useReduceHere({ area, slot, position, previous, suspended = false, onOpen, onSave }: {
@@ -104,8 +105,8 @@ export function useReduceHere({ area, slot, position, previous, suspended = fals
           onHoverChild={setHover} onPreview={setPreview} canUndo={before.current.length > 0} {...actions}>
           {warning}
           <div className="row-actions">
-            <Button variant="filled" loading={busy} disabled={!switchesDiffer(at.doc.rep, at.doc.study!.off)}
-              onClick={() => void run(() => onSave!(at).then(close))}>Save</Button>
+            <NextButton title="Save" variant="filled" loading={busy} disabled={!switchesDiffer(at.doc.rep, at.doc.study!.off)}
+              onClick={() => void run(() => onSave!(at).then(close))}>Save</NextButton>
             <Button variant="subtle" onClick={close}>Cancel</Button>
           </div>
         </ScoredPanel>

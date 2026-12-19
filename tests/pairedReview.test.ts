@@ -148,19 +148,20 @@ describe('live review settings', () => {
   )
   const [start, error, similar] = cards
   const before: Progress = {
-    [start.key]: answer(undefined, 'right', 1),
+    // Not due yet when the other one is.
+    [start.key]: answer(undefined, 'right', 9 * 86_400_000),
     [similar.key]: answer(undefined, 'right', 0),
     [error.key]: answer(undefined, 'wrong', 30, similar.key),
   }
 
   it('does not pull a missed move forward when the other card comes up first', () => {
-    const settings = { retryGap: 10 }
+    const settings = { retryGap: 8 }
     const progress = { ...before }
     const recent: Attempt[] = [{ item: error, outcome: 'wrong' }]
     let previous: ReviewPick = { item: error }
     const now = progress[similar.key].due
     for (let i = 0; i <= settings.retryGap; i++) {
-      const next = pickNext(cards, progress, now + i, recent, false, settings)
+      const next = pickNext(cards, progress, now + i, recent, settings)
       const pick = pairedReview(cards, progress, next, previous, false, 4, recent, settings)
       if (i === 0) expect(pick.item).toBe(similar)
       if (i === settings.retryGap) {

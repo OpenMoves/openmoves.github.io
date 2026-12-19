@@ -1,6 +1,7 @@
-import { Button, SegmentedControl, TextInput } from '@mantine/core'
+import { Button, TextInput } from '@mantine/core'
 import { useId, useState, type ReactNode } from 'react'
 import { Choice } from '../ui/Choice'
+import { Segments } from '../ui/ModeSwitch'
 import { preference, remember } from '../storage/reviewPrefs'
 import { defaultReplyWindow, defaultScoreDepth, maxReplyWindow, replyWindow, scoreDepth } from './opponentDeviations'
 import { defaultEncounterLimit, encounterLimit } from './recent'
@@ -8,9 +9,8 @@ import { defaultEncounterLimit, encounterLimit } from './recent'
 /** My deviations or Opponent deviations: the same review, of different positions. */
 export function ComparisonMode({ opponent, onChange }: { opponent: boolean; onChange(opponent: boolean): void }) {
   return (
-    <SegmentedControl className="comparison-mode" fullWidth aria-label="Comparison"
-      data={['My deviations', 'Opponent deviations']} value={opponent ? 'Opponent deviations' : 'My deviations'}
-      onChange={(shown) => onChange(shown === 'Opponent deviations')} />
+    <Segments wide className="comparison-mode" label="Comparison" options={[['mine', 'My deviations'], ['opponent', 'Opponent deviations']]}
+      value={opponent ? 'opponent' : 'mine'} onChange={(shown) => onChange(shown === 'opponent')} />
   )
 }
 

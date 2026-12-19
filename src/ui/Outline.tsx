@@ -8,6 +8,7 @@ interface Props {
   current: PNode | null
   order: Order
   onJump(p: PNode): void
+  onNextUnreviewed(): void
 }
 
 type Row =
@@ -65,7 +66,7 @@ function label(rep: Repertoire, node: PNode, above: PNode | null): string {
   return moves.length ? shortLineText(moves, above ? 6 : 8) : 'Starting position'
 }
 
-export function Outline({ rep, branches, current, order, onJump }: Props) {
+export function Outline({ rep, branches, current, order, onJump, onNextUnreviewed }: Props) {
   const [open, setOpen] = useState(true)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewHeight, setViewHeight] = useState(320)
@@ -99,11 +100,18 @@ export function Outline({ rep, branches, current, order, onJump }: Props) {
 
   return (
     <section className="card outline">
-      <button className="outline-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <span>
-          Positions <span className="muted">({branches.length.toLocaleString()})</span>
-        </span>
-      </button>
+      <div className="outline-top">
+        <button className="outline-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          <span>
+            Positions <span className="muted">({branches.length.toLocaleString()})</span>
+          </span>
+        </button>
+        {branches.some((b) => !b.reviewed) && (
+          <button className="link small outline-next" onClick={onNextUnreviewed} title="Next unreviewed position (Shift+N)">
+            Next unreviewed →
+          </button>
+        )}
+      </div>
       {open && (
         <div className="ol-scroll" ref={box} onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}>
           <ol style={{ height: rows.length * ROW }}>

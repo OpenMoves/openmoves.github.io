@@ -54,8 +54,12 @@
   align-items: center;
   min-height: 1.8rem;
 }
+/* In a list, a name of two lines keeps the same space around it as the others. */
 :is(.mantine-Checkbox-label, .mantine-Switch-label, .mantine-Radio-label) {
   --label-offset-start: 0.5rem;
+  padding-block: 0.25rem;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 :is(.mantine-Checkbox-labelWrapper, .mantine-Switch-labelWrapper, .mantine-Radio-labelWrapper) {
   font-size: inherit;

@@ -106,6 +106,8 @@ export interface PracticeSettings extends ScheduleSettings {
   showLegalMoves?: boolean
   highlightLastMove?: boolean
   volume?: number
+  /** What Practice asks: positions, unless this is `lines`. */
+  quiz?: 'positions' | 'lines'
   /** Moves you already play in your games count as learned, unless this is false. */
   learnFromGames?: boolean
   /** When practice progress was last reset (ms since 1970). Answers given before it in

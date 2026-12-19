@@ -9,8 +9,11 @@ White and Black. Each has its own settings, progress and link.
 
 ## Tools
 
-- **Study** schedules spaced-repetition reviews for each move you play. **Learn** drills new
-  moves, and **Review** covers up to 10 due moves. Reviews grow from 4 hours to 180 days. The
+- **Study** teaches your moves and brings each one back for review. **Learn** asks the moves due
+  first, then new ones, and a missed move again until you get it right. New moves come **Line by
+  line** (a line to its end, then from memory, then the next), **Most common** (the same, but the
+  lines you meet most in your games first) or **Move by move** (an answer to every reply, then one
+  move deeper). A move you remember comes back after 1, 3, 7, 14, 30, 90, then 180 days. The
   trainer plays the opponent's replies. **Moves** lists each chapter's variations and comments,
   without the moves you are still to be asked. Once you have answered you can play on from
   the position, or try moves of your own.
@@ -20,8 +23,9 @@ White and Black. Each has its own settings, progress and link.
   least 70% of your last 10 encounters with the position, and at least twice, counts as
   learned and comes back in about a month. Encounters where you played a move from another
   repertoire are left out.
-  Switch Study from **Learn** to **Practice** for a quiz on random positions from the same
-  selection. Practice is unscored and never changes Study progress.
+  Switch Study from **Learn** to **Practice** for **Random positions** from the same selection, or
+  **Random lines**: whole lines until your first mistake. Practice is unscored and never changes
+  Study progress.
 - **Review mistakes** compares your Lichess or Chess.com games, and any PGN files you upload,
   with your current repertoire, in your latest encounters with each position (default 10).
   An uploaded PGN stays in this browser as its own card: check it to include its games, or
@@ -65,7 +69,7 @@ It never sends your PGNs or progress anywhere.
 | --- | --- |
 | `←` `→` | One move back or forward in the line on the board |
 | `↑` `↓`, `Home` `End` | Start or end of that line |
-| Space, Enter, `N` | Next position, in every tool |
+| Space, Enter, `N` | Next position, in every tool; Save after Reduce other moves (Study) |
 | `P` | Previous position (Reduce, Review) |
 | `H` / `R` | Hint / replay (Study) |
 | `1`–`9`, `Shift`+`1`–`9`, `A` | Toggle a move, keep only it, keep all (Reduce) |

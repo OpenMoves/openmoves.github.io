@@ -1,5 +1,5 @@
-import { Button, SegmentedControl } from '@mantine/core'
-import { Fragment, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
+import { Button } from '@mantine/core'
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
 import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { LoadedDoc } from '../doc'
 import { analysis, targetOf, useAnalysis } from '../engine/analysis'
@@ -40,12 +40,12 @@ import { ask } from './dialogs'
 import { DonePanel } from './DonePanel'
 import { DownloadDialog } from './DownloadDialog'
 import { moveText, repertoireName, sideName } from './format'
-import { LineNav, lineSteps } from './LineNav'
+import { LineNav, LineRow, lineSteps, MovePath } from './LineNav'
 import { MaxDepth } from './MaxDepth'
+import { Segments } from './ModeSwitch'
 import { moveArrows } from './moveArrows'
 import { Outline } from './Outline'
 import { PositionNav } from './PositionNav'
-import { ProgressBar } from './ProgressBar'
 import { ProgressCounts } from './ProgressCounts'
 import { Warnings } from './Warnings'
 
@@ -76,16 +76,9 @@ interface UndoEntry {
   slider?: boolean
 }
 
-const FILTERS: { value: SideFilter; label: string }[] = [
-  { value: 'mine', label: 'My moves' },
-  { value: 'theirs', label: 'Opponent’s moves' },
-  { value: 'all', label: 'All' },
-]
+const FILTERS: readonly (readonly [SideFilter, string])[] = [['mine', 'My moves'], ['theirs', 'Opponent’s moves'], ['all', 'All']]
 
-const ORDERS: { value: Order; label: string }[] = [
-  { value: 'depth', label: 'By depth' },
-  { value: 'line', label: 'Line by line' },
-]
+const ORDERS: readonly (readonly [Order, string])[] = [['depth', 'By depth'], ['line', 'Line by line']]
 
 function startId(rep: Repertoire, initial: ReviewPosition | null, color: Color, order: Order): number | null {
   const list = visibleBranches(rep, initial?.filter ?? DEFAULT_FILTER, color, order)
@@ -368,6 +361,9 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   const before = route.length ? [route[0].parent!, ...route.slice(0, -1)] : []
   const viewed = preview ? before.indexOf(preview) : -1
   const steps = lineSteps(viewed < 0 ? before.length : viewed, before.length, (to) => setPreview(before[to] ?? null))
+  /** A move of the line whose position is one to review, which a click goes to. */
+  const isChoice = (ply: number) => ply < route.length && route[ply - 1].pos.moves.length > 1 && isLive(rep, route[ply - 1].pos)
+  const showMove = (ply: number | null) => setPreview(ply === null || ply === route.length ? null : route[ply - 1])
   const boardFen = preview ? preview.fen : here.fen
   const showing = !atEnd && !!current && branches.length > 0
   const target = useMemo(() => targetOf(here), [here])
@@ -452,11 +448,12 @@ export function ReviewScreen({ doc, color, initial }: Props) {
           <MaxDepth value={rep.depth?.max ?? null} deepest={rep.original.lastMoveNo} onChange={changeDepth} />
         </section>
       )}
-      <Outline rep={rep} branches={branches} current={atEnd ? null : current} order={order} onJump={go} />
+      <Outline rep={rep} branches={branches} current={atEnd ? null : current} order={order} onJump={go}
+        onNextUnreviewed={goNextUnreviewed} />
     </>
   )
   const side = (
-    <header className="setup-head reduce-side">
+    <header className="setup-head">
       <div className="setup-title">
         <h1 title={doc.fileName}>
           {repertoireName(doc.fileName)}
@@ -464,29 +461,22 @@ export function ReviewScreen({ doc, color, initial }: Props) {
         </h1>
       </div>
       {stats.branches > 1 && (
-        <SegmentedControl aria-label="Review order" data={ORDERS} value={order} onChange={changeOrder} />
+        <Segments label="Review order" options={ORDERS} value={order} onChange={changeOrder} />
       )}
       {stats.branches > 0 && (
-        <SegmentedControl fullWidth w="100%" aria-label="Filter by side" data={FILTERS} value={filter} onChange={changeFilter} />
+        <Segments wide label="Filter by side" options={FILTERS} value={filter} onChange={changeFilter} />
       )}
     </header>
   )
   const nav = (
-    <div className="nav">
+    <>
       {branches.length > 0 ? (
-        <>
-          <PositionNav label={atEnd ? 'Summary' : index >= 0 ? `Position ${index + 1} of ${branches.length}` : 'Position'}
-            suspended={downloadOpen || saving} onPrev={canPrev ? goPrev : undefined} onNext={atEnd || !current ? undefined : goNext} />
-          <ProgressBar label="Positions viewed" value={reviewed} max={branches.length} />
-        </>
+        <PositionNav label={atEnd ? 'Summary' : index >= 0 ? `Position ${index + 1} of ${branches.length}` : 'Position'}
+          done={reviewed} total={branches.length}
+          suspended={downloadOpen || saving} onPrev={canPrev ? goPrev : undefined} onNext={atEnd || !current ? undefined : goNext} />
       ) : <strong aria-live="polite">{stats.branches ? 'No alternatives for this side' : 'No alternatives'}</strong>}
-      {!atEnd && unreviewed > 0 && (!next || next.reviewed) && (
-        <button className="link small" onClick={goNextUnreviewed} title="Next unreviewed position (Shift+N)">
-          Next unreviewed ({unreviewed})
-        </button>
-      )}
       {practiceIssue && <div className="warn" role="alert">{practiceIssue}</div>}
-    </div>
+    </>
   )
 
   /** In the top bar, and again once every position is done. */
@@ -529,10 +519,10 @@ export function ReviewScreen({ doc, color, initial }: Props) {
               />
             </EvalFrame>
           </div>
-          <div className="line-row">
-            <PathBar rep={rep} route={route} preview={preview} onPreview={setPreview} onJump={go} />
-            <LineNav suspended={downloadOpen || saving} {...steps} />
-          </div>
+          <LineRow nav={<LineNav suspended={downloadOpen || saving} {...steps} />}>
+            <MovePath steps={route} current={preview ? route.indexOf(preview) + 1 : route.length} isChoice={isChoice} onPeek={showMove}
+              onGo={(ply) => (isChoice(ply) ? go(route[ply - 1].pos) : showMove(ply))} />
+          </LineRow>
           {nav}
           {saveError && <p className="warn">{saveError} Download the PGN before leaving.</p>}
           <Warnings warnings={doc.warnings} />
@@ -594,43 +584,6 @@ export function ReviewScreen({ doc, color, initial }: Props) {
           onClose={() => setDownloadOpen(false)}
         />
       )}
-    </div>
-  )
-}
-
-/** The moves that lead here. Pointing at one shows its position until the cursor leaves the line. */
-function PathBar({
-  rep,
-  route,
-  preview,
-  onPreview,
-  onJump,
-}: {
-  rep: Repertoire
-  route: RNode[]
-  preview: RNode | null
-  onPreview(n: RNode | null): void
-  onJump(p: PNode): void
-}) {
-  const here = route.at(-1)
-  return (
-    <div className="pathbar" aria-label="Moves leading to this position" onMouseLeave={() => onPreview(null)}>
-      {!here && 'Starting position'}
-      {route.map((m, i) => {
-        const shared = {
-          'aria-current': m === (preview ?? here) ? 'step' as const : undefined,
-          onMouseEnter: () => onPreview(m === here ? null : m),
-          children: moveText(m, i === 0),
-        }
-        return (
-          <Fragment key={m.id}>
-            {i > 0 && ' '}
-            {m !== here && m.pos.moves.length > 1 && isLive(rep, m.pos)
-              ? <button type="button" className="move choice" onClick={() => onJump(m.pos)} title="Review this position" {...shared} />
-              : <span className="move" {...shared} />}
-          </Fragment>
-        )
-      })}
     </div>
   )
 }

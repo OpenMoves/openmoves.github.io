@@ -2,7 +2,6 @@ import { Button, Checkbox, SegmentedControl } from '@mantine/core'
 import { useDocumentTitle } from '@mantine/hooks'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Color } from '../pgn/types'
-import { providers } from '../practice/gameSources'
 import { GameResults, type GameBatch } from '../practice/GameResults'
 import { OpponentDeviations, type BookPart } from '../practice/DeviationReview'
 import { AdvancedSettings, ComparisonMode, ReplyWindowSettings, useEncounterSetting, useReplyWindow } from '../practice/ReviewOptions'
@@ -316,9 +315,6 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
           if (!signal.aborted) setStatus('Comparing saved games… ' + done + ' / ' + total)
         })
         if (signal.aborted) return
-        const label = sideName(color) + ' · ' + sources.map(({ account }) => account.provider === 'pgn' ? account.name
-          : providers[account.provider] + (sources.filter((s) => s.account.provider === account.provider).length > 1 ? ' ' + account.username : ''),
-        ).join(' + ')
         setResult(prev => {
           let keep = prev?.job.compare === compare ? prev.batch : undefined
           // An unsuccessful update can withdraw an unsaved preview. Keep an
@@ -331,7 +327,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
             const group = local.recent?.groups.find(g => g.key === key)
             keep = group ? { ...keep, group, detail: undefined } : undefined
           }
-          return { job: active, batch: { ...keep, local: { ...local, label } } }
+          return { job: active, batch: { ...keep, local } }
         })
       } catch (err) {
         if (signal.aborted) return
@@ -449,7 +445,7 @@ function SavedReview({ book, color, route, controls, hasBooks, onChanged }: {
         {/* Always mounted, so a new error is announced. */}
         <div className="review-live" aria-live="polite" aria-atomic="true">{errors.join(' ')}</div>
         {batch && book && opponent ? (
-          <OpponentDeviations rows={batch.local.rows} label={batch.local.label} quiz={quiz}
+          <OpponentDeviations rows={batch.local.rows} quiz={quiz}
             color={color} window={replies.value} limit={limit} settings={book.settings} loading={batch.loading}
             parts={book.parts} notices={notices}
             onAdded={(message) => {

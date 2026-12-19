@@ -5,7 +5,7 @@ import { planTurns, playbackDelay, playbackSpeed } from '../src/practice/playbac
 import {
   answer,
   countMoves,
-  INTERVALS,
+  inDays,
   moveStatus,
   pickNext,
   summarize,
@@ -172,17 +172,17 @@ describe('spaced repetition', () => {
     let c = answer(undefined, 'learned', 0)
     expect(c).toMatchObject({ stage: 0, due: 0 })
     c = answer(c, 'right', 10)
-    expect(c).toMatchObject({ stage: 1, due: 10 + 4 * H, right: 1 })
+    expect(c).toMatchObject({ stage: 1, due: inDays(1, 10), right: 1 })
     c = answer(c, 'right', 20) // not due yet: no promotion
-    expect(c).toMatchObject({ stage: 1, due: 10 + 4 * H, right: 2 })
-    c = answer(c, 'right', 5 * H)
-    expect(c).toMatchObject({ stage: 2, due: 5 * H + INTERVALS[1] })
-    c = answer(c, 'wrong', 6 * H)
-    expect(c).toMatchObject({ stage: 0, due: 6 * H, wrong: 1, right: 3 })
+    expect(c).toMatchObject({ stage: 1, due: inDays(1, 10), right: 2 })
+    c = answer(c, 'right', 50 * H)
+    expect(c).toMatchObject({ stage: 2, due: inDays(3, 50 * H) })
+    c = answer(c, 'wrong', 60 * H)
+    expect(c).toMatchObject({ stage: 0, due: 60 * H, wrong: 1, right: 3 })
   })
 
   it('puts a move you knew without being shown straight on the first rung', () => {
-    expect(answer(undefined, 'right', 0)).toMatchObject({ stage: 1, due: INTERVALS[0] })
+    expect(answer(undefined, 'right', 0)).toMatchObject({ stage: 1, due: inDays(1, 0) })
   })
 })
 
@@ -209,7 +209,7 @@ describe('position practice', () => {
   it('alternates variations at equal depth, keeping multiple book moves as distinct prompts', () => {
     const deck = deckOf('1. e4 e5 (1... c5 2. c3) 2. Nf3 (2. Bc4) *')
     const progress = { [deck[0].key]: answer(undefined, 'right', 1), [deck[1].key]: answer(undefined, 'right', 2) }
-    expect(pickNext(deck, progress, 3, [{ item: deck[1], outcome: 'right' }])?.move.san).toBe('c3')
+    expect(pickNext(deck, progress, 3, [{ item: deck[1], outcome: 'right' }], { learnOrder: 'moves' })?.move.san).toBe('c3')
     expect(deck[1].position).toBe(deck[2].position)
     expect(deck[1].key).not.toBe(deck[2].key)
   })
@@ -263,11 +263,10 @@ describe('position practice', () => {
     expect(pickNext(deck, progress, 2, recent)).toBe(item)
     progress[item.key] = answer(progress[item.key], 'right', 3)
     expect(pickNext(deck, progress, 4, recent)).toBeNull()
-    expect(pickNext(deck, progress, 4, recent, true)).toBe(item)
-    expect(pickNext([], progress, 4, recent, true)).toBeNull()
+    expect(pickNext([], progress, 4, recent)).toBeNull()
   })
 
-  it('prioritizes overdue cards before new ones and offers weak moves for extra practice', () => {
+  it('prioritizes overdue cards before new ones', () => {
     const deck = deckOf(tree)
     const progress: Progress = {}
     const right = (item: Exercise, now: number) => {
@@ -275,23 +274,16 @@ describe('position practice', () => {
     }
     right(deck[1], 2)
     right(deck[2], 1)
-    expect(pickNext(deck, progress, INTERVALS[0] + 20)).toBe(deck[2])
-    for (const item of deck) {
-      right(item, 4)
-      if (item !== deck[3]) right(item, INTERVALS[0] + 5)
-    }
-    right(deck[3], INTERVALS[0] + 5)
-    progress[deck[3].key].stage = 1
-    expect(pickNext(deck, progress, INTERVALS[0] + 6, [], true)).toBe(deck[3])
-    expect(pickNext(deck, progress, INTERVALS[0] + 6, [{ item: deck[3], outcome: 'right' }], true)).not.toBe(deck[3])
+    progress[deck[2].key].due--
+    expect(pickNext(deck, progress, inDays(1, 2))).toBe(deck[2])
   })
 
   it('counts due dates per move and reads summaries from old backups', () => {
     const deck = deckOf(tree)
     const progress = { [deck[0].key]: answer(undefined, 'learned', 0), [deck[1].key]: answer(undefined, 'right', 1) }
     const snapshot = summarize(deck, progress, 2)
-    expect(countMoves(snapshot, 2)).toMatchObject({ total: 6, due: 1, fresh: 4, learned: 1, nextDue: 1 + INTERVALS[0] })
-    expect(countMoves(snapshot, 1 + INTERVALS[0]).due).toBe(2)
+    expect(countMoves(snapshot, 2)).toMatchObject({ total: 6, due: 1, fresh: 4, learned: 1, nextDue: inDays(1, 1) })
+    expect(countMoves(snapshot, inDays(1, 1)).due).toBe(2)
     expect(
       countMoves(
         {
@@ -304,15 +296,6 @@ describe('position practice', () => {
         3,
       ),
     ).toMatchObject({ due: 1, fresh: 1 })
-  })
-
-  it('uses a weak known move to space a retry when there are no new moves left', () => {
-    const deck = deckOf('1.e4 e5 2.Nf3 Nc6 3.Bc4 *')
-    const progress: Progress = {}
-    for (const item of deck) progress[item.key] = answer(undefined, 'right', 1)
-    progress[deck[2].key] = answer(progress[deck[2].key], 'wrong', 2)
-    const recent: Attempt[] = [{ item: deck[2], outcome: 'wrong' }]
-    expect(pickNext(deck, progress, 3, recent)).toBe(deck[0])
   })
 
   it('finishes both sample books with guided moves and independent recall', () => {

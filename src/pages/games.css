@@ -24,10 +24,6 @@
 .review-stage > .game-results {
   min-width: 0;
 }
-/* Both names fit the narrowest left column. */
-.comparison-mode .mantine-SegmentedControl-label {
-  padding-inline: 0.35rem;
-}
 .review-notices {
   display: grid;
   gap: 0.6rem;
@@ -219,9 +215,6 @@
 .date-fields input {
   font-variant-numeric: tabular-nums;
 }
-.games-hub .game-summary-card > .game-summary {
-  flex: 0 1 auto;
-}
 @media (max-width: 800px) {
   .review-workspace[data-below] .review-filters {
     order: 1;
@@ -235,9 +228,6 @@
   }
 }
 @media (max-width: 560px) {
-  .games-hub .setup-title h1 {
-    font-size: 1.3rem;
-  }
   .games-hub .setup-actions {
     flex: 1 0 100%;
   }

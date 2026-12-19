@@ -22,21 +22,20 @@ it.each(['review', 'warm-up', 'unguided new'])('hides titles, notes and alternat
     replayScope: 'skip',
     newMoveStart: mode === 'warm-up' ? 'play' : 'skip',
   } as const
-  const progress = mode === 'review' ? { [first.key]: answer(undefined, 'learned', 0) } : {}
+  const e4 = answer(undefined, 'right', Date.now())
+  const progress = { [deck[0].key]: e4, ...mode === 'review' && { [first.key]: answer(undefined, 'learned', 0) } }
   const html = renderPage(
     createElement(Trainer, {
       color: 'w',
-      deck,
-      session: { mode: 'review', items: [first] },
+      deck: [deck[0], first],
       settings,
       progress,
       doc: { slot: { color: 'w' }, fileName: 'Mine.pgn', hash: '', rep, warnings: [], settings, progress },
       onAnswer() {},
       onSettings() {},
       onSave: async () => true, onReduce: async () => {},
-      onExit() {},
       onPractice() {},
-      children: null,
+      ways: null, end: null, children: null,
     }),
   )
   expect(html).toMatch(/<nav class="tabs" aria-label="Tools">.*?href="#\/practice" aria-current="page">Study.*?href="#\/games">Review mistakes.*?href="#\/reduce">Reduce/s)

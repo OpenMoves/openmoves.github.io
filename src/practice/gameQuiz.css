@@ -4,11 +4,3 @@
 .quiz-wrong {
   color: var(--danger);
 }
-
-.game-results .game-summary-card {
-  gap: 0.45rem 1rem;
-  padding-block: 0.65rem;
-}
-.game-summary-card .game-counts {
-  font-variant-numeric: tabular-nums;
-}

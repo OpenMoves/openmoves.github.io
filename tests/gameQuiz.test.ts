@@ -25,7 +25,7 @@ async function review(pgn: string): Promise<GameBatch> {
   const { games } = pgnRecords(id, await readPgnGames(pgn))
   const local = await reviewGames([{ account: { provider: 'pgn', username: 'Robin', id, name: 'games.pgn' }, games, start: 0, end: Infinity }],
     rep, 'w', true, new AbortController().signal)
-  return { local: { ...local, label: 'White · games.pgn' } }
+  return { local }
 }
 
 it('keeps move cues out of the quiz, including other positions and skipped games', async () => {
@@ -57,9 +57,10 @@ it('keeps move cues out of the quiz, including other positions and skipped games
   expect(quiz).toContain('move-keyboard-reveal')
   expect(quiz).toContain('Type a move')
   expect(quiz).not.toContain('aria-label="Your move"')
-  expect(quiz).toContain('Invalid game or moves')
-  expect(quiz).not.toMatch(/Nf3|Nc3|Bc4|d4|e4|Qz9|Secret|Show move|Hint|Repertoire moves/)
-  expect(quiz).not.toMatch(/departure-groups|checked-games|game-score|drill-path|continuation/)
+  // Only the moves before the question are listed, as under every board.
+  expect(quiz.match(/(?<=class="move"[^>]*>)[^<]+/g)).toEqual(['1.e4', 'e5'])
+  expect(quiz).not.toMatch(/Nf3|Nc3|Bc4|d4|Qz9|Secret|Show move|Hint|Repertoire moves/)
+  expect(quiz).not.toMatch(/departure-groups|checked-games|game-score|continuation/)
 })
 
 it('shows no game score when there is nothing to review or quiz', async () => {
@@ -70,20 +71,11 @@ it('shows no game score when there is nothing to review or quiz', async () => {
   }
 })
 
-it('shows each count once with a compact breakdown', () => {
-  const html = render({
-    quiz: true,
-    local: {
-      label: 'White · Lichess', rows: [], checked: 28, received: 39, skipped: { 'Non-standard games': 11 },
-      recent: { limit: 3, groups: [], encounters: 44, positions: 17 },
-    },
-  })
-  expect(html).toContain('39 processed · 28 checked')
-  expect(html.match(/11 skipped/g)).toHaveLength(1)
-  expect(html).toMatch(/<summary[^>]*>11 skipped<\/summary>.*Non-standard games/)
-  expect(html).toContain('Last 3 per position · 0 flagged / 17 positions')
-  expect(html).toMatch(/<details class="game-method">.*Includes repertoire moves\..*Compared with your repertoire, not engine-scored\..*<\/details>/)
-  const visible = html.replace(/<details[^>]*>.*?<\/details>/gs, '')
-  expect(visible).not.toContain('Rare positions')
-  expect(visible).not.toContain('Full-history scan')
+it('says why no game could be checked, and nothing about skipped games otherwise', () => {
+  const local = { rows: [], received: 39, skipped: { 'Non-standard games': 11, 'You played Black': 28 } }
+  expect(render({ local: { ...local, checked: 0 } }))
+    .toContain('No games could be checked as White. Skipped: Non-standard games (11), You played Black (28).')
+  const checked = render({ local: { ...local, checked: 28, recent: { limit: 3, groups: [], encounters: 44, positions: 17 } } })
+  expect(checked).toContain('No deviations in the latest encounters (up to 3 per position).')
+  expect(checked).not.toContain('Non-standard games')
 })
