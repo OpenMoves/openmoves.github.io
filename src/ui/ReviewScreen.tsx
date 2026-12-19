@@ -1,5 +1,5 @@
 import { Button, SegmentedControl } from '@mantine/core'
-import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
+import { Fragment, useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
 import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { LoadedDoc } from '../doc'
 import { analysis, targetOf, useAnalysis } from '../engine/analysis'
@@ -600,6 +600,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   )
 }
 
+/** The moves that lead here. Pointing at one shows its position until the cursor leaves the line. */
 function PathBar({
   rep,
   route,
@@ -613,28 +614,23 @@ function PathBar({
   onPreview(n: RNode | null): void
   onJump(p: PNode): void
 }) {
+  const here = route.at(-1)
   return (
-    <div className="pathbar" aria-label="Moves leading to this position">
-      {route.length === 0 && <span className="muted">Starting position</span>}
+    <div className="pathbar" aria-label="Moves leading to this position" onMouseLeave={() => onPreview(null)}>
+      {!here && 'Starting position'}
       {route.map((m, i) => {
-        const last = i === route.length - 1
-        const text = moveText(m, i === 0)
-        const cls = `pm${last ? ' here' : ''}${m === preview ? ' previewing' : ''}`
-        const hover = {
-          onMouseEnter: () => onPreview(last ? null : m),
-          onMouseLeave: () => onPreview(null),
-        }
-        if (!last && m.pos.moves.length > 1 && isLive(rep, m.pos)) {
-          return (
-            <button key={m.id} className={`${cls} jump`} {...hover} onClick={() => onJump(m.pos)} title="Review this position">
-              {text}
-            </button>
-          )
+        const shared = {
+          'aria-current': m === (preview ?? here) ? 'step' as const : undefined,
+          onMouseEnter: () => onPreview(m === here ? null : m),
+          children: moveText(m, i === 0),
         }
         return (
-          <span key={m.id} className={cls} {...hover}>
-            {text}
-          </span>
+          <Fragment key={m.id}>
+            {i > 0 && ' '}
+            {m !== here && m.pos.moves.length > 1 && isLive(rep, m.pos)
+              ? <button type="button" className="move choice" onClick={() => onJump(m.pos)} title="Review this position" {...shared} />
+              : <span className="move" {...shared} />}
+          </Fragment>
         )
       })}
     </div>
