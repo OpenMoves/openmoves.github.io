@@ -142,8 +142,8 @@ export interface RankedRow {
 }
 
 /** The column right of the board: a place for the Evaluation on wide layouts (`slot`), then the ranked positions. */
-export function RankingCard({ heading, loading, partial, order, slot, rows, index, pressed = true, activeRef, onSelect, children }: {
-  heading: string; loading: boolean; partial?: string; order: string
+export function RankingCard({ heading, loading, order, slot, rows, index, pressed = true, activeRef, onSelect, children }: {
+  heading: string; loading: boolean; order: string
   slot(element: HTMLDivElement | null): void
   rows: RankedRow[]
   /** The position on the board, or -1 when it is no longer ranked. */
@@ -160,8 +160,7 @@ export function RankingCard({ heading, loading, partial, order, slot, rows, inde
       <section className="card position-ranking">
         <div className="game-summary">
           <h2>{heading}</h2>
-          {loading ? <span className="live-label small">In progress</span> : partial
-            ? <span className="partial-label small" title={partial}>Partial</span>
+          {loading ? <span className="live-label small">In progress</span>
             : <span className="muted small">{order}</span>}
         </div>
         <div className="game-rows departure-groups" role="group" aria-label="Ranked positions"

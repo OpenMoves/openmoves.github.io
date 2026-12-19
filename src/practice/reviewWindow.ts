@@ -1,13 +1,22 @@
-import { gameRange, utcDay, type GameDates, type GameQuery } from './gameSources'
+import { utcDay, type GameDates } from './gameSources'
 import type { AccountHistory } from './accountHistory'
 
-export interface ReviewWindow {
-  dates: GameDates
-  times: GameDates
+const day = 86_400_000
+/** The ranges to choose from, each ending with the last game. 0: the whole history. */
+const ranges = [{ days: 0, label: 'All' }, { days: 365, label: '1 year' }, { days: 90, label: '90 days' }, { days: 30, label: '30 days' }]
+
+/** The last `days` days of a history, or all of it. */
+export function lastDays(days: number, { from, to }: GameDates): GameDates {
+  const first = utcDay(Date.parse(to) - (days - 1) * day)
+  return { from: days && first > from ? first : from, to }
 }
 
-export function fullWindow(bounds: GameDates): ReviewWindow {
-  return { dates: bounds, times: { from: '00:00', to: '23:59' } }
+/** The ranges shorter than this history, and all of it. */
+export const rangesWithin = (bounds: GameDates) => ranges.filter(({ days }) => !days || lastDays(days, bounds).from > bounds.from)
+
+/** The range these dates are. Undefined: two dates of your own. */
+export function rangeOf({ from, to }: GameDates, bounds: GameDates) {
+  return to === bounds.to ? ranges.find(({ days }) => lastDays(days, bounds).from === from)?.days : undefined
 }
 
 // Saved histories are sorted. Live batches can arrive in either order and
@@ -22,15 +31,4 @@ export function historyBounds(history: AccountHistory): GameDates | null {
     to = Math.max(to, time)
   }
   return { from: utcDay(from), to: utcDay(to) }
-}
-
-export function reviewInterval(query: GameQuery, times: GameDates, bounds: GameDates) {
-  const range = gameRange(query, bounds)
-  const clock = /^([01]\d|2[0-3]):[0-5]\d$/
-  const start = Date.parse(query.from + 'T' + times.from + ':00Z')
-  const end = Date.parse(query.to + 'T' + times.to + ':00Z') + 60_000
-  const error = range.error || (!clock.test(times.from) || !clock.test(times.to)
-    ? 'Choose a start and end time.'
-    : !(start < end) ? 'The start must be at or before the end.' : '')
-  return { range, error, start, end }
 }

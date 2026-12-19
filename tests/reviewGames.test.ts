@@ -126,14 +126,14 @@ it('uses the latest five encounters across providers, with on-prep alternatives 
   expect(group.encounters!.map(g => g.result.kind)).toEqual(['prepared', 'prepared', 'prepared', 'prepared', 'own'])
 })
 
-it('skips bad records without attributing a partial or conflicting game', async () => {
+it('skips records it can’t use, and takes the players from the site, not from the PGN', async () => {
   const broken = source(
     game('1', '1.e4 e5 2.Qz9 *'), game('2', '[White "SomeoneElse"]\n1.e4 *'), game('3', '', NaN),
     game('4', 'e4', start, 'Wren', 'Wren'), game('5', 'd4'), game('', 'c4'),
   )
   const result = await reviewGames([broken], book('1.e4 *'), 'w', true, signal)
-  expect(result).toMatchObject({ checked: 1, received: 6, skipped: {
-    'Invalid game or moves': 1, 'Conflicting player names': 1, 'Invalid game date': 1,
+  expect(result).toMatchObject({ checked: 2, received: 6, skipped: {
+    'Invalid game or moves': 1, 'Invalid game date': 1,
     'Same name on both sides': 1, 'Missing game ID': 1,
   } })
   expect(result.recent!.groups[0].moves).toEqual([{ san: 'd4', count: 1 }])

@@ -427,7 +427,6 @@ scenarios.dismiss = async () => {
   await page.waitFor(`!${notice}`, 'warning closed by Enter')
   check(!(await page.eval(residue)), 'a Partial results link or banner is left')
   check(await page.eval(`document.activeElement?.classList.contains('review-stage')`), 'focus was lost when the warning closed')
-  check(await page.eval(`!!document.querySelector('.position-ranking .partial-label')`), 'results no longer say they are partial')
   const stored = await page.eval(`localStorage.getItem('${prefKey}')`)
   check(stored && /^[0-9a-z,]+$/.test(stored) && !/synth|skipped|lichess/i.test(stored), 'stored value is not just fingerprints: ' + stored)
   log('stored', stored)

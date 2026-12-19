@@ -420,20 +420,8 @@ async function run() {
     button('Load all games', provider()).click()
     await waitFor(() => visible().includes('2 of 2') && groups().length === 1, 'Missing first repertoire departures')
     checkOrder()
-    // A partial history is its own warning (errors use the expandable Review status). Closing it
-    // leaves nothing behind until it changes, while the results stay marked Partial.
-    const notice = () => document.querySelector<HTMLElement>('.review-warning.partial-notice')
-    await waitFor(() => notice()?.innerText.includes('Skipped 1 game'), 'Missing partial history notice')
-    check(!notice()?.innerText.includes('Chess.com') && !provider().textContent?.includes('unreadable'),
-      'A missing optional source or a duplicate warning appeared in Review')
-    check(notice()!.innerText.includes('Partial results') && notice()!.innerText.includes('unreadable'),
-      'The partial notice should name the skipped game')
-    notice()!.querySelector<HTMLButtonElement>('[aria-label="Close the partial results warning"]')!.click()
-    await waitFor(() => !notice() && document.activeElement === document.querySelector('.review-stage'),
-      'Closing the partial notice did not return focus to the board')
-    const marker = document.querySelector<HTMLElement>('.review-stage .partial-label')
-    check(marker?.textContent === 'Partial' && marker.title.includes('unreadable'),
-      'The results should stay marked partial, with the skipped game, after closing the notice')
+    // One unreadable game and one for another account are nothing to warn about.
+    check(!document.querySelector('.review-warning') && !provider().querySelector('[role=alert]'), 'A skipped game was shown as an error')
     const diagram = () => document.querySelector<HTMLElement>('.review-stage .analysis-board')!
     const boardBox = diagram().getBoundingClientRect()
     const details = document.querySelector<HTMLElement>('.departure-info')!
@@ -472,9 +460,6 @@ async function run() {
     await waitFor(() => !document.querySelector('.game-results'), 'Deselected source still visible')
     sourceToggle.click()
     await waitFor(() => groups()[0]?.innerText.includes('1 of 2'), 'Could not restore local source')
-    // The same warning stays closed when its source is selected again; the results stay partial.
-    check(!notice() && document.querySelector('.review-stage .partial-label')?.getAttribute('title')?.includes('unreadable'),
-      'A reselected source should keep its closed warning closed and its results marked partial')
     check(recentLimit().value === '10', 'Recent limit missing after changing modes')
     await setLimit('1')
     await waitFor(() => groups()[0]?.innerText.includes('1 of 1'), 'Cached comparison kept older moves')

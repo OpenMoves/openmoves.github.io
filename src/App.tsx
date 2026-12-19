@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 // Before every other style: Mantine's, which any of ours may adjust.
 import { Theme } from './ui/theme'
 import { analysis } from './engine/analysis'
+import { keepGamesCurrent } from './practice/accountLoads'
 import { DataPage, StaleBanner } from './pages/DataPage'
 import { GamesPage } from './pages/GamesPage'
 import { mergeStudyCopies } from './pages/mergeCopies'
@@ -36,6 +37,10 @@ export function App() {
       active = false
     }
   }, [loading])
+
+  useEffect(() => {
+    if (opened && opened !== 'failed') return keepGamesCurrent()
+  }, [opened])
 
   useEffect(() => {
     window.scrollTo(0, 0)

@@ -195,7 +195,7 @@ describe('what OpenMoves saves', () => {
     rememberWindow(
       { provider: 'lichess', username: 'Wren' },
       { from: '2020-01-01', to: '2024-12-31' },
-      { dates: { from: '2021-01-01', to: '2024-12-31' }, times: { from: '00:00', to: '23:59' } },
+      { from: '2021-01-01', to: '2024-12-31' },
     )
     expect(ls.map.size).toBe(14)
     for (const key of ls.map.keys()) {
@@ -283,7 +283,7 @@ describe('backup and restore', () => {
     expect((await readPracticeDefaults(kv)).maxMove).toBe(12)
     const lichessKey = historyKey(lichess, 'w', true)
     expect((await historyInfo(kv, lichessKey, 'w', true))?.count).toBe(1)
-    const saved = await readHistory({ kv, action: 'saved' }, validateQuery(chesscom, true), 'w')
+    const saved = await readHistory(kv, validateQuery(chesscom, true), 'w')
     expect(saved?.games.map((g) => g.id)).toEqual(['1001', '1002'])
   })
 

@@ -26,7 +26,6 @@ interface Props {
   settings: PracticeSettings
   practicing: boolean
   quiz: boolean
-  partial?: string
   detail?: CheckedGame
   score: ReactNode
   children: ReactNode
@@ -47,7 +46,7 @@ function positionLabel(result: GameCheck, hideLine = false) {
 
 /** My deviations: the positions where you left your repertoire, judged by your repertoire. */
 export function DepartureBoard({
-  groups, encounterLimit, index, anchor, loading, color, settings, practicing, quiz, partial, detail, score, children,
+  groups, encounterLimit, index, anchor, loading, color, settings, practicing, quiz, detail, score, children,
   notices, onSelect, onMatches, onView, onPractice,
 }: Props) {
   const panel = useRef<HTMLElement>(null)
@@ -236,7 +235,7 @@ export function DepartureBoard({
       {notices && <div className="board-notices">{notices}</div>}
 
       {!quiz && (
-        <RankingCard heading="Deviations" loading={loading} partial={partial} slot={setEngineSlot} order="Most deviations first"
+        <RankingCard heading="Deviations" loading={loading} slot={setEngineSlot} order="Most deviations first"
           rows={groups.map(({ key, games, encounters }) => ({
             key, label: positionLabel(games[0].result, practicing), last: 'Last deviation', day: gameDay(games[0]),
             count: games.length + ' of ' + encounters.length,

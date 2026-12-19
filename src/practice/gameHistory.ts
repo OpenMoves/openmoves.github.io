@@ -3,12 +3,6 @@ import { type KV } from '../storage/kv'
 import { isSavedLine, type SavedLine } from './gameCheck'
 import { usernameKey, validateQuery, validUsername, type GameQuery, type RecordData, type RequestRange } from './gameSources'
 
-export type HistoryAction = 'saved' | 'update' | 'refresh'
-export interface HistoryOptions {
-  kv: KV
-  action: HistoryAction
-}
-
 // Only an uncapped, completed Games import writes this checkpoint.
 // Older scans (including custom searches) remain readable but unverified.
 export interface Coverage {
@@ -19,21 +13,20 @@ export interface Coverage {
   pending: string[]
 }
 
-// An account scan that saved its valid games without finishing cleanly. It is
-// never a completeness checkpoint and is never written together with one.
+/** A first load that hasn't reached the account's oldest games yet, and where it goes on from. */
 export interface PartialScan {
   version: 1
   /** When the scan that last wrote this save started. */
   checkedAt: number
-  /** Returned records that were not saved, by reason. */
-  skipped: Record<string, number>
-  /** Saved games the provider no longer returned. They are kept. */
-  omitted: number
   /** Chess.com months whose complete archive was saved after the month had
    * closed. Only these may be reused; anything else is fetched again. */
   months: string[]
-  /** Why the last scan stopped early, or empty. */
-  stopped: string
+  /** Lichess, latest games first: those that started after `reached` are saved. Games newer than
+   * the scan are asked for from `since`. */
+  reached?: number
+  since?: number
+  /** Lichess games that were still being played. */
+  pending?: string[]
 }
 
 export interface HistoryInfo {
@@ -62,7 +55,6 @@ export function historyKey(query: GameQuery, color: Color, recent: boolean) {
 }
 
 const unreadable = 'Couldn’t read saved games. Retry or reload from scratch.'
-const missing = 'No saved games for this search. Load games to save a copy.'
 
 function validate(info: HistoryInfo, key: string, color: Color, recent: boolean) {
   // An all-account Lichess export can legitimately have no games on one
@@ -78,13 +70,6 @@ function validate(info: HistoryInfo, key: string, color: Color, recent: boolean)
 export async function historyInfo(kv: KV, key: string, color: Color, recent: boolean) {
   const info = await kv.get<HistoryInfo>(key)
   if (info) validate(info, key, color, recent)
-  return info
-}
-
-/** The index entry of a saved game list: its games entry without the games. Both are always
- * written together, so this identifies the version of the list that was read. */
-export function infoOf(data: HistoryData): HistoryInfo {
-  const { games: _, ...info } = data
   return info
 }
 
@@ -113,22 +98,14 @@ function validRecord(game: HistoryGame, chesscom: boolean) {
     (game.line === undefined || isSavedLine(game.line))
 }
 
-export async function readHistory(options: HistoryOptions, range: RequestRange, color: Color) {
-  const { kv, action } = options
-  if (action === 'refresh') return
+/** One saved list. Throws when there is none, or when it can't be read. */
+export async function readHistory(kv: KV, range: RequestRange, color: Color): Promise<HistoryData> {
   const key = historyKey(range, color, range.allHistory)
-  try {
-    const data = await kv.get<HistoryData>(key + '/games')
-    if (data !== undefined) {
-      validate(data, key, color, range.allHistory)
-      if (range.allHistory || (data.query.from === range.from && data.query.to === range.to)) {
-        if (!Array.isArray(data.games) || data.games.length !== data.count ||
-            !data.games.every((g) => validRecord(g, range.provider === 'chesscom'))) throw new Error(unreadable)
-        return data
-      }
-    }
-  } catch {
-    throw new Error(unreadable)
-  }
-  if (action === 'saved') throw new Error(missing)
+  const data = await kv.get<HistoryData>(key + '/games')
+  if (data === undefined) throw new Error(unreadable)
+  validate(data, key, color, range.allHistory)
+  if ((!range.allHistory && (data.query.from !== range.from || data.query.to !== range.to)) ||
+      !Array.isArray(data.games) || data.games.length !== data.count ||
+      !data.games.every((g) => validRecord(g, range.provider === 'chesscom'))) throw new Error(unreadable)
+  return data
 }

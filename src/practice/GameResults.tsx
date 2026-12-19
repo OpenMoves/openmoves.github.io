@@ -39,13 +39,11 @@ interface Props {
   practicing: boolean
   onPractice(): void
   onChange(batch: GameBatch): void
-  /** What the review is missing, for the Partial label. */
-  partial?: string
   /** Warnings and errors, shown below the board. */
   notices?: ReactNode
 }
 
-export function GameResults({ batch, rep, color, settings, onChange, practicing, onPractice, partial, notices }: Props) {
+export function GameResults({ batch, rep, color, settings, onChange, practicing, onPractice, notices }: Props) {
   const { detail, local, loading } = batch
   const [line, setLine] = useState<RNode | null>(null)
   const quiz = !!batch.quiz && !practicing
@@ -126,7 +124,6 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
             practicing={practicing}
             loading={!!loading}
             anchor={batch.group ?? selected}
-            partial={partial}
             notices={notices}
             detail={game}
             score={game && (

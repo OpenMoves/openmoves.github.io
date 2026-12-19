@@ -7,8 +7,10 @@
 //
 // Covers, for a first load and for an update: leaving Review while games load and coming back;
 // a load that ends while Review is closed (its saved games, or how it stopped, are shown on
-// return); a reload; Cancel; a dropped connection; an update that adds games; and deleting
-// all data in this tab while a load runs in the background (nothing is written afterwards).
+// return); Cancel; a dropped connection; an update that adds games; what every visit does by
+// itself (gets new games without a word, goes on with a load a reload cut off, says nothing
+// when offline); and deleting all data in this tab while a load runs in the background
+// (nothing is written afterwards).
 // `?observe` records every unmet expectation and goes on, to describe a build's behaviour.
 
 import { Chess } from 'chess.js'
@@ -22,6 +24,8 @@ const DB = 'loadState.db'
 const LOG = 'loadState.log'
 const FAILED = 'loadState.failed'
 const EXTRA = 'loadState.extra'
+const OFFLINE = 'loadState.offline'
+const SAVED = 'loadState.saved'
 const PREFIX = 'openmoves-loadstate-test-'
 
 const factory = window.indexedDB
@@ -197,11 +201,16 @@ function chesscomGames(month: string) {
   return games
 }
 
+let offline = 0
 const realFetch = window.fetch.bind(window)
 window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const request = new Request(input, init)
   const url = new URL(request.url)
   if (url.origin === location.origin) return realFetch(input, init)
+  if (sessionStorage.getItem(OFFLINE)) {
+    offline++
+    throw new TypeError('Failed to fetch')
+  }
   if (url.origin === 'https://lichess.org') {
     const user = /^\/api\/games\/user\/([^/]+)$/.exec(url.pathname)
     if (!user || decodeURIComponent(user[1]).toLowerCase() !== 'slowlich') {
@@ -245,7 +254,7 @@ const CHESSCOM = { provider: 'chesscom', username: 'SlowCC' } as const
 type Site = 'lichess' | 'chesscom'
 
 const card = (site: Site) => document.querySelector<HTMLElement>(`.account-card[data-provider=${site}]`)
-const summary = (site: Site) => card(site)?.querySelector('.game-summary > span')?.textContent?.trim() ?? ''
+const summary = (site: Site) => card(site)?.querySelector('.game-summary > span')?.textContent?.replace('⋯', '').trim() ?? ''
 const status = (site: Site) => card(site)?.querySelector('[role=status]')?.textContent?.trim() ?? ''
 const errorText = (site: Site) => card(site)?.querySelector('.error')?.textContent?.trim() ?? ''
 const button = (site: Site, label: string) =>
@@ -278,7 +287,7 @@ async function openReview() {
 
 async function leave() {
   location.hash = '#/practice'
-  await waitFor(() => !card('lichess') && document.querySelector('.app-head'), 'Study did not open')
+  await waitFor(() => !card('lichess') && document.querySelector('.start-main'), 'Study did not open')
 }
 
 async function saved(a: App, site: Site) {
@@ -326,33 +335,33 @@ const scenarios: [string, Scenario][] = [
       'Coming back did not show the running load. ' + describe('lichess'))
     expect(lichess.requests === requests, 'Coming back started another download')
     lichess.hold.release()
-    await shows('lichess', '3,000 games saved')
+    await shows('lichess', '3,000 games')
     expect(!!button('lichess', 'Update games'), 'No Update button. ' + describe('lichess'))
     const history = await saved(a, 'lichess')
-    expect(history?.games.length === 3000 && history.savedAt > 0 && !history.partial, 'Not saved complete: ' + JSON.stringify(
-      history && { games: history.games.length, savedAt: history.savedAt, partial: history.partial }))
+    expect(history?.games.length === 3000 && history.savedAt > 0 && history.complete, 'Not saved complete: ' + JSON.stringify(
+      history && { games: history.games.length, savedAt: history.savedAt, complete: history.complete }))
   }],
 
   ['lichess: a finished load stays saved across navigation', async () => {
-    if (summary('lichess') !== '3,000 games saved') {
+    if (summary('lichess') !== '3,000 games') {
       // Without leaving Review this time.
       button('lichess', 'Load all games')!.click()
-      await shows('lichess', '3,000 games saved')
+      await shows('lichess', '3,000 games')
     }
     await leave()
     await openReview()
-    expect(summary('lichess') === '3,000 games saved' && !!button('lichess', 'Update games'), 'Lost after navigation. ' + describe('lichess'))
+    expect(summary('lichess') === '3,000 games' && !!button('lichess', 'Update games'), 'Lost after navigation. ' + describe('lichess'))
   }],
 
   ['lichess: an update adds the new games', async () => {
     await openReview()
     sessionStorage.setItem(EXTRA, '120')
     button('lichess', 'Update games')!.click()
-    await shows('lichess', '3,120 games saved')
-    await waitFor(() => status('lichess') === '120 new games', () => 'No new-game count. ' + describe('lichess'))
+    await shows('lichess', '3,120 games')
+    await waitFor(() => status('lichess') === '120 new games.', () => 'No new-game count. ' + describe('lichess'))
   }],
 
-  // A reload stops an update: the games saved before it stay.
+  // A reload stops an update. The next visit gets the new games by itself.
   ['lichess: reload during an update', async () => {
     sessionStorage.setItem(EXTRA, '200')
     lichess.hold = gate(40)
@@ -360,13 +369,29 @@ const scenarios: [string, Scenario][] = [
     await waitFor(() => lichess.sent >= 40 && !!button('lichess', 'Cancel'), () => 'Update did not start. ' + describe('lichess'))
     return 'reload'
   }],
-  ['lichess: after the reload, the earlier save is intact and an update completes', async () => {
+  ['lichess: after the reload, the earlier save is intact and the new games come by themselves', async (a) => {
     await openReview()
-    expect(summary('lichess') === '3,120 games saved' && !!button('lichess', 'Update games'),
-      'The saved games changed after a reload during an update. ' + describe('lichess'))
-    button('lichess', 'Update games')!.click()
-    await shows('lichess', '3,200 games saved')
-    await waitFor(() => status('lichess') === '80 new games', () => 'No new-game count. ' + describe('lichess'))
+    expect((await saved(a, 'lichess'))!.games.length >= 3120, 'The reload during an update lost saved games')
+    let said = ''
+    await waitFor(() => {
+      said ||= status('lichess') + errorText('lichess')
+      return summary('lichess') === '3,200 games'
+    }, () => 'The new games did not come. ' + describe('lichess'))
+    await sleep(300)
+    said ||= status('lichess') + errorText('lichess')
+    expect(!said && !!button('lichess', 'Update games'), 'The check on opening was not silent: ' + said)
+    expect(lichess.requests === 1 && lichess.sent < 100, `It asked for more than the new games: ${lichess.requests} requests, ${lichess.sent} games`)
+    sessionStorage.setItem(OFFLINE, '1')
+    return 'reload'
+  }],
+  ['both: without a connection, opening the page shows no error', async () => {
+    await openReview()
+    await waitFor(() => offline > 0, 'Nothing was asked for on opening')
+    await sleep(500)
+    for (const site of ['lichess', 'chesscom'] as const)
+      expect(!status(site) && !errorText(site), 'Being offline was shown as a problem. ' + describe(site))
+    expect(summary('lichess') === '3,200 games', 'Offline: ' + describe('lichess'))
+    sessionStorage.removeItem(OFFLINE)
   }],
 
   // The load ends while Review is closed: its games are saved, and shown on return.
@@ -389,13 +414,13 @@ const scenarios: [string, Scenario][] = [
       return h?.savedAt && h.games.length === 3200 ? h : null
     }, 'The load neither finished nor stopped')
     expect(typeof history !== 'string', 'The download was cancelled when Review closed')
-    expect(history.games.length === 3200 && !history.partial, 'Saved while away: ' + history.games.length + ' ' + history.partial)
+    expect(history.games.length === 3200 && history.complete, 'Saved while away: ' + history.games.length)
     await openReview()
-    expect(summary('lichess') === '3,200 games saved' && !!button('lichess', 'Update games'), 'Return: ' + describe('lichess'))
+    expect(summary('lichess') === '3,200 games' && !!button('lichess', 'Update games'), 'Return: ' + describe('lichess'))
   }],
 
-  // A dropped connection while Review is closed: the valid games are saved as a partial history,
-  // the return says so, and Update completes it.
+  // A dropped connection while Review is closed: the games so far are saved, the
+  // return says so, and the next load gets the others.
   ['lichess: the connection drops while Review is closed', async (a) => {
     await leave()
     await clear(a, 'lichess')
@@ -412,19 +437,22 @@ const scenarios: [string, Scenario][] = [
       return h?.savedAt && h.games.length === 1000 ? h : lichess.cancelled > cancelled ? 'cancelled' : null
     }, 'Nothing was saved after the connection dropped')
     expect(typeof history !== 'string', 'The download was cancelled when Review closed')
-    expect(history.games.length === 1000 && !!history.partial, 'Partial save: ' + history.games.length + ' ' + history.partial)
+    expect(history.games.length === 1000 && !history.complete, 'Saved after the drop: ' + history.games.length)
     lichess.failAt = Infinity
     await openReview()
     note('back after the drop: ' + describe('lichess'))
-    expect(summary('lichess') === '1,000 games saved', 'Return: ' + describe('lichess'))
-    expect(status('lichess') === 'Loading stopped. Valid games saved.', 'How it stopped was not shown. ' + describe('lichess'))
-    button('lichess', 'Update games')!.click()
-    await shows('lichess', '3,200 games saved')
-    const complete = await saved(a, 'lichess')
-    expect(complete?.games.length === 3200 && !complete.partial, 'Update did not complete the history: ' + complete?.partial)
+    expect(summary('lichess') === '1,000 games so far', 'Return: ' + describe('lichess'))
+    expect(errorText('lichess') === 'Couldn’t reach Lichess. Check your connection, or use a PGN file. The games so far are saved.',
+      'How it stopped was not shown. ' + describe('lichess'))
+    lichess.hold = null
+    const { sent } = lichess
+    button('lichess', 'Load all games')!.click()
+    await shows('lichess', '3,200 games')
+    expect(lichess.sent - sent < 2300, 'It started over: ' + (lichess.sent - sent) + ' games')
+    expect((await saved(a, 'lichess'))?.complete, 'The second load did not complete the history')
   }],
 
-  ['lichess: Cancel during a first load saves nothing', async (a) => {
+  ['lichess: Cancel during a first load keeps the games so far', async (a) => {
     await leave()
     await clear(a, 'lichess')
     await openReview()
@@ -433,27 +461,37 @@ const scenarios: [string, Scenario][] = [
     button('lichess', 'Load all games')!.click()
     await shows('lichess', '400 games so far')
     button('lichess', 'Cancel')!.click()
-    await waitFor(() => status('lichess') === 'Cancelled.', () => 'No cancel message. ' + describe('lichess'))
+    await waitFor(() => status('lichess') === 'Stopped. The games so far are saved.', () => 'No cancel message. ' + describe('lichess'))
     lichess.hold.release()
     expect(lichess.cancelled === cancelled + 1, 'The download did not stop')
-    expect(!(await saved(a, 'lichess')), 'A cancelled first load was saved')
+    const history = await saved(a, 'lichess')
+    expect(history?.games.length === 400 && !history.complete, 'Saved after Cancel: ' + history?.games.length)
     expect(!!button('lichess', 'Load all games'), 'Cannot load again. ' + describe('lichess'))
   }],
 
-  // By design nothing of a first load is saved before it ends: a reload starts over.
-  ['lichess: reload during a first load', async () => {
+  // The page is closed in the middle of a first load: what it saved until then stays.
+  ['lichess: reload during a first load', async (a) => {
+    await leave()
+    await clear(a, 'lichess')
     await openReview()
-    lichess.hold = gate(400)
+    lichess.every = 150
     button('lichess', 'Load all games')!.click()
-    await shows('lichess', '400 games so far')
+    const history = await waitFor(() => saved(a, 'lichess'), 'Nothing was saved during the load', 12000)
+    expect(!history.complete && history.games.length < 3200, 'Saved during the load: ' + history.games.length)
+    sessionStorage.setItem(SAVED, String(history.games.length))
     return 'reload'
   }],
-  ['lichess: after the reload, a new first load completes', async (a) => {
-    expect(!(await saved(a, 'lichess')), 'A first load was saved before it ended')
+  ['lichess: after the reload, the load goes on by itself', async (a) => {
+    const before = Number(sessionStorage.getItem(SAVED))
+    lichess.hold = gate(100)
     await openReview()
-    expect(summary('lichess') === 'Not loaded' && !!button('lichess', 'Load all games'), 'After reload: ' + describe('lichess'))
-    button('lichess', 'Load all games')!.click()
-    await shows('lichess', '3,200 games saved')
+    await waitFor(() => !!button('lichess', 'Cancel') && status('lichess').startsWith('Lichess ·'), () => 'It did not go on. ' + describe('lichess'))
+    expect(summary('lichess').endsWith(' games so far'), 'While it goes on: ' + describe('lichess'))
+    lichess.hold.release()
+    await shows('lichess', '3,200 games')
+    note(`${before} games saved before the reload, ${lichess.sent} sent after it`)
+    expect(lichess.sent <= 3200 - before + 100, `It started over: ${before} saved, ${lichess.sent} sent`)
+    expect((await saved(a, 'lichess'))?.complete, 'The load that went on did not complete the history')
   }],
 
   ['chesscom: leave during a first load and come back', async (a) => {
@@ -476,7 +514,7 @@ const scenarios: [string, Scenario][] = [
       'Coming back did not show the running Chess.com load. ' + describe('chesscom'))
     expect(chesscom.requests === requests, 'Coming back started another Chess.com download')
     chesscom.hold.release()
-    await shows('chesscom', '240 games saved')
+    await shows('chesscom', '240 games')
   }],
 
   ['chesscom: a first load finishes while Review is closed', async (a) => {
@@ -493,20 +531,20 @@ const scenarios: [string, Scenario][] = [
       const h = await saved(a, 'chesscom')
       return h?.savedAt && h.games.length === 240 ? h : null
     }, 'The Chess.com load did not save while Review was closed', 15000).catch(() => null)
-    expect(history?.games.length === 240 && !history.partial, 'Chess.com saved while away: ' + history?.games.length)
+    expect(history?.games.length === 240 && history.complete, 'Chess.com saved while away: ' + history?.games.length)
     await openReview()
-    expect(summary('chesscom') === '240 games saved', 'Return: ' + describe('chesscom'))
+    expect(summary('chesscom') === '240 games', 'Return: ' + describe('chesscom'))
   }],
 
   ['chesscom: an update finds no new games', async () => {
     await openReview()
-    if (summary('chesscom') !== '240 games saved') {
+    if (summary('chesscom') !== '240 games') {
       button('chesscom', 'Load all games')!.click()
-      await shows('chesscom', '240 games saved')
+      await shows('chesscom', '240 games')
     }
     button('chesscom', 'Update games')!.click()
-    await waitFor(() => status('chesscom') === 'No new games returned.', () => 'Update: ' + describe('chesscom'))
-    expect(summary('chesscom') === '240 games saved', 'After update: ' + describe('chesscom'))
+    await waitFor(() => status('chesscom') === 'No new games.', () => 'Update: ' + describe('chesscom'))
+    expect(summary('chesscom') === '240 games', 'After update: ' + describe('chesscom'))
   }],
 
   // Deleting all data in this tab while a load runs in the background: the load can't write after it.

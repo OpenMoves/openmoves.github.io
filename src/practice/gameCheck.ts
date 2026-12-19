@@ -78,67 +78,17 @@ async function readOneGame(text: string, onProgress?: (fraction: number) => void
 
 export const noMovesPlayed = 'No moves played'
 export const invalidMoves = 'Invalid game or moves'
-export const conflictingNames = 'Conflicting player names'
 
-export function checkLineNames(record: RecordData, line: SavedLine) {
-  if ((line.white && line.white.toLowerCase() !== record.white.toLowerCase()) ||
-      (line.black && line.black.toLowerCase() !== record.black.toLowerCase())) return conflictingNames
-  return line
-}
-
-// Chess.com puts a numeric ID in the archive URL and can put the game UUID
-// in the PGN Link. Require the same game, account, color and final position
-// before reconciling a different opponent name. Never follow the PGN link.
-function sameFinalPosition(fen: string, final: string, last?: string) {
-  const reported = positionKey(fen)
-  if (reported === final) return true
-  // Some FEN writers record the square passed by every double pawn push.
-  // chess.js omits it if there is no legal capture. Only allow that precise
-  // difference, proved by the last validated move, never a missing legal right.
-  if (!last || !final.endsWith(' -')) return false
-  const [from, rank, to, end, pawn] = last
-  if (from !== to || pawn !== from) return false
-  const target = rank === '2' && end === '4' ? '3' : rank === '7' && end === '5' ? '6' : null
-  return !!target && reported === final.slice(0, -1) + from + target
-}
-
-function confirmsGame(record: RecordData, game: Game, name: string, final: string, last?: string) {
-  const proof = record.chessCom
-  if (!proof || typeof proof.fen !== 'string' || !sameFinalPosition(proof.fen, final, last) ||
-      typeof proof.uuid !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(proof.uuid)) return false
-  const kind = /^https:\/\/www\.chess\.com\/game\/(live|daily)\/\d+$/i.exec(record.id)?.[1]
-  const links = game.headers.filter(([key]) => key.toLowerCase() === 'link')
-  if (!kind || links.length !== 1) return false
-  const link = links[0][1].trim()
-  if (link !== record.id && link.toLowerCase() !== ('https://www.chess.com/game/' + kind + '/' + proof.uuid).toLowerCase())
-    return false
-  const white = playerName(game, 'White').toLowerCase()
-  const black = playerName(game, 'Black').toLowerCase()
-  if (!name || !white || !black || !record.white || !record.black || (white === name) === (black === name)) return false
-  return (white === name) === (record.white.toLowerCase() === name) &&
-    (black === name) === (record.black.toLowerCase() === name)
-}
-
-/** Shared by account imports and replay of uncached moves. */
+/** A game's moves, or why there are none to check. Who played it is the record's word: the site's
+ * PGN can still have a name that a player has changed since. */
 export async function readPublicLine(
-  record: RecordData, provider: Provider | 'pgn', name: string, signal: AbortSignal,
-): Promise<SavedLine | typeof invalidMoves | typeof noMovesPlayed | typeof conflictingNames> {
-  const progress = () => signal.throwIfAborted()
-  const game = await readOneGame(record.pgn, progress).catch(() => null)
+  record: RecordData, signal: AbortSignal,
+): Promise<SavedLine | typeof invalidMoves | typeof noMovesPlayed> {
+  const game = await readOneGame(record.pgn, () => signal.throwIfAborted()).catch(() => null)
   signal.throwIfAborted()
-  if (!game) return invalidMoves
-  const line = mainline(game)
-  if (typeof line === 'string') {
-    if (provider === 'chesscom' && line === noMoves && /^(1-0|0-1|1\/2-1\/2)$/.test(game.result) &&
-        getHeader(game, 'Result') === game.result && record.pgn.trimEnd().endsWith(game.result) &&
-        confirmsGame(record, game, name, positionKey(game.startFen)))
-      return noMovesPlayed
-    return invalidMoves
-  }
-  if (checkLineNames(record, line) !== conflictingNames) return line
-  if (provider === 'chesscom' && confirmsGame(record, game, name, line.positions.at(-1)!, line.moves.at(-1)))
-    return { ...line, white: record.white, black: record.black }
-  return conflictingNames
+  const line = game && mainline(game)
+  if (line === noMoves) return noMovesPlayed
+  return line && typeof line !== 'string' ? { ...line, white: record.white, black: record.black } : invalidMoves
 }
 
 /** Index live preparation once per comparison, never store book nodes or verdicts.

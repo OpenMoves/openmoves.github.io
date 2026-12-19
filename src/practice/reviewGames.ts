@@ -4,7 +4,7 @@ import type { Color } from '../pgn/types'
 import { buildRepertoire, type Repertoire } from '../repertoire'
 import type { Account } from './accountHistory'
 import { accountId } from './accountRows'
-import { checkLineNames, createLineChecker, playerIssue, readPublicLine, type CheckedGame, type SavedLine } from './gameCheck'
+import { createLineChecker, playerIssue, readPublicLine, type CheckedGame, type SavedLine } from './gameCheck'
 import type { HistoryGame } from './gameHistory'
 import { usernameKey } from './gameSources'
 import { RecentEncounters, type RecentSummary } from './recent'
@@ -53,15 +53,34 @@ export function combineBooks(books: Repertoire[]): Repertoire {
 
 // Large histories store some games as raw moves. Reuse recent parses while
 // allowing the browser to reclaim their position strings under memory pressure.
-const parsed = new WeakMap<HistoryGame, { provider: GameSource['provider']; name: string; pgn: string; line: WeakRef<SavedLine> }>()
+const parsed = new WeakMap<HistoryGame, { pgn: string; line: WeakRef<SavedLine> }>()
 
-async function readLine(game: HistoryGame, provider: GameSource['provider'], name: string, signal: AbortSignal) {
+async function readLine(game: HistoryGame, signal: AbortSignal) {
   const { pgn } = game
   const previous = parsed.get(game)
-  const saved = previous?.pgn === pgn && previous.provider === provider && previous.name === name && previous.line.deref()
-  if (saved) return checkLineNames(game, saved)
-  const line = await readPublicLine(game, provider, name, signal)
-  if (typeof line !== 'string') parsed.set(game, { provider, name, pgn, line: new WeakRef(line) })
+  const saved = previous?.pgn === pgn && previous.line.deref()
+  if (saved) return saved
+  const line = await readPublicLine(game, signal)
+  if (typeof line !== 'string') parsed.set(game, { pgn, line: new WeakRef(line) })
+  return line
+}
+
+const gameId = ({ provider }: GameSource, id: string) => provider === 'pgn' ? id : provider + ':' + id
+
+/** A game's moves, or why it doesn't count. Undefined when it was played outside the dates.
+ * `seen` collects the ids of the games that count, over all sources. */
+export async function countedLine(
+  game: ReviewGame, { account, start, end }: ReviewSource, color: Color, seen: Set<string>, signal: AbortSignal,
+): Promise<SavedLine | string | undefined> {
+  const { id, time } = game
+  if (!Number.isSafeInteger(time) || time <= 0 || time > Date.now()) return 'Invalid game date'
+  if (time < start || time >= end) return undefined
+  // A PGN game's id is already its Lichess or Chess.com link, or unique to its file.
+  const sourceId = gameId(account, id)
+  const issue = !id ? 'Missing game ID' : seen.has(sourceId) ? 'Duplicate games' : playerIssue(game, color, usernameKey(account.username))
+  if (issue) return issue
+  const line = game.line ?? await readLine(game, signal)
+  if (typeof line !== 'string') seen.add(sourceId)
   return line
 }
 
@@ -125,9 +144,9 @@ export function createReview(rep: Repertoire, color: Color, recent: boolean, lim
     let lastYield = performance.now()
     onProgress?.(done, total)
     signal.throwIfAborted()
-    for (const [index, { account, games, start, end }] of sources.entries()) {
+    for (const [index, source] of sources.entries()) {
+      const { account, games, start, end } = source
       if (!(start < end)) throw new Error('Choose a valid game date range.')
-      const name = usernameKey(account.username)
       const { provider } = account
       for (let i = state.sources[index]?.games.length ?? 0; i < games.length; i++) {
         const game = games[i]
@@ -138,30 +157,17 @@ export function createReview(rep: Repertoire, color: Color, recent: boolean, lim
         }
         signal.throwIfAborted()
         done++
-        const { id, time, white, black } = game
-        if (!Number.isSafeInteger(time) || time <= 0 || time > Date.now()) {
-          received++
-          skip('Invalid game date')
-          continue
-        }
-        if (time < start || time >= end) continue
+        const line = await countedLine(game, source, color, seen, signal)
+        if (line === undefined) continue
         received++
-        // A PGN game's id is already its Lichess or Chess.com link, or unique to its file.
-        const sourceId = provider === 'pgn' ? id : provider + ':' + id
-        const issue = !id ? 'Missing game ID' : seen.has(sourceId) ? 'Duplicate games' : playerIssue(game, color, name)
-        if (issue) {
-          skip(issue)
-          continue
-        }
-        const line = game.line ? checkLineNames(game, game.line) : await readLine(game, provider, name, signal)
         if (typeof line === 'string') {
           skip(line)
           continue
         }
-        seen.add(sourceId)
+        const { id, time, white, black } = game
         const date = game.date ?? new Date(time).toISOString().slice(0, 19).replace('T', ' ')
         const row = {
-          number: ++checked, provider: provider === 'pgn' ? undefined : provider, sourceId, time, date, white, black, error: '',
+          number: ++checked, provider: provider === 'pgn' ? undefined : provider, sourceId: gameId(account, id), time, date, white, black, error: '',
           ...check(line),
         }
         if (visits) visits.add(row, time)

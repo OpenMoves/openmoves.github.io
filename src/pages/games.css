@@ -48,9 +48,6 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.review-warning .notice-title {
-  font-weight: 650;
-}
 .review-warning {
   display: flex;
   flex-wrap: wrap;
@@ -114,13 +111,13 @@
   align-items: start;
   gap: 0.75rem;
 }
-.review-filters .card {
+.review-filters .card, .review-sources > .card {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   overflow-wrap: anywhere;
 }
-.review-filters .game-summary {
+:is(.review-filters, .review-sources) .game-summary {
   gap: 0.45rem;
 }
 .encounter-input {
@@ -148,20 +145,19 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.5rem;
 }
-/* Under the username: the dates that count, drawn as a field to open, and the saved games' options. */
 .account-tools {
   display: flex;
   gap: 0.4rem;
 }
-/* The dates take the row's width, with their chevron at its end. */
-.date-field {
-  flex: 1;
-  min-width: 0;
-  font-weight: 450;
-  font-variant-numeric: tabular-nums;
+/* How many games are saved, with their options behind it. */
+.account-games {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
 }
-.date-field .mantine-Button-label {
-  flex: 1;
+.account-games button {
+  margin-right: -0.4rem;
+  color: inherit;
 }
 .account-card > .game-summary .mantine-Checkbox-label {
   font-weight: 650;
@@ -203,11 +199,27 @@
   padding-top: 0.35rem;
   border-top: 1px solid var(--border);
 }
-.account-window .game-query {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-block: 0.5rem;
-  column-gap: 0.4rem;
-  font-size: 0.88rem;
+/* Which games count. The slider's ends stay inside the card. */
+.date-range {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.date-range .mantine-SegmentedControl-label {
+  padding-inline: 0.4rem;
+}
+.date-range .mantine-Slider-root {
+  margin: 0.25rem 0.6rem;
+}
+.date-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+}
+.date-fields input {
+  font-variant-numeric: tabular-nums;
 }
 .games-hub .game-summary-card > .game-summary {
   flex: 0 1 auto;
@@ -230,11 +242,6 @@
   }
   .games-hub .setup-actions {
     flex: 1 0 100%;
-  }
-}
-@media (max-width: 370px) {
-  .account-window .game-query {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

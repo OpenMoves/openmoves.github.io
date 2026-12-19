@@ -1364,12 +1364,6 @@ kbd {
   align-items: center;
   gap: 0.45rem;
 }
-.partial-label {
-  color: var(--theirs);
-  background: var(--theirs-soft);
-  padding: 0.1rem 0.4rem;
-  border-radius: 4px;
-}
 .game-summary-card > * {
   min-width: 0;
   max-width: 100%;
@@ -1557,69 +1551,6 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 0.35rem 1rem;
-}
-.game-query {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(10.5rem, 100%), 1fr));
-  gap: 0.75rem;
-}
-.date-rail {
-  --thumb-gap: 32px;
-  position: relative;
-  height: 48px;
-  touch-action: none;
-  user-select: none;
-  cursor: pointer;
-}
-.date-rail::before, .date-selection {
-  position: absolute;
-  height: 6px;
-  border-radius: 3px;
-}
-.date-rail::before {
-  content: '';
-  inset: 21px 18px;
-  background: var(--faint);
-}
-.date-scale {
-  position: absolute;
-  inset: 21px calc(18px + var(--thumb-gap)) 21px 18px;
-}
-.date-selection {
-  margin-right: calc(-1 * var(--thumb-gap));
-  background: var(--accent);
-}
-.date-thumb {
-  position: absolute;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: 24px;
-  height: 24px;
-  background: var(--accent);
-  border: 2px solid var(--surface);
-  border-radius: 50%;
-}
-.date-thumb:last-child {
-  margin-left: var(--thumb-gap);
-}
-.date-thumb:focus-within {
-  outline: 2px solid var(--text);
-  outline-offset: 2px;
-}
-.date-thumb input {
-  position: absolute;
-  margin: 0;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  pointer-events: none;
-}
-@media (forced-colors: active) {
-  .date-thumb, .date-selection {
-    background: Highlight;
-    forced-color-adjust: none;
-  }
 }
 .game-rows {
   max-height: min(42dvh, 24rem);

@@ -20,7 +20,8 @@ White and Black. Each has its own settings, progress and link.
   with your current repertoire, in your latest encounters with each position (default 10).
   An uploaded PGN stays in this browser as its own card: check it to include its games, or
   delete it. **Learn** shows each position with your moves, and **Quiz** asks for your move.
-  Loads keep running if you leave the page.
+  Loading gets an account's whole history, and the dates only choose which games count. Each visit
+  gets the new games by itself, and goes on with a load that was cut off.
   - **My deviations** ranks positions by how often you left your prep.
   - **Opponent deviations** ranks positions where you made a mistake after an opponent left your
     prep. Stockfish checks your next moves (1–10, default 2) and flags a mistake when a move

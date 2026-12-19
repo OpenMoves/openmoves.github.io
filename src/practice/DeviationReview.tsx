@@ -71,7 +71,6 @@ interface Props {
   settings: PracticeSettings
   /** Set while games are still being read or compared. */
   loading?: string
-  partial?: string
   /** Warnings and errors, shown below the board. */
   notices?: ReactNode
   /** The selected repertoires, each on its own, for adding a response. */
@@ -182,7 +181,7 @@ function deviationsOf(visits: readonly ReplyVisit[]): Counted<Entry>[] {
   return byCount(entries)
 }
 
-export function OpponentDeviations({ rows, color, window, limit, quiz = false, settings, loading, partial, notices, parts, onAdded, label }: Props) {
+export function OpponentDeviations({ rows, color, window, limit, quiz = false, settings, loading, notices, parts, onAdded, label }: Props) {
   const engine = useAnalysis()
   const version = engine.getVersion()
   const scoring = useScoreDepth()
@@ -304,7 +303,7 @@ export function OpponentDeviations({ rows, color, window, limit, quiz = false, s
           setTrying((was) => uci === null ? null : was?.key === key && was.uci === uci ? was : { key, uci })
         }}
         notices={notices} onSelect={select} ranking={(slot) => (
-        <RankingCard heading="Mistakes" loading={!!loading} partial={partial} order="Most mistakes first" slot={slot}
+        <RankingCard heading="Mistakes" loading={!!loading} order="Most mistakes first" slot={slot}
           rows={sequence.map(({ position, mistakes }) => ({
             key: position.key, label: lineTo(mistakes[0]), last: 'Last mistake', day: gameDay(mistakes[0].row),
             count: mistakes.length + ' of ' + position.visits.length,

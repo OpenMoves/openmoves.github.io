@@ -1,8 +1,8 @@
 // Small, optional view preferences. Games, books and review schedules remain
 // in IndexedDB. Storage failures here must not block an in-tab review.
 import type { Account } from '../practice/accountHistory'
-import { usernameKey, type GameDates } from '../practice/gameSources'
-import { fullWindow, reviewInterval, type ReviewWindow } from '../practice/reviewWindow'
+import { dateInterval, usernameKey, type GameDates } from '../practice/gameSources'
+import { lastDays, rangeOf } from '../practice/reviewWindow'
 import { readLocal, writeLocal } from './generation'
 import { REVIEW_PREFIX as prefix } from './registry'
 
@@ -11,22 +11,21 @@ export const remember = (key: string, value: string | null) => writeLocal(prefix
 
 export const windowKey = ({ provider, username }: Account) => 'dates.' + provider + '.' + usernameKey(username)
 
-export function readWindow(account: Account, bounds: GameDates): ReviewWindow {
+/** The dates that count of an account's games. */
+export function readWindow(account: Account, bounds: GameDates): GameDates {
   const raw = preference(windowKey(account))
   if (raw) {
     try {
-      const { dates, times } = JSON.parse(raw)
-      if (!reviewInterval({ ...account, ...dates }, times, bounds).error) return { dates, times }
+      const { dates } = JSON.parse(raw)
+      if (!('error' in dateInterval(dates, bounds))) return { from: dates.from, to: dates.to }
     } catch {
       // An old or malformed filter should not hide an account's games.
     }
   }
-  return fullWindow(bounds)
+  return lastDays(0, bounds)
 }
 
-export function rememberWindow(account: Account, bounds: GameDates, window: ReviewWindow) {
-  const { dates, times } = window
-  if (reviewInterval({ ...account, ...dates }, times, bounds).error) return
-  const full = dates.from === bounds.from && dates.to === bounds.to && times.from === '00:00' && times.to === '23:59'
-  remember(windowKey(account), full ? null : JSON.stringify(window))
+export function rememberWindow(account: Account, bounds: GameDates, dates: GameDates) {
+  if ('error' in dateInterval(dates, bounds)) return
+  remember(windowKey(account), rangeOf(dates, bounds) === 0 ? null : JSON.stringify({ dates }))
 }

@@ -1,13 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { publicRecords, validateQuery, type Provider } from '../src/practice/gameSources'
+import { chessComMonths, lichessGames, TryLaterError, validateQuery } from '../src/practice/gameSources'
 
 const query = { username: ' Robin ', from: '2024-02-29', to: '2024-02-29' }
 const encoder = new TextEncoder()
 const base = 'https://api.chess.com/pub/player/robin/games/'
 
-function records(provider: Provider, signal = new AbortController().signal, stage = vi.fn()) {
-  return publicRecords(validateQuery({ ...query, provider }, true), signal, stage)
-}
+const lichess = (signal = new AbortController().signal) => lichessGames('robin', {}, signal)
+const chessCom = (signal = new AbortController().signal, skip: string[] = [], stage = vi.fn()) =>
+  chessComMonths('robin', new Set(skip), signal, stage)
 
 function mockFetch(reply: (url: string) => Response) {
   const requests: Request[] = []
@@ -42,7 +42,7 @@ it('streams a full Lichess export past both 500 records and 32 MiB in one anonym
   })
   const requests = mockFetch(() => new Response(stream))
   let count = 0
-  for await (const game of records('lichess')) {
+  for await (const game of lichess()) {
     if (!count) expect(n).toBeLessThan(10) // No buffering the full history before the first result.
     expect(game?.id).toBe(String(++count))
   }
@@ -50,7 +50,7 @@ it('streams a full Lichess export past both 500 records and 32 MiB in one anonym
   expect(requests).toHaveLength(1)
   const url = new URL(requests[0].url)
   expect(url.origin + url.pathname).toBe('https://lichess.org/api/games/user/robin')
-  expect(Object.fromEntries(url.searchParams)).toMatchObject({ moves: 'true', ongoing: 'false' })
+  expect(Object.fromEntries(url.searchParams)).toMatchObject({ moves: 'true', ongoing: 'true' })
   for (const key of ['since', 'until', 'max']) expect(url.searchParams.has(key)).toBe(false)
   expect(requests[0]).toMatchObject({ method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer' })
 })
@@ -66,7 +66,7 @@ it('counts malformed and oversized Lichess lines once each while resuming on the
     },
   })))
   const ids = []
-  for await (const game of records('lichess')) ids.push(game?.id ?? null)
+  for await (const game of lichess()) ids.push(game?.id ?? null)
   expect(ids).toEqual(['one', null, null, 'two', null])
 })
 
@@ -79,26 +79,27 @@ it('aborts mid-chunk on a full Lichess scan without processing already buffered 
     },
     cancel,
   })))
-  const scan = records('lichess', controller.signal)
+  const scan = lichess(controller.signal)
   expect(await scan.next()).toMatchObject({ value: { id: 'one' } })
   controller.abort()
   await expect(scan.next()).rejects.toMatchObject({ name: 'AbortError' })
   expect(cancel).toHaveBeenCalledOnce()
 })
 
-it('loads each indexed Chess.com month once, ignoring the edited range, with progress and no prefetch', async () => {
-  const archives = ['2014/01', '2024/02', '2014/01', '2024/11'].map((month) => base + month)
+it('loads each indexed Chess.com month it wasn’t told to skip once, with progress and no prefetch', async () => {
+  const archives = ['2014/01', '2024/02', '2014/01', '2024/06', '2024/11'].map((month) => base + month)
   const requests = mockFetch((url) => {
     if (url.endsWith('/archives')) return Response.json({ archives })
     return Response.json({ games: [{ url }, { url: url + '/b' }] })
   })
   const stage = vi.fn()
   const ids = []
-  for await (const game of records('chesscom', new AbortController().signal, stage)) {
-    ids.push(game?.id)
-    if (ids.length === 1) expect(requests.map((r) => r.url)).toEqual([base + 'archives', archives[3]])
+  for await (const { month, games } of chessCom(undefined, ['2024/06'], stage)) {
+    ids.push(...games.map((game) => game.id))
+    expect(games.every((game) => game.month === month)).toBe(true)
+    if (ids.length === 2) expect(requests.map((r) => r.url)).toEqual([base + 'archives', archives[4]])
   }
-  const ordered = [archives[3], archives[1], archives[0]]
+  const ordered = [archives[4], archives[1], archives[0]]
   expect(ids).toEqual(ordered.flatMap((id) => [id + '/b', id]))
   expect(requests.map((r) => r.url)).toEqual([base + 'archives', ...ordered])
   expect(stage.mock.calls.map(([text]) => text)).toEqual([
@@ -114,14 +115,14 @@ it.each(['cancel', 'rate limit'])('propagates a %s after an earlier Chess.com mo
     if (url === archives[2]) return Response.json({ games: [{ url }] })
     return new Response(null, { status: 429 })
   })
-  const scan = records('chesscom', controller.signal)
-  expect(await scan.next()).toMatchObject({ value: { id: archives[2] } })
+  const scan = chessCom(controller.signal)
+  expect(await scan.next()).toMatchObject({ value: { month: '2024/11', games: [{ id: archives[2] }] } })
   if (mode === 'cancel') {
     controller.abort()
     await expect(scan.next()).rejects.toMatchObject({ name: 'AbortError' })
     expect(requests).toHaveLength(2)
   } else {
-    await expect(scan.next()).rejects.toThrow(/rate limit/)
+    await expect(scan.next()).rejects.toThrow(TryLaterError)
     expect(requests).toHaveLength(3)
   }
 })
