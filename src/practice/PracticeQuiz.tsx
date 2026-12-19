@@ -5,14 +5,16 @@
 import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
 import { useLayoutEffect, useMemo, useState, type MouseEvent } from 'react'
-import { arrow, TrainingBoard } from '../board/TrainingBoard'
-import type { PracticeDoc } from '../pages/actions'
+import { TrainingBoard } from '../board/TrainingBoard'
+import type { PracticeDoc, StudyPosition } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import type { RNode } from '../repertoire'
+import type { Slot } from '../storage/keys'
 import type { PracticeSettings } from '../storage/slots'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { moveText, plural, sideName } from '../ui/format'
 import { useLookBack } from '../ui/LineNav'
+import { answerArrows } from '../ui/moveArrows'
 import { NextButton } from '../ui/NextButton'
 import { MoveEntry } from './Continuation'
 import type { Exercise } from './deck'
@@ -20,6 +22,7 @@ import { MovePath, showBoard } from './ExploreLines'
 import { questionNotes } from './notes'
 import { nextDelay } from './playback'
 import { missedKeys, quizAnswer, quizPositions, quizRound, quizTally, type QuizPosition, type QuizResult, type Random } from './quiz'
+import { useReduceHere } from './ReduceHere'
 import { playFor } from './sound'
 import { StudyEnd, StudyPage } from './StudyParts'
 import { PgnNotes } from './Trainer'
@@ -35,6 +38,8 @@ interface Props {
   /** Tests pass a seeded generator. */
   random?: Random
   onSettings(settings: PracticeSettings): void
+  /** Saves the moves kept at one position, then passes the new `doc` and `deck`. */
+  onReduce(at: StudyPosition): Promise<void>
   onExit(): void
 }
 
@@ -56,7 +61,7 @@ export function scopeText(settings: PracticeSettings, titles: string[]): string 
   return parts.join(' · ')
 }
 
-export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = Math.random, onSettings, onExit }: Props) {
+export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = Math.random, onSettings, onReduce, onExit }: Props) {
   const positions = useMemo(() => quizPositions(deck), [deck])
   const [round, setRound] = useState<Round>(() => ({
     id: 0,
@@ -65,6 +70,12 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
     results: {},
     retry: false,
   }))
+  // Reducing a position can take others out of the repertoire, and so out of the round.
+  const there = new Set(positions.map((p) => p.key))
+  if (!round.order.every((key) => there.has(key))) {
+    const asked = round.order.slice(0, round.index).filter((key) => there.has(key))
+    setRound({ ...round, order: round.order.filter((key) => there.has(key)), index: asked.length })
+  }
   // Keyboard players keep the move field. Board players keep their scroll position.
   const [typing, setTyping] = useState(false)
   const key = round.order[round.index] as string | undefined
@@ -110,6 +121,8 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
           color={color}
           titles={doc.rep.titles}
           settings={settings}
+          slot={doc.slot}
+          onReduce={onReduce}
           typing={typing}
           onTyped={setTyping}
           onResult={record}
@@ -171,11 +184,13 @@ type Answer =
   | { kind: 'wrong'; move: Move }
   | { kind: 'right'; move: Move; answer: RNode }
 
-function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult, onNext }: {
+function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, onTyped, onResult, onNext }: {
   quiz: QuizPosition
   color: Color
   titles: string[]
   settings: PracticeSettings
+  slot: Slot
+  onReduce: Props['onReduce']
   typing: boolean
   onTyped(typed: boolean): void
   onResult(result: QuizResult): void
@@ -216,7 +231,8 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
     setState({ kind: 'shown' })
   }
 
-  const boardFen = played?.move.after ?? position.fen
+  const reduce = useReduceHere({ area: 'quiz', slot, position, previous: before.at(-1), onSave: onReduce })
+  const boardFen = reduce.board?.fen ?? played?.move.after ?? position.fen
   const { ply, view, go, nav } = useLookBack({ start: item.line.start.fen, moves: before }, boardFen)
   const fen = view?.board.fen ?? boardFen
   useAutoAdvance(
@@ -234,10 +250,11 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
             fen={boardFen}
             last={played?.move ?? before.at(-1)}
             mark={played ? { sq: played.move.to, tone: played.kind } : undefined}
-            arrows={state.kind === 'shown' ? [arrow(accepted[0], 'green')] : undefined}
+            arrows={state.kind === 'shown' ? answerArrows(accepted[0]) : undefined}
             enabled={!played}
             settings={settings}
             onPlay={(move) => play(move, false)}
+            {...reduce.board}
             {...view && { ...view.board, arrows: undefined }}
           />
         </EvalFrame>
@@ -247,7 +264,7 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
         </div>
       </section>
       <BoardPanel area="quiz" fen={fen}>
-        <section className="card drill-task" aria-labelledby="quiz-heading">
+        {reduce.card ?? <section className="card drill-task" aria-labelledby="quiz-heading">
           {chapter && (
             <div className="drill-context">
               <span title={chapter}>{chapter}</span>
@@ -312,8 +329,9 @@ function QuizQuestion({ quiz, color, titles, settings, typing, onTyped, onResult
                 Next →
               </NextButton>
             )}
+            {state.kind === 'shown' && accepted.length > 1 && reduce.button}
           </div>
-        </section>
+        </section>}
       </BoardPanel>
     </>
   )

@@ -14,6 +14,8 @@ White and Black. Each has its own settings, progress and link.
   trainer plays the opponent's replies. **Moves** lists each chapter's variations and comments,
   without the moves you are still to be asked. Once you have answered you can play on from
   the position, or try moves of your own.
+  Where you have several moves prepared, **Reduce other moves** chooses which to keep without
+  leaving the question.
   **Your games** uses the same games as Review mistakes: a new move you played in at
   least 70% of your last 10 encounters with the position, and at least twice, counts as
   learned and comes back in about a month. Encounters where you played a move from another

@@ -1,5 +1,4 @@
 import { Button, SegmentedControl } from '@mantine/core'
-import { useWindowEvent } from '@mantine/hooks'
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
 import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { LoadedDoc } from '../doc'
@@ -12,7 +11,6 @@ import {
   arrival,
   decisions,
   DEFAULT_FILTER,
-  isDecided,
   isLive,
   markChanged,
   orderRank,
@@ -35,7 +33,7 @@ import {
 import { whenLeaving } from './whenLeaving'
 import { RepertoireChangedError, saveReduceState, store, type ReduceState } from '../storage/slots'
 import { BoardPanel, EvalFrame } from './Evaluation'
-import { BranchPanel, SimilarBox } from './BranchPanel'
+import { BranchPanel, playToKeep, SimilarBox, useSwitchKeys } from './BranchPanel'
 import { useStickyHeight, useWideLayout } from './boardColumns'
 import { AppHeader, Footer } from './Chrome'
 import { ask } from './dialogs'
@@ -297,13 +295,6 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   const toggle = (c: RNode) => current && apply(current, [[c, !c.enabled]])
   const keepOnly = (c: RNode) => current && apply(current, current.moves.map((x): [RNode, boolean] => [x, x === c]))
   const setAll = (on: boolean) => current && apply(current, current.moves.map((x): [RNode, boolean] => [x, on]))
-  /** A move made on the board: the first one is the only move kept, the next ones are kept too. */
-  const play = (uci: string) => {
-    const c = current?.moves.find((m) => uciOf(m) === uci)
-    if (!current || !c) return
-    if (!isDecided(current)) keepOnly(c)
-    else if (!c.enabled) toggle(c)
-  }
 
   const revert = (entry: UndoEntry) => {
     for (const c of entry.changes) rep.nodes[c.id].enabled = c.enabled
@@ -341,29 +332,12 @@ export function ReviewScreen({ doc, color, initial }: Props) {
 
   // ---- keyboard ---------------------------------------------------------------------
 
-  useWindowEvent('keydown', (e) => {
-    if (downloadOpen || saving) return
-    const t = e.target as HTMLElement | null
-    // A switch keeps the focus after a click, and takes none of these keys itself.
-    if (t && (t.matches('input:not([type=checkbox]), textarea, select') || t.isContentEditable)) return
-    const key = e.key.toLowerCase()
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && key === 'z') {
-      e.preventDefault()
-      undo()
-      return
-    }
-    if (e.metaKey || e.ctrlKey || e.altKey) return
-    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)
-    if (digit) {
-      const c = !atEnd && current ? current.moves[Number(digit[1]) - 1] : undefined
-      if (c) {
-        e.preventDefault()
-        if (e.shiftKey) keepOnly(c)
-        else toggle(c)
-      }
-    } else if (key === 'n' && e.shiftKey) goNextUnreviewed()
-    else if (key === 'a' && !atEnd) setAll(true)
-    else if (key === 'u') undo()
+  useSwitchKeys({
+    moves: atEnd ? undefined : current?.moves, suspended: downloadOpen || saving,
+    onToggle: toggle, onOnly: keepOnly, onAll: setAll, onUndo: undo,
+    onKey: (key, e) => {
+      if (key === 'n' && e.shiftKey) goNextUnreviewed()
+    },
   })
 
   // ---- columns ----------------------------------------------------------------------
@@ -548,7 +522,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
                 choices={target.moves}
                 enabled={showing && !preview}
                 arrows={arrows}
-                onPlay={(move) => play(move.lan)}
+                onPlay={(move) => playToKeep(here, move.lan, toggle, keepOnly)}
               />
             </EvalFrame>
           </div>
@@ -574,6 +548,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
             />
           ) : showing ? (
             <BranchPanel
+              area="reduce"
               rep={rep}
               node={current}
               version={version}

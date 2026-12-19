@@ -3,7 +3,7 @@
 
 import { Button } from '@mantine/core'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { PracticeDoc } from '../pages/actions'
+import { openPractice, saveStudyPosition, type PracticeDoc, type StudyPosition } from '../pages/actions'
 import { navigate, useRoute } from '../router'
 import type { Color } from '../pgn/types'
 import type { Guard } from '../storage/generation'
@@ -57,8 +57,10 @@ interface Props {
   doc: PracticeDoc
 }
 
-export function PracticeScreen({ color, doc, guard }: Props) {
+export function PracticeScreen({ color, doc: opened, guard }: Props) {
   const { kv } = guard
+  /** Read again after the moves of a position are reduced here. */
+  const [doc, setDoc] = useState(opened)
   const { rep } = doc
   const { quiz } = useRoute()
   const wasQuiz = useRef(false)
@@ -223,6 +225,18 @@ export function PracticeScreen({ color, doc, guard }: Props) {
     return true
   }
 
+  /** Saves the moves kept at one position, and goes on with the repertoire as it is then. */
+  async function reducePosition(at: StudyPosition) {
+    if (!(await saveBeforeLeaving())) throw new Error('Couldn’t save progress or settings. Nothing was reduced.')
+    await saveStudyPosition(at)
+    const next = await openPractice(doc.slot)
+    if (!next || 'error' in next) throw new Error('Saved. Reload to study the moves you kept.')
+    // Without a whole chapter, the ones after it are numbered differently.
+    settingsBase.current = next.settings
+    setSettings(next.settings)
+    setDoc(next)
+  }
+
   useEffect(() => {
     pending.current = { progress, deck }
     const t = setTimeout(() => flush(), 400)
@@ -295,6 +309,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         settings={settings}
         saveFailed={saveFailed}
         onSettings={changeSettings}
+        onReduce={reducePosition}
         onExit={() => {
           if ((window.history.state as Record<string, unknown> | null)?.[FROM_STUDY]) window.history.back()
           else navigate({ page: 'practice', ...doc.slot }, { replace: true })
@@ -379,6 +394,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         session={running.session}
         onAnswer={record}
         onSave={saveBeforeLeaving}
+        onReduce={reducePosition}
         onExit={(message) => {
           flush()
           setNotice(noChapters ? undefined : message)

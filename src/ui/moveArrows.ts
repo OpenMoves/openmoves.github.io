@@ -1,4 +1,4 @@
-// Arrows that show what Stockfish thinks of the moves in a position, drawn like Lichess's.
+// The arrows of a position's moves, and of what Stockfish thinks of them, drawn like Lichess's.
 
 import type { DrawShape } from '@lichess-org/chessground/draw'
 import { arrow } from '../board/TrainingBoard'
@@ -6,7 +6,7 @@ import type { PositionAnalysis, PositionLines } from '../engine/analysis'
 import { whiteShare } from '../engine/evaluation'
 import { uciMove, type Score } from '../engine/uci'
 import { turnOf, type Color } from '../pgn/types'
-import { isDecided, uciOf, type PNode } from '../repertoire'
+import { isDecided, preparedReplies, uciOf, type PNode, type RNode } from '../repertoire'
 
 /** The mover's winning chances, in percent. */
 const chances = (score: Score, turn: Color) => (turn === 'w' ? whiteShare(score) : 100 - whiteShare(score))
@@ -45,3 +45,9 @@ export function moveArrows(node: PNode, result: PositionAnalysis | undefined, ho
     return [arrow(m, pale ? 'paleBlue' : 'blue', widthFor(best - (scores[i] ?? best), 10))]
   })
 }
+
+/** The move Study shows as the answer, in green, and the other moves you have prepared there, in blue. */
+export const answerArrows = (move: RNode): DrawShape[] => [
+  ...preparedReplies(move.parent!.pos).filter((m) => m.san !== move.san).map((m) => arrow(m, 'blue')),
+  arrow(move, 'green'),
+]

@@ -10,7 +10,7 @@ import type { Color, ParseResult } from '../pgn/types'
 import { additionsDroppedBy } from '../practice/addResponse'
 import { buildLines } from '../practice/lines'
 import type { Progress } from '../practice/srs'
-import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, markChanged, savedIds, syncPositions, totals, visibleBranches, type Repertoire, type RNode } from '../repertoire'
+import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, markChanged, savedIds, setMove, syncPositions, totals, visibleBranches, type PNode, type Repertoire, type RNode } from '../repertoire'
 import { navigate } from '../router'
 import { newSlot, PRACTICE_DEFAULTS_KEY } from '../storage/keys'
 import { sameStoredValue } from '../storage/kv'
@@ -297,24 +297,35 @@ export function reductionState(doc: LoadedDoc, position: ReviewPosition | null):
   }
 }
 
+interface SaveOptions {
+  output?: string
+  signal?: AbortSignal
+  mode?: 'chapters' | 'merged'
+  draft?: ReduceState
+}
+
 /**
  * Saves the moves kept in Reduce to Study, which reads only the playable PGN. The full source and
- * switches stay with it. One that is only in Reduce moves to Study.
+ * switches stay with it. One that is only in Reduce moves to Study. Then goes there.
  */
 export async function commitReduction(
-  doc: LoadedDoc,
-  state: ReduceState,
-  output?: string,
-  signal?: AbortSignal,
-  mode: 'chapters' | 'merged' = 'chapters',
+  doc: LoadedDoc, state: ReduceState, output?: string, signal?: AbortSignal, mode?: SaveOptions['mode'],
 ): Promise<void> {
+  const slot = await saveReduction(doc, state, { output, signal, mode })
+  if (slot && !signal?.aborted) navigate({ page: 'practice', ...slot })
+}
+
+/** Where it was saved, or undefined when it was stopped. */
+async function saveReduction(
+  doc: LoadedDoc, state: ReduceState, { output, signal, mode = 'chapters', draft }: SaveOptions,
+): Promise<Slot | undefined> {
   if (!doc.original || state.hash !== hashText(doc.original) || state.nodeCount !== doc.rep.nodes.length) {
     throw new Error('The original repertoire changed. Reopen Reduce and try again.')
   }
   const { color } = doc.slot
   const text = output ?? exportPgn(doc.rep, { mode, comments: true, nags: true }, reducedFileName(doc.fileName)).text
   const chapters = mode === 'merged' ? null : chapterSurvival(doc.rep).flatMap((keep, i) => keep ? [i] : [])
-  const reduction = { original: { text: doc.original, chapters }, state }
+  const reduction = { original: { text: doc.original, chapters }, state, draft }
 
   // Check the actual export before saving it. A legal prefix is useful for manual imports,
   // but a generated file must round-trip cleanly.
@@ -340,7 +351,7 @@ export async function commitReduction(
     if (signal?.aborted) return
     await saveFile(store(), 'practice', slot, name, text, doc.slot.id ?? 'legacy', reduction, null)
   }
-  if (!signal?.aborted) navigate({ page: 'practice', ...slot })
+  return slot
 }
 
 // ---- opening a slot -------------------------------------------------------------------
@@ -432,6 +443,7 @@ export async function openReduce(
 export async function openPracticeReduction(
   slot: Slot,
   onProgress?: (f: number) => void,
+  withDraft = true,
 ): Promise<Opened<{ doc: LoadedDoc; initial: ReviewPosition | null }>> {
   const file = await readSlotFile('practice', slot, onProgress)
   if (!file) return null
@@ -452,7 +464,7 @@ export async function openPracticeReduction(
     }
   }
   const study = { hash: file.meta.hash, off: new Set(rep.nodes.filter((n) => !n.enabled)), depth: rep.depth }
-  const draft = await readDraft(store(), slot, hash)
+  const draft = withDraft ? await readDraft(store(), slot, hash) : null
   if (draft?.nodeCount === rep.nodes.length) {
     for (const n of rep.nodes) n.enabled = true
     for (const p of rep.positions) p.reviewed = p.decided = false
@@ -462,6 +474,39 @@ export async function openPracticeReduction(
     doc: { slot, fileName: file.meta.fileName, original, hash, study, rep, warnings: parsed.warnings },
     initial: initial && { ...initial, atEnd: false },
   }
+}
+
+/** A position of a Study repertoire in its whole file, with the moves Study uses switched on. */
+export interface StudyPosition {
+  doc: LoadedDoc
+  initial: ReviewPosition | null
+  node: PNode
+}
+
+/** To reduce one position without leaving Study. `key`: the position's. */
+export async function openStudyPosition(slot: Slot, key: string): Promise<StudyPosition> {
+  const opened = await openPracticeReduction(slot, undefined, false)
+  if (!opened || 'error' in opened) throw new Error(opened?.error ?? 'This repertoire was removed in another tab.')
+  const node = opened.doc.rep.positions.find((p) => p.key === key)
+  if (!node) throw new Error('This repertoire changed in another tab. Reload to see it.')
+  return { ...opened, node }
+}
+
+/** Saves the moves kept at that position to Study. What is unsaved in Reduce stays so, with the same moves kept here. */
+export async function saveStudyPosition({ doc, initial, node }: StudyPosition): Promise<void> {
+  const [source, draft, edited] = await Promise.all([
+    readPracticeSource(store(), doc.slot), readDraft(store(), doc.slot, doc.hash), openPracticeReduction(doc.slot),
+  ])
+  if (!edited || 'error' in edited || edited.doc.study!.hash !== doc.study!.hash) {
+    throw new Error('This repertoire changed in another tab. Nothing was saved. Reload and try again.')
+  }
+  const { rep } = edited.doc
+  for (const move of node.moves) setMove(rep, rep.nodes[move.id], move.enabled)
+  for (const position of [node, rep.positions[node.id]]) position.reviewed = position.decided = true
+  await saveReduction(doc, reductionState(doc, initial), {
+    mode: source && !source.chapters ? 'merged' : 'chapters',
+    draft: draft ? reductionState(edited.doc, edited.initial) : undefined,
+  })
 }
 
 /** The Study repertoire that one added from Reduce became. */

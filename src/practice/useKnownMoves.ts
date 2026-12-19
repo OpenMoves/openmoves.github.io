@@ -19,7 +19,7 @@ async function prepare(doc: PracticeDoc, color: Color): Promise<Prepared> {
 /** The cards of the moves your saved games show you know, once they have been looked through. */
 export function useKnownMoves(doc: PracticeDoc, color: Color, games: ReturnType<typeof useSavedGames>) {
   const [known, setKnown] = useState<Set<string>>()
-  const prepared = useRef<Promise<Prepared>>(undefined)
+  const prepared = useRef<{ doc: PracticeDoc; moves: Promise<Prepared> }>(undefined)
   const { sources } = games
   // Half a history could make a move look better known than it is.
   const ready = !games.reading && !games.included.some((a) => a.busy)
@@ -28,12 +28,17 @@ export function useKnownMoves(doc: PracticeDoc, color: Color, games: ReturnType<
     if (!sources.length) return setKnown(undefined)
     const controller = new AbortController()
     const { signal } = controller
-    prepared.current ??= prepare(doc, color).catch((error: unknown) => {
-      // Read again next time.
-      prepared.current = undefined
-      throw error
-    })
-    prepared.current.then((prepared) => knownMoves(sources, prepared, color, signal)).then((next) => {
+    if (prepared.current?.doc !== doc) {
+      prepared.current = {
+        doc,
+        moves: prepare(doc, color).catch((error: unknown) => {
+          // Read again next time.
+          prepared.current = undefined
+          throw error
+        }),
+      }
+    }
+    prepared.current.moves.then((prepared) => knownMoves(sources, prepared, color, signal)).then((next) => {
       if (!signal.aborted) setKnown(next)
     }).catch((error: unknown) => {
       // Nothing is marked then: the moves are simply still to be learned.

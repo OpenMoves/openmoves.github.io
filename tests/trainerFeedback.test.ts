@@ -33,7 +33,7 @@ it.each(['review', 'warm-up', 'unguided new'])('hides titles, notes and alternat
       doc: { slot: { color: 'w' }, fileName: 'Mine.pgn', hash: '', rep, warnings: [], settings, progress },
       onAnswer() {},
       onSettings() {},
-      onSave: async () => true,
+      onSave: async () => true, onReduce: async () => {},
       onExit() {},
       onPractice() {},
       children: null,

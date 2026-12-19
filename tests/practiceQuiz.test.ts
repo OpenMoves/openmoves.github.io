@@ -196,6 +196,7 @@ function quizMarkup(pgn: string, color: Color, settings: PracticeSettings = DEFA
         saveFailed: false,
         random: seeded(5),
         onSettings() {},
+        onReduce: async () => {},
         onExit() {},
       }),
     ),

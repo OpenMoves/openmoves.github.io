@@ -77,6 +77,8 @@ export interface PracticeSource {
 export interface PracticeReduction {
   original: PracticeSource
   state: ReduceState
+  /** What is still unsaved in Reduce. Without it, saving leaves nothing unsaved there. */
+  draft?: ReduceState
 }
 
 export interface PracticeSettings extends ScheduleSettings {
@@ -302,7 +304,7 @@ export async function saveFile(
       // the file also retires switches that belonged to the old original.
       entries[slotKey(tool, slot, 'original')] = reduction?.original
       entries[slotKey(tool, slot, 'state')] = reduction?.state
-      entries[slotKey(tool, slot, 'draft')] = undefined
+      entries[slotKey(tool, slot, 'draft')] = reduction?.draft
       if (reduction && reducedFrom && !previous) {
         // Added from Reduce: it moves here, so nothing is stored twice.
         const from: Slot = { color: typeof slot === 'string' ? slot : slot.color, id: reducedFrom === 'legacy' ? undefined : reducedFrom }

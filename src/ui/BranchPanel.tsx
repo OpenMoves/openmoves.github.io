@@ -1,8 +1,10 @@
 import { Button, Spoiler, Switch } from '@mantine/core'
+import { useWindowEvent } from '@mantine/hooks'
 import { useMemo, useState, type ReactNode } from 'react'
 import { loadPrefs, savePrefs } from '../prefs'
 import {
   arrival,
+  isDecided,
   mainContinuation,
   moveComments,
   moveNags,
@@ -16,12 +18,14 @@ import {
   type SimilarDecision,
 } from '../repertoire'
 import { engineChoice, targetOf, useAnalysis, type MoveEval } from '../engine/analysis'
-import { useEvaluationSwitch } from '../engine/evaluation'
+import { useEvaluationSwitch, type EvalArea } from '../engine/evaluation'
 import { formatScore, grade, moverValue, QUALITY_LABEL, type Quality } from '../engine/score'
 import { releaseFocus } from './NextButton'
 import { moveText, plural, shortLineText, splitNags } from './format'
 
 interface Props {
+  /** Whose evaluation switch shows Stockfish's scores. */
+  area: EvalArea
   rep: Repertoire
   /** The branch point: a position, wherever and however often it occurs in the file. */
   node: PNode
@@ -37,10 +41,55 @@ interface Props {
   onAll(on: boolean): void
   onUndo(): void
   canUndo: boolean
+  /** Below the moves. */
+  children?: ReactNode
+}
+
+/**
+ * The panel's keys: 1–9 switches a move, and with Shift keeps only that one. A keeps all, U or
+ * Ctrl/⌘+Z undoes. `moves`: none while no position is shown. `onKey`: the page's other keys.
+ */
+export function useSwitchKeys({ moves, suspended, onToggle, onOnly, onAll, onUndo, onKey }: {
+  moves?: RNode[]
+  suspended: boolean
+  onKey?(key: string, event: KeyboardEvent): void
+} & Pick<Props, 'onToggle' | 'onOnly' | 'onAll' | 'onUndo'>) {
+  useWindowEvent('keydown', (e) => {
+    if (suspended) return
+    const t = e.target as HTMLElement | null
+    // A switch keeps the focus after a click, and takes none of these keys itself.
+    if (t && (t.matches('input:not([type=checkbox]), textarea, select') || t.isContentEditable)) return
+    const key = e.key.toLowerCase()
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && key === 'z') {
+      e.preventDefault()
+      onUndo()
+      return
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return
+    const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)
+    if (digit) {
+      const c = moves?.[Number(digit[1]) - 1]
+      if (c) {
+        e.preventDefault()
+        if (e.shiftKey) onOnly(c)
+        else onToggle(c)
+      }
+    } else if (key === 'a' && moves) onAll(true)
+    else if (key === 'u') onUndo()
+    else onKey?.(key, e)
+  })
+}
+
+/** A move made on the board: the first one is the only move kept, the next ones are kept too. */
+export function playToKeep(node: PNode, uci: string, onToggle: Props['onToggle'], onOnly: Props['onOnly']) {
+  const c = node.moves.find((m) => uciOf(m) === uci)
+  if (!c) return
+  if (!isDecided(node)) onOnly(c)
+  else if (!c.enabled) onToggle(c)
 }
 
 export function BranchPanel({
-  rep, node, version, hoverChild, notes, onHoverChild, onPreview, onToggle, onOnly, onAll, onUndo, canUndo,
+  area, rep, node, version, hoverChild, notes, onHoverChild, onPreview, onToggle, onOnly, onAll, onUndo, canUndo, children,
 }: Props) {
   const [fullComments, setFullComments] = useState(() => loadPrefs().fullComments)
 
@@ -62,7 +111,7 @@ export function BranchPanel({
   // Stockfish, while the Evaluation is on: a score per candidate (White's point of view), graded
   // against the best one.
   const engine = useAnalysis()
-  const evaluation = useEvaluationSwitch('reduce')
+  const evaluation = useEvaluationSwitch(area)
   const target = useMemo(() => targetOf(node), [node])
   const result = evaluation ? engine.get(target) : undefined
   const evals = node.moves.map((c) => result?.moves.get(uciOf(c) ?? ''))
@@ -197,6 +246,7 @@ export function BranchPanel({
           Undo
         </Button>
       </div>
+      {children}
     </div>
   )
 }

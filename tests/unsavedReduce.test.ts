@@ -3,7 +3,7 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportPgn } from '../src/export'
-import { commitReduction, duplicateReduce, openPracticeReduction, openReduce, reductionState, resetToStudy } from '../src/pages/actions'
+import { commitReduction, duplicateReduce, openPracticeReduction, openReduce, openStudyPosition, reductionState, resetToStudy, saveStudyPosition } from '../src/pages/actions'
 import { mergeStudyCopies } from '../src/pages/mergeCopies'
 import { applyAddition, planAddition } from '../src/practice/addResponse'
 import { setDepth, setMove, switchesDiffer, totals, type Repertoire } from '../src/repertoire'
@@ -56,6 +56,48 @@ async function respond(slot: Slot, doc: { rep: Repertoire }) {
   if (plan.kind !== 'plan') throw new Error(plan.message)
   await applyAddition(slots.store(), plan.plan)
 }
+
+describe('one position reduced in Study', () => {
+  /** Switches a move at the position after 1.e4 and saves it, as Learn does. */
+  async function reduceHere(slot: Slot, san: string, on: boolean) {
+    const key = (await open(slot)).rep.nodes.find((n) => n.san === 'e4')!.pos.key
+    const at = await openStudyPosition(slot, key)
+    setMove(at.doc.rep, at.node.moves.find((m) => m.san === san)!, on)
+    await saveStudyPosition(at)
+    return slots.readText(slots.store(), 'practice', slot)
+  }
+
+  it('changes Study, and what is unsaved in Reduce stays so', async () => {
+    const slot = await added()
+    await change(slot, 'd4', true)
+    await change(slot, 'Nc6', false)
+    const text = await reduceHere(slot, 'c5', false)
+    expect(text).not.toMatch(/c5|d4/)
+    expect(text).toContain('Nc6')
+    expect(await unsaved(slot)).toBe(true)
+    expect(off((await open(slot)).rep)).toEqual(['Nc6', 'c5'])
+    // Back on, from the whole file.
+    expect(await reduceHere(slot, 'c5', true)).toContain('Keep this note')
+    expect(off((await open(slot)).rep)).toEqual(['Nc6'])
+  })
+
+  it('works for a file that was never in Reduce, and leaves nothing unsaved there', async () => {
+    const slot = newSlot('w')
+    await slots.saveFile(slots.store(), 'practice', slot, 'Direct.pgn', PGN)
+    expect(await reduceHere(slot, 'e5', false)).not.toContain('e5')
+    expect(await unsaved(slot)).toBe(false)
+    expect(await slots.store().get(slotKey('practice', slot, 'draft'))).toBeUndefined()
+    expect(off((await open(slot)).rep)).toEqual(['e5'])
+  })
+
+  it('saves nothing once another tab changed the repertoire', async () => {
+    const slot = await added()
+    const at = await openStudyPosition(slot, (await open(slot)).rep.roots[0].pos.key)
+    const text = await reduceHere(slot, 'c5', false)
+    await expect(saveStudyPosition(at)).rejects.toThrow('Nothing was saved')
+    expect(await slots.readText(slots.store(), 'practice', slot)).toBe(text)
+  })
+})
 
 describe('changes not saved to Study', () => {
   it('are kept as a draft that Study does not use, until saved', async () => {

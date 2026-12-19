@@ -3,13 +3,15 @@ import { Button } from '@mantine/core'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import type { Move } from 'chess.js'
 import { arrow, TrainingBoard, type BoardProps } from '../board/TrainingBoard'
-import type { PracticeDoc } from '../pages/actions'
+import type { PracticeDoc, StudyPosition } from '../pages/actions'
 import type { Color } from '../pgn/types'
 import { preparedReplies, uciOf, type Repertoire, type RNode } from '../repertoire'
+import type { Slot } from '../storage/keys'
 import { store, type PracticeSettings } from '../storage/slots'
 import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { moveText, sideName, timeAgo } from '../ui/format'
 import { Dialog } from '../ui/Dialog'
+import { answerArrows } from '../ui/moveArrows'
 import { ProgressBar } from '../ui/ProgressBar'
 import { NextButton, usePageKeys } from '../ui/NextButton'
 import { useAutoAdvance } from './useAutoAdvance'
@@ -19,6 +21,7 @@ import { comparisonKind, findConfusion } from './confusion'
 import { MovePath, MovesCard, useExplore } from './ExploreLines'
 import { isPaired, keepReviewPick, withinComparisonLimit } from './pairedReview'
 import { PositionComparison } from './PositionComparison'
+import { useReduceHere } from './ReduceHere'
 import { StudyPage } from './StudyParts'
 import { positionBefore } from './lines'
 import { questionNotes } from './notes'
@@ -44,6 +47,8 @@ interface Props {
   onSettings(settings: PracticeSettings): void
   onAnswer(key: string, outcome: Outcome, confusedWith?: string): void
   onSave(): Promise<boolean>
+  /** Saves the moves kept at one position, then passes the new `doc` and `deck`. */
+  onReduce(at: StudyPosition): Promise<void>
   onExit(notice?: string): void
   onPractice(): void
   /** The left column's cards. */
@@ -60,6 +65,7 @@ export function Trainer({
   onSettings,
   onAnswer,
   onSave,
+  onReduce,
   onExit,
   onPractice,
   children,
@@ -123,13 +129,13 @@ export function Trainer({
   }
 
   // Narrowing depth or chapters can remove the current question, and so can finding the move in
-  // your games. That happens only before it is answered.
+  // your games. That happens only before it is answered. Reducing a position starts it over.
   const known = session.mode === 'learn' && !!item && fromGames(progress[item.key])
   const adjust = useEffectEvent(() => {
     if (!item || (deck.includes(item) && !known && !round.pick.pending && !compareWith)) return
     const pick = !known && keepReviewPick(deck, round.pick)
     if (pick) setRound({ ...round, pick })
-    else advance()
+    else advance((!known && deck.find((p) => p.key === item.key)) || null)
   })
   useEffect(() => {
     adjust()
@@ -186,6 +192,8 @@ export function Trainer({
           compareWith={paired ? compareWith : undefined}
           color={color}
           rep={doc.rep}
+          slot={doc.slot}
+          onReduce={onReduce}
           later={later}
           settings={settings}
           progress={progress}
@@ -317,6 +325,8 @@ interface QuestionProps {
   color: Color
   /** The repertoire to look around in. Review's questions have none. */
   rep?: Repertoire
+  slot?: Slot
+  onReduce?: Props['onReduce']
   /** The cards still to be asked, which aren't shown while looking around. */
   later?: ReadonlySet<string>
   settings: PracticeSettings
@@ -344,6 +354,8 @@ function Question({
   compareWith,
   color,
   rep,
+  slot,
+  onReduce,
   later,
   settings,
   progress,
@@ -390,12 +402,16 @@ function Question({
   const busy = !!flash || replay != null || !!done
   // The answer and the comments come together: while a move is being shown, and once it is played.
   const showing = hint === 2 && replay == null && (!analysis || analysis.practicing)
+  // Seeing every move here isn't an unaided recall of one of them.
+  const reduce = useReduceHere({
+    area: 'practice', slot, position, previous, suspended: paused, onOpen: () => { shownAnswer.current = true }, onSave: onReduce,
+  })
   const explore = useExplore({
-    rep, settings, chapter: item.chapter, start: line.start, steps: line.moves.slice(0, done ? ply + 1 : ply),
+    rep, settings, chapter: item.chapter, start: line.start, steps: line.moves.slice(0, done && !reduce.board ? ply + 1 : ply),
     asked: done ? undefined : { move, shown: showing }, later,
   })
   const { looking } = explore
-  const halted = paused || looking
+  const halted = paused || looking || !!reduce.board
   const playStep = useEffectEvent((i: number) => {
     const step = line.moves[i]
     // A shortened or skipped replay mustn't replace a reply the player actually saw.
@@ -443,7 +459,7 @@ function Question({
   const delay = done && !continuation && !holdPosition && !viewingComparison && settings.autoNext === true
     ? nextDelay(settings.advanceDelay, done === 'right', explanation)
     : null
-  useAutoAdvance(paused || explore.moved ? null : delay, proceed)
+  useAutoAdvance(paused || explore.moved || reduce.board ? null : delay, proceed)
 
   const play = (played: Move) => {
     if (paused || busy) return
@@ -548,10 +564,11 @@ function Question({
       speed={changed ? speed * 0.7 : playback ? speed : 1}
       enabled={!busy || free}
       playBoth={free}
-      arrows={analysis?.arrows === null ? null : busy ? undefined : reviewing ? analysis.arrows : hint === 2 ? [arrow(move, 'green')] : undefined}
+      arrows={analysis?.arrows === null ? null : busy ? undefined : reviewing ? analysis.arrows : hint !== 2 ? undefined : analysis ? [arrow(move, 'green')] : answerArrows(move)}
       mark={mark}
       onPlay={done ? explore.play : play}
-      {...looking && { fen: explore.fen, last: explore.last, speed: 1, enabled: true, playBoth: true, arrows: undefined, mark: undefined, onPlay: explore.play }}
+      {...reduce.board}
+      {...looking && { fen: explore.fen, last: explore.last, speed: 1, enabled: true, playBoth: true, choices: undefined, arrows: undefined, mark: undefined, onPlay: explore.play }}
     />
   )
   const route = (
@@ -577,6 +594,8 @@ function Question({
       {compareWith ? 'Compare positions →' : 'Next →'}
     </NextButton>
   )
+  // Once the question gives away that there are other moves here.
+  const reduceButton = rep && preparedReplies(position).length > 1 && (hint > 0 || feedback?.other) ? reduce.button : null
   const Heading = analysis ? 'h2' : 'h1'
   const response = (
     <>
@@ -585,6 +604,7 @@ function Question({
         <>
           {done === 'right' && !analysis && <p className="muted">Next review {timeAgo(progress[item.key].due)}.</p>}
           {explanation && <PgnNotes notes={notes} />}
+          {reduceButton && <div className="row-actions">{reduceButton}</div>}
           {!analysis && nextButton}
         </>
       ) : replay != null ? (
@@ -595,16 +615,19 @@ function Question({
         <>
           {prompt && <p className={feedback && !feedback.other ? 'error' : 'muted'}>{prompt}</p>}
           {explanation && <PgnNotes notes={notes} />}
-          {!reviewing && hint < 2 && (
+          {!reviewing && (hint < 2 || reduceButton) && (
             <div className="row-actions">
-              <Button disabled={busy} onClick={() => giveHint(hint + 1)} title="Hint (H)">
-                {hint === 0 ? 'Hint' : 'Show move'} <kbd>H</kbd>
-              </Button>
+              {hint < 2 && (
+                <Button disabled={busy} onClick={() => giveHint(hint + 1)} title="Hint (H)">
+                  {hint === 0 ? 'Hint' : 'Show move'} <kbd>H</kbd>
+                </Button>
+              )}
               {hint === 0 && (
                 <Button variant="subtle" disabled={busy} onClick={() => giveHint(2)}>
                   Show move
                 </Button>
               )}
+              {reduceButton}
             </div>
           )}
         </>
@@ -629,7 +652,7 @@ function Question({
       {response}
     </section>
   )
-  const boardFen = looking ? explore.fen : fen
+  const boardFen = looking ? explore.fen : reduce.board?.fen ?? fen
   return (
     <>
       <section className="drill-board">
@@ -639,7 +662,7 @@ function Question({
         <div className="drill-path">{route}{explore.nav}</div>
       </section>
       <BoardPanel area="practice" fen={boardFen}>
-        {looking ? explore.card(done ? nextButton : <Button onClick={explore.reset}>Back to the question</Button>) : question}
+        {reduce.card ?? (looking ? explore.card(done ? nextButton : <Button onClick={explore.reset}>Back to the question</Button>) : question)}
         <MovesCard>{explore.tree}</MovesCard>
       </BoardPanel>
     </>
