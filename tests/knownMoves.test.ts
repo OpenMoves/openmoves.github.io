@@ -19,24 +19,24 @@ async function known(list: HistoryGame[], ...books: string[]) {
   return [...cards].map((card) => card.split('|')[1]).sort()
 }
 
-it('knows a move after five games, whatever dates Review uses', async () => {
-  expect(await known(games(4, '1. e4 e5 2. Nf3 Nc6'), '1. e4 e5 2. Nf3 *')).toEqual([])
-  expect(await known(games(5, '1. e4 e5 2. Nf3 Nc6'), '1. e4 e5 2. Nf3 Nc6 3. Bb5 *')).toEqual(['Nf3', 'e4'])
+it('knows a move after two games, whatever dates Review uses', async () => {
+  expect(await known(games(1, '1. e4 e5 2. Nf3 Nc6'), '1. e4 e5 2. Nf3 *')).toEqual([])
+  expect(await known(games(2, '1. e4 e5 2. Nf3 Nc6'), '1. e4 e5 2. Nf3 Nc6 3. Bb5 *')).toEqual(['Nf3', 'e4'])
   // Only your own side, and the opponent's moves are not yours.
   expect(await known(games(10, '1. e4 e5 2. Nf3 Nc6', 'Pat', 'Wren'), '1. e4 e5 2. Nf3 *')).toEqual([])
 })
 
-it('needs the move in 90% of the last 10 games, however often it was played before', async () => {
-  // With fewer than ten, one other move is already too many.
-  expect(await known([...games(1, '1. c4 e5'), ...games(8, '1. e4 e5')], '1. e4 *')).toEqual([])
-  expect(await known([...games(1, '1. c4 e5'), ...games(9, '1. e4 e5')], '1. e4 *')).toEqual(['e4'])
+it('needs the move in 70% of the last 10 games, however often it was played before', async () => {
+  // With fewer than ten, the share is of those.
+  expect(await known([...games(2, '1. c4 e5'), ...games(4, '1. e4 e5')], '1. e4 *')).toEqual([])
+  expect(await known([...games(2, '1. c4 e5'), ...games(5, '1. e4 e5')], '1. e4 *')).toEqual(['e4'])
   const often = games(40, '1. e4 e5')
-  const once = games(1, '1. c4 e5')
-  expect(await known([...once, ...often], '1. e4 *')).toEqual(['e4'])
-  const twice = [...once, ...games(1, '1. c4 e5')]
-  expect(await known([...twice, ...often], '1. e4 *')).toEqual([])
+  const three = games(3, '1. c4 e5')
+  expect(await known([...three, ...often], '1. e4 *')).toEqual(['e4'])
+  const four = [...three, ...games(1, '1. c4 e5')]
+  expect(await known([...four, ...often], '1. e4 *')).toEqual([])
   // Old games no longer matter, in whatever order they are stored.
-  expect(await known([...games(10, '1. e4 e5'), ...twice, ...often].reverse(), '1. e4 *')).toEqual(['e4'])
+  expect(await known([...games(10, '1. e4 e5'), ...four, ...often].reverse(), '1. e4 *')).toEqual(['e4'])
 })
 
 it('leaves out games with a move from another repertoire', async () => {
@@ -44,7 +44,7 @@ it('leaves out games with a move from another repertoire', async () => {
   expect(await known(played, '1. e4 *')).toEqual([])
   expect(await known(played, '1. e4 *', '1. d4 *')).toEqual(['d4', 'e4'])
   // Moves in no repertoire count against both.
-  expect(await known([...played, ...games(2, '1. c4 e5')], '1. e4 *', '1. d4 *')).toEqual([])
+  expect(await known([...played, ...games(5, '1. c4 e5')], '1. e4 *', '1. d4 *')).toEqual([])
 })
 
 it('counts a position reached by another move order, and the same game once', async () => {

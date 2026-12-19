@@ -15,7 +15,7 @@ White and Black. Each has its own settings, progress and link.
   without the moves you are still to be asked. Once you have answered you can play on from
   the position, or try moves of your own.
   **Your games** uses the same games as Review mistakes: a new move you played in at
-  least 90% of your last 10 encounters with the position, and at least 5 times, counts as
+  least 70% of your last 10 encounters with the position, and at least twice, counts as
   learned and comes back in about a month. Encounters where you played a move from another
   repertoire are left out.
   Switch Study from **Learn** to **Practice** for a quiz on random positions from the same

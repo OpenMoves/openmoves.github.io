@@ -357,7 +357,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         <p className="small muted">
           Moves you often play count as learned.{' '}
           <Tip label="Which moves count as learned">
-            New moves you played in at least 90% of your last 10 encounters with the position, and at least 5 times.
+            New moves you played in at least 70% of your last 10 encounters with the position, and at least twice.
             Encounters where you played a move from another repertoire are left out. They come back for review in
             about a month.
           </Tip>

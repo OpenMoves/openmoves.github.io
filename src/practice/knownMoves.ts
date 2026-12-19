@@ -4,11 +4,11 @@ import type { Color } from '../pgn/types'
 import type { Repertoire } from '../repertoire'
 import { countedLine, type ReviewSource } from './reviewGames'
 
-/** A move is known when you played it in at least 90% of your last 10 encounters with the position
- * that count, and at least 5 times. */
+/** A move is known when you played it in at least 70% of your last 10 encounters with the position
+ * that count, and at least twice. */
 const LAST = 10
-const SHARE = 0.9
-const TIMES = 5
+const SHARE = 0.7
+const TIMES = 2
 
 /** Your moves in each position, over all your repertoires of one colour. */
 export type Prepared = Map<string, Set<string>>
