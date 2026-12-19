@@ -311,10 +311,15 @@ function ReviewLine({ info }: { info: SlotInfo }) {
   return (
     <>
       <p className="slot-stats">
-        {r ? `${r.reviewed.toLocaleString()} of ${plural(r.branches, 'position')} viewed · ${r.lines.toLocaleString()} of ${plural(r.originalLines, 'line')} kept`
-          : 'Not started'}
+        {!r ? 'Not started' : (
+          <>
+            {r.branches > 0 && `${r.reviewed.toLocaleString()} of ${plural(r.branches, 'position')} viewed · `}
+            {r.lines.toLocaleString()} of {plural(r.originalLines, 'line')} kept
+          </>
+        )}
       </p>
-      <ProgressBar label="Positions viewed" value={r?.reviewed ?? 0} max={r?.branches ?? 1} />
+      {/* Without a position to choose at, there is nothing left to do. */}
+      <ProgressBar label="Positions viewed" value={r ? r.reviewed || Number(!r.branches) : 0} max={r?.branches || 1} />
     </>
   )
 }

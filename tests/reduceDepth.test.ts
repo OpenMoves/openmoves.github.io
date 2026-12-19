@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { exportPgn } from '../src/export'
 import { commitReduction, openPracticeReduction, reductionState, resetToStudy } from '../src/pages/actions'
 import { applyAddition, planAddition } from '../src/practice/addResponse'
-import { setDepth, setMove, totals, visibleBranches, type Repertoire } from '../src/repertoire'
+import { linesInDepth, reductionSummary, setDepth, setMove, totals, visibleBranches, type Repertoire } from '../src/repertoire'
 import { newSlot } from '../src/storage/keys'
 import * as slots from '../src/storage/slots'
 import * as dialogs from '../src/ui/dialogs'
@@ -37,6 +37,20 @@ describe('setDepth', () => {
     setDepth(rep, null)
     expect(off(rep)).toEqual(['Bc4'])
     expect(rep.depth).toBeNull()
+  })
+
+  it('counts the kept lines against those the file has at that depth', () => {
+    const rep = repertoire(PGN)
+    for (const max of [1, 2, 3, null]) {
+      setDepth(rep, max)
+      expect(linesInDepth(rep)).toBe(totals(rep).lines)
+    }
+    setMove(rep, rep.nodes.find((n) => n.san === 'Nc6' && n.parent!.parent!.san === 'c5')!, false)
+    setDepth(rep, 2)
+    expect(reductionSummary(rep, 'w')).toEqual({ reviewed: 0, branches: 0, lines: 2, originalLines: 3 })
+    // 3.Bb5 or 3.Bc4 is within move 3 again, and still to choose.
+    setDepth(rep, 3)
+    expect(reductionSummary(rep, 'w')).toEqual({ reviewed: 0, branches: 1, lines: 3, originalLines: 4 })
   })
 
   it('keeps a position that another move order reaches earlier', () => {

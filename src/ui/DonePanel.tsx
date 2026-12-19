@@ -1,7 +1,7 @@
 import { Button } from '@mantine/core'
-import { useMemo } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import type { Color } from '../pgn/types'
-import { conflicts, keptMoves, routeTo, totals, visibleBranches, type Decision, type PNode, type Repertoire } from '../repertoire'
+import { conflicts, keptMoves, linesInDepth, routeTo, totals, visibleBranches, type Decision, type PNode, type Repertoire } from '../repertoire'
 import { moveText, plural, shortLineText, sideName } from './format'
 
 interface Props {
@@ -9,24 +9,29 @@ interface Props {
   color: Color
   version: number
   unreviewed: number
-  onRestart(): void
+  /** Every position was reviewed, your own moves' included. */
+  done: boolean
+  /** The button that saves to Study, shown once done. */
+  save: ReactNode
+  /** Left out when there is no position to go to. */
+  onRestart?(): void
   onNextUnreviewed(): void
   onJump(p: PNode): void
 }
 
-export function DonePanel({ rep, color, version, unreviewed, onRestart, onNextUnreviewed, onJump }: Props) {
-  const t = useMemo(() => totals(rep), [rep, version])
+export function DonePanel({ rep, color, version, unreviewed, done, save, onRestart, onNextUnreviewed, onJump }: Props) {
+  const kept = useMemo(() => `${totals(rep).lines.toLocaleString()} of ${plural(linesInDepth(rep), 'line')} kept`, [rep, version])
   const multiple = useMemo(
     () =>
       visibleBranches(rep, 'mine', color).filter((b) => keptMoves(b).length > 1),
     [rep, color, version],
   )
-  const pct = rep.original.lines ? Math.round((t.lines / rep.original.lines) * 100) : 100
   const clashes = useMemo(() => conflicts(rep, color), [rep, color, version])
 
   return (
     <div className="card done">
-      <h2>{plural(t.lines, 'line')} kept ({pct}%)</h2>
+      <h2>{done ? 'All done' : kept}</h2>
+      {done && <p>{kept}</p>}
       {unreviewed > 0 && (
         <p className="warn">
           <button className="link" onClick={onNextUnreviewed}>
@@ -70,11 +75,16 @@ export function DonePanel({ rep, color, version, unreviewed, onRestart, onNextUn
           </ul>
         </div>
       )}
-      <div className="row-actions">
-        <Button onClick={onRestart}>
-          First position
-        </Button>
-      </div>
+      {(done || onRestart) && (
+        <div className="row-actions">
+          {done && save}
+          {onRestart && (
+            <Button onClick={onRestart}>
+              First position
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

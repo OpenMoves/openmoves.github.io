@@ -10,7 +10,7 @@ import type { Color, ParseResult } from '../pgn/types'
 import { additionsDroppedBy } from '../practice/addResponse'
 import { buildLines } from '../practice/lines'
 import type { Progress } from '../practice/srs'
-import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, markChanged, savedIds, setMove, syncPositions, totals, visibleBranches, type PNode, type Repertoire, type RNode } from '../repertoire'
+import { buildRepertoire, chapterSurvival, DEFAULT_FILTER, markChanged, reductionSummary, savedIds, setMove, syncPositions, type PNode, type Repertoire, type RNode } from '../repertoire'
 import { navigate } from '../router'
 import { newSlot, PRACTICE_DEFAULTS_KEY } from '../storage/keys'
 import { sameStoredValue } from '../storage/kv'
@@ -272,7 +272,6 @@ export async function removeSlot(tool: Tool, slot: Slot): Promise<boolean> {
 /** Capture the switches immediately, including changes still waiting for autosave. */
 export function reductionState(doc: LoadedDoc, position: ReviewPosition | null): ReduceState {
   const { rep } = doc
-  const all = visibleBranches(rep, 'all', doc.slot.color)
   // Saved ids number moves in written order.
   const ids = savedIds(rep)
   const saved = (list: number[], by?: number[]) => (by ? list.map((id) => by[id]).sort((a, b) => a - b) : list)
@@ -288,12 +287,7 @@ export function reductionState(doc: LoadedDoc, position: ReviewPosition | null):
     decided: saved(rep.positions.filter((p) => p.decided).map((p) => p.id), ids?.position),
     ...(rep.depth && { depth: { max: rep.depth.max, cut: saved([...rep.depth.cut].map((n) => n.id).sort((a, b) => a - b), ids?.node) } }),
     savedAt: Date.now(),
-    summary: {
-      reviewed: all.filter((b) => b.reviewed).length,
-      branches: all.length,
-      lines: totals(rep).lines,
-      originalLines: rep.original.lines,
-    },
+    summary: reductionSummary(rep, doc.slot.color),
   }
 }
 

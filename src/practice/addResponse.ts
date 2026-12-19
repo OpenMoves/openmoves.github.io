@@ -23,10 +23,9 @@ import {
   getLive,
   positionKey,
   preparedReplies,
+  reductionSummary,
   routeTo,
   syncPositions,
-  totals,
-  visibleBranches,
   type PNode,
   type Repertoire,
   type RNode,
@@ -252,17 +251,11 @@ export function remapReduceState(state: ReduceState, from: Repertoire, to: Reper
   const depth = state.depth && { ...state.depth, cut: state.depth.cut.map(node) }
   if (depth) to.depth = { ...depth, cut: new Set(depth.cut.map((id) => to.nodes[id])) }
   for (const id of reviewed) (state.format === 2 ? to.positions[id] : to.nodes[id].pos).reviewed = true
-  const all = visibleBranches(to, 'all', color)
   return {
     ...state, hash, nodeCount: to.nodes.length, disabled, reviewed, currentId, savedAt: Date.now(),
     ...(state.decided && { decided: places(state.decided) }),
     ...(depth && { depth }),
-    summary: {
-      reviewed: all.filter((b) => b.reviewed).length,
-      branches: all.length,
-      lines: totals(to).lines,
-      originalLines: to.original.lines,
-    },
+    summary: reductionSummary(to, color),
   }
 }
 

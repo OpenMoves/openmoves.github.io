@@ -477,6 +477,33 @@ export function totals(rep: Repertoire): Stats {
   return { lines, moves, branches, lastMoveNo }
 }
 
+/** The lines of the whole file, each ended at the chosen depth: how many `totals` could keep. */
+export function linesInDepth(rep: Repertoire): number {
+  if (!rep.depth) return rep.original.lines
+  const { max } = rep.depth
+  // The loop goes on to the positions added in it.
+  const reached = new Set(rep.roots.map((root) => root.pos))
+  const played = new Set<PNode>()
+  const ends: PNode[] = []
+  for (const p of reached) {
+    const moves = isBeyond(p, max) ? [] : p.moves
+    for (const m of moves) {
+      reached.add(m.pos)
+      played.add(m.pos)
+    }
+    if (!moves.length) ends.push(p)
+  }
+  // A starting position no move leads to is not a line.
+  return ends.filter((p) => played.has(p)).length
+}
+
+/** A repertoire's counts on the Reduce page: the same branch points as its Progress, and its lines. */
+export function reductionSummary(rep: Repertoire, color: Color) {
+  const { fresh, single, multiple } = reductionProgress(rep, color)
+  const reviewed = single + multiple
+  return { reviewed, branches: fresh + reviewed, lines: totals(rep).lines, originalLines: linesInDepth(rep) }
+}
+
 /** Follows the first switched-on move from the position after `move`, up to `plies` moves. */
 export function mainContinuation(move: RNode, plies: number): { moves: RNode[]; more: boolean } {
   const moves: RNode[] = []

@@ -1384,7 +1384,7 @@ kbd {
 .analysis-move span {
   grid-column: 1 / -1;
 }
-.analysis-feedback, .analysis-feedback .row-actions, .branch > .row-actions {
+.analysis-feedback, .analysis-feedback .row-actions, .branch > .row-actions, .done .row-actions {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;

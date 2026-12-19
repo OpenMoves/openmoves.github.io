@@ -489,6 +489,13 @@ export function ReviewScreen({ doc, color, initial }: Props) {
     </div>
   )
 
+  /** In the top bar, and again once every position is done. */
+  const saveButton = (size?: 'sm') => (
+    <Button size={size} variant={doc.study && !unsaved ? 'default' : 'filled'} disabled={!!practiceIssue || saving} onClick={() => practice()}>
+      {saving ? 'Saving…' : saveLabel}
+    </Button>
+  )
+
   return (
     <div className="review" inert={saving} aria-busy={saving}>
       <AppHeader page="reduce" onNavigate={follow}>
@@ -496,9 +503,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
           <Button size="sm" onClick={() => setDownloadOpen(true)}>
             Download PGN
           </Button>
-          <Button size="sm" variant={doc.study && !unsaved ? 'default' : 'filled'} disabled={!!practiceIssue || saving} onClick={() => practice()}>
-            {saving ? 'Saving…' : saveLabel}
-          </Button>
+          {saveButton('sm')}
         </div>
       </AppHeader>
       <main className="review-main">
@@ -536,13 +541,15 @@ export function ReviewScreen({ doc, color, initial }: Props) {
         </section>
 
         <BoardPanel area="reduce" fen={boardFen}>
-          {atEnd ? (
+          {atEnd || (rep.depth && !branches.length) ? (
             <DonePanel
               rep={rep}
               color={color}
               version={version}
               unreviewed={unreviewed}
-              onRestart={() => go(branches[0])}
+              done={!unreviewed && !progress.fresh}
+              save={saveButton()}
+              onRestart={branches.length ? () => go(branches[0]) : undefined}
               onNextUnreviewed={goNextUnreviewed}
               onJump={go}
             />
