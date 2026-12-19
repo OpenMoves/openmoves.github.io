@@ -1,5 +1,5 @@
 import { Button, TextInput } from '@mantine/core'
-import { useEffect, useState, type DragEvent } from 'react'
+import { useEffect, useState, ViewTransition, type DragEvent } from 'react'
 import { PieceIcon } from '../board/TrainingBoard'
 import { duplicateReduce, removeSlot, resetToStudy, useSlotInfos, useSlotUpload } from '../pages/actions'
 import type { Color } from '../pgn/types'
@@ -14,9 +14,9 @@ import { RepertoireMenu } from './RepertoireMenu'
 import { ErrorText } from './Warnings'
 import { formatSize, plural, repertoireName, sideName, timeAgo } from './format'
 
-export function RepertoireLibrary({ tool, library }: { tool: Tool; library: ReturnType<typeof useSlotInfos> }) {
-  const { infos, failed, refresh } = library
-  const reduced = useSlotInfos(tool === 'practice' ? 'reduce' : null)
+export function RepertoireLibrary({ page, library }: { page: Tool; library: ReturnType<typeof useSlotInfos> }) {
+  const { infos, shown: tool = page, failed, refresh } = library
+  const reduced = useSlotInfos(page === 'practice' ? 'reduce' : null)
   if (failed)
     return (
       <LibraryError
@@ -28,17 +28,19 @@ export function RepertoireLibrary({ tool, library }: { tool: Tool; library: Retu
     )
   return (
     <>
-      {reduced.failed && <LibraryError reduced onRetry={reduced.refresh} />}
+      {page === 'practice' && reduced.failed && <LibraryError reduced onRetry={reduced.refresh} />}
       <div className="slots">
         {SIDES.map((color) => (
-          <SlotCard
-            key={color}
-            tool={tool}
-            color={color}
-            files={infos?.filter((i) => i.slot.color === color)}
-            reduced={reduced.infos?.filter((i) => i.tool === 'reduce' && i.slot.color === color) ?? []}
-            refresh={refresh}
-          />
+          <ViewTransition key={color} update="side">
+            <SlotCard
+              page={page}
+              tool={tool}
+              color={color}
+              files={infos?.filter((i) => i.slot.color === color)}
+              reduced={(tool === 'practice' && reduced.infos?.filter((i) => i.tool === 'reduce' && i.slot.color === color)) || []}
+              refresh={refresh}
+            />
+          </ViewTransition>
         ))}
       </div>
     </>
@@ -66,6 +68,8 @@ export function openReplace(slot: Slot): void {
 }
 
 interface Props {
+  page: Tool
+  /** The page its files are from: the last one, until this one's are read. */
   tool: Tool
   color: Color
   files?: SlotInfo[]
@@ -73,7 +77,7 @@ interface Props {
   refresh(): Promise<void>
 }
 
-function SlotCard({ tool, color, files, reduced, refresh }: Props) {
+function SlotCard({ page, tool, color, files, reduced, refresh }: Props) {
   const { busy, error, upload, cancel, clearError } = useSlotUpload(tool)
   const [dragging, setDragging] = useState(false)
   const [adding, setAdding] = useState(false)
@@ -83,6 +87,8 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
     setAdding(false)
     setReplace(undefined)
   }
+  // The card stays between Study and Reduce. An import or Replace left open in it doesn't.
+  useEffect(() => close, [page])
   useEffect(() => {
     const asked = replaceRequest
     if (!asked || tool !== 'practice' || asked.color !== color || !files) return
@@ -110,6 +116,7 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
   }
   const panel = (
     <ImportPanel
+      key={tool}
       color={color}
       reduced={replace ? [] : reduced}
       busy={busy}
@@ -145,32 +152,35 @@ function SlotCard({ tool, color, files, reduced, refresh }: Props) {
       )}
       {showPanel && panel}
       {files?.map((info) => (
-        <article key={info.tool + (info.slot.id ?? 'legacy')} className="saved-repertoire" aria-label={info.meta.fileName}>
-          {replace && replace.slot.id === info.slot.id ? (
-            <>
-              <div className="replace-head">
-                <strong>Replace {repertoireName(info.meta.fileName)}</strong>
-                {!busy && (
-                  <button className="link" autoFocus onClick={close}>
-                    Cancel
-                  </button>
-                )}
-              </div>
-              {panel}
-            </>
-          ) : (
-            <SavedFile
-              info={info}
-              tool={tool}
-              disabled={!!busy || !!replace}
-              onReplace={() => {
-                close()
-                setReplace(info)
-              }}
-              refresh={refresh}
-            />
-          )}
-        </article>
+        <ViewTransition key={info.tool + (info.slot.id ?? 'legacy')} update="in-both" enter="in-one" exit="in-one">
+          <article className="saved-repertoire" aria-label={info.meta.fileName}>
+            {replace && replace.slot.id === info.slot.id ? (
+              <>
+                <div className="replace-head">
+                  <strong>Replace {repertoireName(info.meta.fileName)}</strong>
+                  {!busy && (
+                    <button className="link" autoFocus onClick={close}>
+                      Cancel
+                    </button>
+                  )}
+                </div>
+                {panel}
+              </>
+            ) : (
+              <SavedFile
+                key={tool}
+                info={info}
+                tool={tool}
+                disabled={!!busy || !!replace}
+                onReplace={() => {
+                  close()
+                  setReplace(info)
+                }}
+                refresh={refresh}
+              />
+            )}
+          </article>
+        </ViewTransition>
       ))}
     </section>
   )

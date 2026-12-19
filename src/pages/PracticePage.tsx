@@ -1,20 +1,11 @@
-import type { Color } from '../pgn/types'
 import { PracticeScreen } from '../practice/PracticeScreen'
 import { useRoute } from '../router'
 import { storageGuard, type Slot } from '../storage/slots'
 import { sideName } from '../ui/format'
 import { openPractice } from './actions'
 import { OpenRepertoire } from './common'
-import { LibraryPage } from './LibraryPage'
 
-export function PracticePage({ color, id }: { color: Color | null; id?: string }) {
-  return color ? <PracticeSlot key={color + (id ?? '')} color={color} id={id} /> : (
-    <LibraryPage tool="practice" title="Repertoires"
-      firstSteps="Pick a side, then choose a Lichess opening or import your own repertoire." />
-  )
-}
-
-function PracticeSlot({ color, id }: Slot) {
+export function PracticePage({ color, id }: Slot) {
   const { quiz } = useRoute()
   return (
     // A pasted repertoire can be named after the exact moves we're asking for: it isn't in the title.

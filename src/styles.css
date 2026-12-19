@@ -2193,8 +2193,45 @@ input[type='range'] {
   margin-top: 0.5rem;
 }
 
+/* Between Study's and Reduce's repertoires: those in both slide to their place, then the others come in. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-group(.side),
+::view-transition-group(.in-both) {
+  animation-duration: 0.35s;
+}
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: 0.2s;
+}
+/* A side's box grows or shrinks from its top, without stretching what is in it. */
+::view-transition-old(.side),
+::view-transition-new(.side) {
+  height: 100%;
+  object-fit: none;
+  object-position: top left;
+}
+::view-transition-new(.in-one) {
+  animation: from-side 0.4s 0.25s ease-out both;
+}
+::view-transition-old(.in-one) {
+  animation: from-side 0.2s ease-in reverse both;
+}
+@keyframes from-side {
+  from {
+    opacity: 0;
+    transform: translateX(-2.5rem);
+  }
+}
+
 /* Motion: no pulsing or sliding for people who ask their system for less of it. */
 @media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
   *,
   *::before,
   *::after {

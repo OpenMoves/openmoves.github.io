@@ -1,6 +1,6 @@
 // Adding, opening and managing saved repertoires in both tools.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import { guessSide, hashText, parseCached, unusable, type LoadedDoc } from '../doc'
 import { exportPgn, reducedFileName } from '../export'
 import { fetchStudy, parseStudyLink, studyFileName } from '../lichess'
@@ -47,29 +47,39 @@ const listRepertoires = async (tool: Tool) => [
   ...(await listSlots(store(), 'practice')),
 ]
 
+/** A page's repertoires. When `tool` changes, the last page's stay (`shown` says whose) until these are read. */
 export function useSlotInfos(tool: Tool | null) {
-  const [infos, setInfos] = useState<SlotInfo[]>()
+  const [list, setList] = useState<{ shown: Tool; infos: SlotInfo[] }>()
   const [failed, setFailed] = useState(false)
   const request = useRef(0)
+  const wanted = useRef(tool)
+  const shown = useRef<Tool>(undefined)
   const refresh = useCallback(async () => {
-    if (!tool) return
+    // Asked by a change that ended after its page was left.
+    if (!tool || tool !== wanted.current) return
     const current = ++request.current
     setFailed(false)
     try {
-      const files = await listRepertoires(tool)
-      if (current === request.current) setInfos(files)
+      const infos = await listRepertoires(tool)
+      if (current !== request.current) return
+      const show = () => setList({ shown: tool, infos })
+      // Only from one page's list to the other's do the cards move.
+      if (shown.current && shown.current !== tool) startTransition(show)
+      else show()
+      shown.current = tool
     } catch {
       // A failed read must never look like a new, empty library.
       if (current === request.current) setFailed(true)
     }
   }, [tool])
   useEffect(() => {
+    wanted.current = tool
     void refresh()
     return () => {
       request.current++
     }
-  }, [refresh])
-  return { infos, failed, refresh }
+  }, [tool, refresh])
+  return { ...list, failed, refresh }
 }
 
 export type Upload =

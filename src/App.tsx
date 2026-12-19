@@ -7,6 +7,7 @@ import { keepGamesCurrent } from './practice/accountLoads'
 import { DataPage, StaleBanner } from './pages/DataPage'
 import { GamesPage } from './pages/GamesPage'
 import { mergeStudyCopies } from './pages/mergeCopies'
+import { LibraryPage } from './pages/LibraryPage'
 import { PracticePage } from './pages/PracticePage'
 import { ReducePage } from './pages/ReducePage'
 import { useRoute } from './router'
@@ -77,10 +78,13 @@ export function App() {
             <DataPage />
           ) : route.page === 'games' ? (
             <GamesPage key={[route.color, route.id].join('/')} route={route} />
+          ) : !route.color ? (
+            <LibraryPage tool={route.page} />
           ) : route.page === 'practice' ? (
-            <PracticePage color={route.color} id={route.id} />
+            <PracticePage key={[route.color, route.id].join('/')} color={route.color} id={route.id} />
           ) : (
-            <ReducePage color={route.color} id={route.id} editPractice={route.editPractice} />
+            <ReducePage key={[route.color, route.id, route.editPractice].join('/')}
+              color={route.color} id={route.id} editPractice={route.editPractice} />
           )}
         </>
       )}
