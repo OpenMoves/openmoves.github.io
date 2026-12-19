@@ -680,6 +680,18 @@ describe('other tabs and unfinished work', () => {
     channel++
   })
 
+  it('lets two tabs opened at once on an empty browser both save', async () => {
+    const raw = memoryKV(true)
+    const first = await tab(raw)
+    await saveFile(first.kv, 'practice', 'w', 'First.pgn', PGN)
+    // The second looked before the first had started.
+    let looked = false
+    const second = await tab({ ...raw, get: async <T,>(key: string) => (looked ? raw.get<T>(key) : ((looked = true), undefined)) })
+    expect(await second.check()).toBe(true)
+    await saveFile(second.kv, 'practice', 'b', 'Second.pgn', PGN)
+    expect(second.stale()).toBeNull()
+  })
+
   it('stops a tab that was open during a delete from writing old data back', async () => {
     const raw = memoryKV(true)
     const ls = fakeLocal()

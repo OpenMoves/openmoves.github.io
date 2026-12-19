@@ -50,11 +50,7 @@ async function claim(raw: KV): Promise<string | undefined> {
     return generation
   } catch (error) {
     // Another tab started one first.
-    if (error instanceof StaleDataError) {
-      const current = await raw.get<unknown>(GENERATION_KEY).catch(() => undefined)
-      if (typeof current === 'string') return current
-    }
-    return undefined
+    return error instanceof StaleDataError ? adopt(await raw.get<unknown>(GENERATION_KEY).catch(() => undefined)) : undefined
   }
 }
 

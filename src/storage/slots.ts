@@ -405,7 +405,7 @@ export async function saveReduceState(kv: KV, slot: SlotRef, state: ReduceState,
       }
       if (sameStoredValue(state.depth, base.depth)) next.depth = stored.depth
     }
-    const merged = (['disabled', 'reviewed', 'decided'] as const).some((list) => !sameStoredValue(next[list], state[list]))
+    const merged = (['disabled', 'reviewed', 'decided', 'depth'] as const).some((list) => !sameStoredValue(next[list], state[list]))
     return { entries: { [key]: next }, result: { state: next, merged } }
   })
 }

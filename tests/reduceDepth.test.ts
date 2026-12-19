@@ -64,6 +64,16 @@ describe('a saved depth', () => {
     return { doc, state }
   }
 
+  it('that cuts nothing still reaches another tab', async () => {
+    await slots.saveFile(slots.store(), 'reduce', slot, 'Mine.pgn', PGN)
+    const { state } = await saveDepth(9)
+    const { state: base } = await saveDepth(8)
+    await slots.saveReduceState(slots.store(), slot, state)
+    const result = await slots.saveReduceState(slots.store(), slot, base, base)
+    expect(result.merged).toBe(true)
+    expect(result.state.depth).toEqual(state.depth)
+  })
+
   it('survives reopening, a backup, Study and Reset', async () => {
     await slots.saveFile(slots.store(), 'reduce', slot, 'Mine.pgn', PGN)
     const { doc, state } = await saveDepth(2)

@@ -374,7 +374,7 @@ export function applyReduceState(rep: Repertoire, s: ReduceState, hash: string):
 
 /** Shows in `rep` what another tab saved, keeping every edit made here after `sent`. Whether that changed anything. */
 export function adoptReduceState(rep: Repertoire, sent: ReduceState, stored: ReduceState): boolean {
-  const { nodes, positions } = rep
+  const { nodes, positions } = savedIds(rep) ?? rep
   let changed = false
   const each = (list: 'disabled' | 'reviewed' | 'decided', set: (id: number, listed: boolean) => void) => {
     const before = new Set(sent[list])

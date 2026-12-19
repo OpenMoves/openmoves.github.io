@@ -4,7 +4,7 @@
 // saved before that change must keep their switches on the same moves.
 import { describe, expect, it } from 'vitest'
 import { hashText } from '../src/doc'
-import { openPracticeReduction, openReduce, reductionState } from '../src/pages/actions'
+import { adoptReduceState, openPracticeReduction, openReduce, reductionState } from '../src/pages/actions'
 import { savedIds, setMove, type Repertoire } from '../src/repertoire'
 import { newSlot } from '../src/storage/keys'
 import * as slots from '../src/storage/slots'
@@ -109,6 +109,17 @@ describe('saved review ids', () => {
     const { doc, initial } = opened(await openReduce(slot))
     expect(off(doc.rep)).toEqual(['Nc3'])
     expect(initial?.currentId).toBe(at(doc.rep, 'e4', 'e5').pos.id)
+  })
+
+  it('put a change saved by another tab on the same moves', () => {
+    const rep = repertoire(repeated)
+    const sent = releaseState({ disabled: [], reviewed: [] })
+    const stored = releaseState({ reviewed: [release.Nc3], depth: { max: 1, cut: [release.Nc3] } })
+    expect(adoptReduceState(rep, sent, stored)).toBe(true)
+    expect(off(rep)).toEqual(['Nf3'])
+    expect(rep.positions.filter((p) => p.reviewed)).toEqual([at(rep, 'e4', 'e5', 'Nc3').pos])
+    expect([...rep.depth!.cut]).toEqual([at(rep, 'e4', 'e5', 'Nc3')])
+    expect(adoptReduceState(rep, stored, stored)).toBe(false)
   })
 
   it('keep the switches of a Study copy made from such a file', async () => {

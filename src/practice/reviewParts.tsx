@@ -22,7 +22,8 @@ export function gameLabel(row: GameRow) {
   return (row.provider ? providers[row.provider] + ' · ' : '') + `Game ${row.number} · ${row.white} – ${row.black} · ${row.date}`
 }
 
-export const gameDay = (row: CheckedGame) => (row.time == null ? 'Date unknown' : row.date.slice(0, 10))
+/** Without the time of day. A game without a date keeps its "Date unknown". */
+export const gameDay = (row: CheckedGame) => (/^\d/.test(row.date) ? row.date.slice(0, 10) : row.date)
 
 /** The days of games listed newest first: one day, or oldest – newest. */
 export function dateRange(rows: readonly CheckedGame[]) {

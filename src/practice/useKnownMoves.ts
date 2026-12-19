@@ -28,7 +28,11 @@ export function useKnownMoves(doc: PracticeDoc, color: Color, games: ReturnType<
     if (!sources.length) return setKnown(undefined)
     const controller = new AbortController()
     const { signal } = controller
-    prepared.current ??= prepare(doc, color)
+    prepared.current ??= prepare(doc, color).catch((error: unknown) => {
+      // Read again next time.
+      prepared.current = undefined
+      throw error
+    })
     prepared.current.then((prepared) => knownMoves(sources, prepared, color, signal)).then((next) => {
       if (!signal.aborted) setKnown(next)
     }).catch((error: unknown) => {
