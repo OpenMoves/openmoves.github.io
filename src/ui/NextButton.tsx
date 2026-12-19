@@ -43,6 +43,33 @@ export function usePageKeys(handle: (key: string, event: KeyboardEvent) => void)
 /** The button last pressed by mouse or touch. It keeps the focus, but Space and Enter aren't meant for it. */
 let pressed: Element | null = null
 
+const focusedButton = (event: KeyboardEvent) =>
+  event.target instanceof Element ? event.target.closest<HTMLElement>('button, [role=button]') : null
+
+function useTrackPressed() {
+  useWindowEvent('pointerdown', (event) => {
+    pressed = event.target instanceof Element ? event.target.closest('button, [role=button]') : null
+  }, true)
+  useWindowEvent('keydown', (event) => {
+    if (event.key === 'Tab') pressed = null
+  }, true)
+}
+
+/**
+ * While a question is `waiting` for your move there is no button for Space and Enter to press. They
+ * don't scroll the page, or press again what was clicked last.
+ */
+export function useWaiting(waiting: boolean) {
+  useTrackPressed()
+  usePageKeys((key, event) => {
+    if (!waiting || (key !== ' ' && key !== 'Enter')) return
+    const focused = focusedButton(event)
+    if (focused && focused !== pressed) return
+    event.preventDefault()
+    focused?.blur()
+  })
+}
+
 // Focus can move to Finish or a fresh move field before the player
 // releases the key. Ignore just that key's repeats, even across unmounts.
 function guardHeldKey(key: string) {
@@ -63,14 +90,15 @@ function shortcut(key: string, event: KeyboardEvent, button: HTMLButtonElement) 
   if (![' ', 'Enter', 'n'].includes(key)) return
   // Space and Return belong to a button focused by keyboard, including native
   // Space-on-release activation of Next itself.
-  const focused = event.target instanceof Element ? event.target.closest<HTMLElement>('button, [role=button]') : null
+  const focused = focusedButton(event)
   if (focused && key !== 'n') {
     if (focused === button) {
       if (event.repeat) event.preventDefault()
       else guardHeldKey(event.key)
       return
     }
-    if (focused !== pressed) return
+    // A button with nothing to do leaves them to the page.
+    if (focused !== pressed && focused.getAttribute('aria-disabled') !== 'true') return
   }
   if (button.disabled || button.getAttribute('aria-disabled') === 'true' ||
       button.closest('[inert], [hidden]') || !button.getClientRects().length ||
@@ -88,25 +116,21 @@ type Props = ButtonProps & Omit<ComponentPropsWithoutRef<'button'>, keyof Button
   positionKey?: string
 }
 
-/** Only a mounted, enabled Next owns the shortcut. Use its actual click
- * handler so that progress, comparisons and focus follow the same path. */
+/** The button most players press next, the green one: Space, Enter and N press it. With several on
+ * the page, the others are `suspended`. Use its actual click handler so that progress, comparisons
+ * and focus follow the same path. */
 export function NextButton({ title = 'Next position', suspended, positionKey, ...props }: Props) {
   const ref = useRef<HTMLButtonElement>(null)
   const spaceAt = useRef<string | undefined>(undefined)
   usePageKeys((key, event) => {
     if (!suspended && ref.current) shortcut(key, event, ref.current)
   })
-  useWindowEvent('pointerdown', (event) => {
-    pressed = event.target instanceof Element ? event.target.closest('button, [role=button]') : null
-  }, true)
-  useWindowEvent('keydown', (event) => {
-    if (event.key === 'Tab') pressed = null
-  }, true)
+  useTrackPressed()
 
   return (
     <Button {...props} ref={ref}
-      aria-keyshortcuts="Space Enter N"
-      title={title + ' (Space, Enter or N)'}
+      aria-keyshortcuts={suspended ? undefined : 'Space Enter N'}
+      title={suspended ? title : title + ' (Space, Enter or N)'}
       onKeyDown={e => {
         if (e.key === ' ' && !e.repeat) spaceAt.current = positionKey
       }}

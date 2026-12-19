@@ -49,6 +49,7 @@ export function DepartureBoard({
   const panel = useRef<HTMLElement>(null)
   const active = useRef<HTMLButtonElement>(null)
   const [attempt, setAttempt] = useState(0)
+  const [right, setRight] = useState(false)
   const [typed, setTyped] = useState(false)
   const [arrowsVisible, setArrowsVisible] = useState(true)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
@@ -120,7 +121,7 @@ export function DepartureBoard({
       {children || (
         <>
           <PositionNav label={retired ? 'Unranked' : `Position ${index + 1} of ${groups.length}`} positionKey={group.key}
-            done={index + 1} total={groups.length}
+            done={index + 1} total={groups.length} plain={quiz && !right}
             onPrev={index > 0 ? () => select(index - 1) : undefined} onNext={last ? undefined : () => select(index + 1)} />
           {quiz ? (
             <QuizTurn
@@ -129,6 +130,7 @@ export function DepartureBoard({
               line={line}
               color={color}
               judge={judge}
+              onRight={setRight}
               settings={settings}
               loading={loading}
               last={last}

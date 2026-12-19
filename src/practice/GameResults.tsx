@@ -3,6 +3,7 @@ import type { Color } from '../pgn/types'
 import type { Repertoire, RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { lineText, moveText, sideName } from '../ui/format'
+import { NextButton } from '../ui/NextButton'
 import { ExploreLines } from './ExploreLines'
 import { DepartureBoard } from './DepartureBoard'
 import type { DepartureGroup, YourTurn } from './departures'
@@ -86,7 +87,7 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
   const game = quiz ? undefined : detail && (displayed.find(g => sameVisit(g, detail)) ?? detail)
   const extra = !practicing && !quiz && line ? (
     <section className="card study-panel game-extra">
-      <button className="link" onClick={() => setLine(null)}>← Back to game</button>
+      <NextButton title="Back to the game" w="fit-content" onClick={() => setLine(null)}>Back to the game</NextButton>
       <ExploreLines move={line} rep={rep} color={color} settings={settings} />
     </section>
   ) : null

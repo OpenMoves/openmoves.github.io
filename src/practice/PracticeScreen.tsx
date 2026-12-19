@@ -1,7 +1,6 @@
 // A Study repertoire, in two modes: Learn (the moves due, then new ones) and Practice (an unscored
 // quiz on the same selection).
 
-import { Button } from '@mantine/core'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { openPractice, saveStudyPosition, type PracticeDoc, type StudyPosition } from '../pages/actions'
 import { navigate, useRoute } from '../router'
@@ -16,6 +15,7 @@ import { confirm } from '../ui/dialogs'
 import { Foldable } from '../ui/Foldable'
 import { onDay, plural, sideName } from '../ui/format'
 import { Segments } from '../ui/ModeSwitch'
+import { NextButton } from '../ui/NextButton'
 import { ProgressCounts } from '../ui/ProgressCounts'
 import { Tip } from '../ui/Tip'
 import { whenLeaving } from '../ui/whenLeaving'
@@ -401,7 +401,7 @@ export function PracticeScreen({ color, doc: opened, guard }: Props) {
           </p>
           {done && (
             <div className="row-actions session-actions">
-              <Button variant="filled" onClick={openQuiz}>Practice →</Button>
+              <NextButton title="Practice" variant="filled" onClick={openQuiz}>Practice →</NextButton>
             </div>
           )}
         </>

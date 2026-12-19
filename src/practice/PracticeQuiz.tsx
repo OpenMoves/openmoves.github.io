@@ -4,7 +4,7 @@
 
 import { Button } from '@mantine/core'
 import type { Move } from 'chess.js'
-import { useLayoutEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react'
 import { TrainingBoard } from '../board/TrainingBoard'
 import type { PracticeDoc, StudyPosition } from '../pages/actions'
 import type { Color } from '../pgn/types'
@@ -15,7 +15,7 @@ import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { moveText, plural, sideName } from '../ui/format'
 import { LineRow, useLookBack } from '../ui/LineNav'
 import { answerArrows } from '../ui/moveArrows'
-import { NextButton } from '../ui/NextButton'
+import { NextButton, useWaiting } from '../ui/NextButton'
 import { MoveEntry } from './Continuation'
 import type { Exercise } from './deck'
 import { showBoard } from './ExploreLines'
@@ -84,16 +84,14 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
   const quiz = positions.find((p) => p.key === key)
   const tally = quizTally(round.order, round.results)
   const missed = missedKeys(round.order, round.results)
+  // The keys are for the first button of the round's end.
+  const NewRound = missed.length ? Button : NextButton
 
   useLayoutEffect(showBoard, [round.id, round.index])
 
   const record = (result: QuizResult) =>
     setRound((r) => (key === undefined || r.results[key] ? r : { ...r, results: { ...r.results, [key]: result } }))
-  const next = (event?: MouseEvent) => {
-    // A keyboard press on Next (or its shortcut) continues in the move field.
-    if (event?.detail === 0) setTyping(true)
-    setRound((r) => ({ ...r, index: r.index + 1 }))
-  }
+  const next = () => setRound((r) => ({ ...r, index: r.index + 1 }))
   const restart = (keys: string[], retry: boolean) => {
     setRound((r) => ({ id: r.id + 1, order: quizRound(keys, random, r.order.at(-1)), index: 0, results: {}, retry }))
   }
@@ -141,17 +139,18 @@ export function PracticeQuiz({ color, doc, deck, settings, saveFailed, random = 
           </p>
           <div className="row-actions session-actions">
             {missed.length > 0 && (
-              <Button variant="filled" autoFocus onClick={() => restart(missed, true)}>
+              <NextButton title="Retry" variant="filled" autoFocus onClick={() => restart(missed, true)}>
                 Retry {plural(missed.length, 'missed position')} →
-              </Button>
+              </NextButton>
             )}
-            <Button
+            <NewRound
+              title="New round"
               variant={missed.length ? 'default' : 'filled'}
               autoFocus={!missed.length}
               onClick={() => restart(positions.map((p) => p.key), false)}
             >
               New round · {plural(positions.length, 'position')} →
-            </Button>
+            </NewRound>
             <Button variant="subtle" onClick={onExit}>
               Back to Learn
             </Button>
@@ -173,9 +172,9 @@ export function NothingToPractice({ color, settings, onExit }: Pick<PracticeQuiz
           : `No ${sideName(color)} moves in this selection. Choose a deeper max depth or other chapters in Learn.`}
       </p>
       <div className="row-actions">
-        <Button variant="filled" autoFocus onClick={onExit}>
+        <NextButton title="Back to Learn" variant="filled" autoFocus onClick={onExit}>
           Back to Learn
-        </Button>
+        </NextButton>
       </div>
     </StudyEnd>
   )
@@ -197,7 +196,7 @@ function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, o
   typing: boolean
   onTyped(typed: boolean): void
   onResult(result: QuizResult): void
-  onNext(event?: MouseEvent): void
+  onNext(): void
 }) {
   const [state, setState] = useState<Answer>({ kind: 'ask' })
   /** You have seen the answer, or missed it. */
@@ -236,6 +235,7 @@ function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, o
 
   const reduce = useReduceHere({ area: 'quiz', slot, position, previous: before.at(-1), onSave: onReduce })
   const boardFen = reduce.board?.fen ?? played?.move.after ?? position.fen
+  useWaiting(state.kind === 'ask')
   const { view, path, nav } = useLookBack({ start: item.line.start.fen, moves: state.kind === 'right' ? [...before, state.answer] : before }, boardFen)
   const fen = view?.board.fen ?? boardFen
   useAutoAdvance(
@@ -302,7 +302,7 @@ function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, o
           </div>
           {explanation && <PgnNotes notes={notes} />}
           {!played && (
-            <MoveEntry key={state.kind} fen={position.fen} busy={false} autoFocus={typing} onPlay={(move) => play(move, true)} />
+            <MoveEntry key={state.kind} fen={position.fen} busy={false} autoFocus={typing && state.kind === 'ask'} onPlay={(move) => play(move, true)} />
           )}
           <div className="row-actions">
             {state.kind === 'ask' && (
@@ -312,9 +312,9 @@ function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, o
             )}
             {state.kind === 'wrong' && (
               <>
-                <Button variant="filled" autoFocus={typing} onClick={() => setState({ kind: 'ask' })}>
+                <NextButton title="Try again" variant="filled" autoFocus={typing} onClick={() => setState({ kind: 'ask' })}>
                   Try again
-                </Button>
+                </NextButton>
                 <Button onClick={show}>
                   Show answer
                 </Button>
@@ -322,8 +322,9 @@ function QuizQuestion({ quiz, color, titles, settings, slot, onReduce, typing, o
             )}
             {state.kind !== 'ask' && (
               <NextButton
+                suspended={state.kind === 'wrong'}
                 variant={state.kind === 'wrong' ? 'default' : 'filled'}
-                autoFocus={typing && state.kind === 'right'}
+                autoFocus={typing && state.kind !== 'wrong'}
                 onClick={onNext}
               >
                 Next →

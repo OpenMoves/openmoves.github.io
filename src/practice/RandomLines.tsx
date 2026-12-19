@@ -10,7 +10,7 @@ import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { moveText, plural, sideName } from '../ui/format'
 import { LineRow, useLookBack } from '../ui/LineNav'
 import { answerArrows } from '../ui/moveArrows'
-import { NextButton } from '../ui/NextButton'
+import { NextButton, useWaiting } from '../ui/NextButton'
 import { MoveEntry } from './Continuation'
 import { showBoard } from './ExploreLines'
 import { buildLines, movesIn, type PracticeLine } from './lines'
@@ -124,6 +124,7 @@ function LineRun({ line, passed, last, typing, color, doc, deck, settings, rando
   const boardFen = reduce.board?.fen ?? position.fen
   const lookBack = useLookBack({ start: line.start.fen, moves: path }, boardFen)
   const { view } = lookBack
+  useWaiting(!result)
   const fen = view?.board.fen ?? boardFen
   useAutoAdvance(result === 'passed' && !last && settings.autoNext === true && !view ? nextDelay(settings.advanceDelay, true) : null, onNext)
   const item = missed ? deck.find(({ move }) => move === answer) : undefined

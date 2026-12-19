@@ -14,7 +14,7 @@ import { LineRow, MovePath } from '../ui/LineNav'
 import { ask } from '../ui/dialogs'
 import { answerArrows } from '../ui/moveArrows'
 import { ProgressBar } from '../ui/ProgressBar'
-import { NextButton, usePageKeys } from '../ui/NextButton'
+import { NextButton, usePageKeys, useWaiting } from '../ui/NextButton'
 import { useAutoAdvance } from './useAutoAdvance'
 import { learningLine, nextMove, nextPick, positionReplies, stillToAsk, type Place } from './nextUp'
 import { follows, type Exercise } from './deck'
@@ -493,9 +493,8 @@ function Question({
   const toggleReplay = () => {
     if (canReplay && !flash) setPlayback(playback ? null : { kind: 'replay', ply: 0, start: 0 })
   }
+  useWaiting(!analysis && !done && !looking && !reduce.board)
   usePageKeys((key, event) => {
-    // Until you answer there is no Next for Space to press, and it mustn't scroll the page either.
-    if (key === ' ' && !analysis && !done && !(event.target as Element).closest('button')) event.preventDefault()
     if (away || event.repeat) return
     if (key === 'h' && (!analysis || analysis.practicing)) giveHint(Math.min(2, hint + 1))
     else if (key === 'r') toggleReplay()
@@ -644,7 +643,7 @@ function Question({
         <LineRow nav={<>{replayButton}{explore.nav}</>}>{replayed ?? explore.path}</LineRow>
       </section>
       <BoardPanel area="practice" fen={boardFen}>
-        {reduce.card ?? (looking ? explore.card(done ? nextButton : <Button onClick={explore.reset}>Back to the question</Button>) : question)}
+        {reduce.card ?? (looking ? explore.card(done ? nextButton : <NextButton title="Back to the question" onClick={explore.reset}>Back to the question</NextButton>) : question)}
         <MovesCard>{explore.tree}</MovesCard>
       </BoardPanel>
     </>

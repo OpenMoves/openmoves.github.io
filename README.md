@@ -69,7 +69,7 @@ It never sends your PGNs or progress anywhere.
 | --- | --- |
 | `←` `→` | One move back or forward in the line on the board |
 | `↑` `↓`, `Home` `End` | Start or end of that line |
-| Space, Enter, `N` | Next position, in every tool; Save after Reduce other moves (Study) |
+| Space, Enter, `N` | The green button: Next position, Try again after a mistake, Save, Practice |
 | `P` | Previous position (Reduce, Review) |
 | `H` / `R` | Hint / replay (Study) |
 | `1`–`9`, `Shift`+`1`–`9`, `A` | Toggle a move, keep only it, keep all (Reduce) |

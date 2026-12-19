@@ -3,6 +3,7 @@ import { useMemo, type ReactNode } from 'react'
 import type { Color } from '../pgn/types'
 import { conflicts, keptMoves, linesInDepth, routeTo, totals, visibleBranches, type Decision, type PNode, type Repertoire } from '../repertoire'
 import { moveText, plural, shortLineText, sideName } from './format'
+import { NextButton } from './NextButton'
 
 interface Props {
   rep: Repertoire
@@ -11,7 +12,7 @@ interface Props {
   unreviewed: number
   /** Every position was reviewed, your own moves' included. */
   done: boolean
-  /** The button that saves to Study, shown once done. */
+  /** The button that saves to Study, shown once done. It has the keys (see NextButton). */
   save: ReactNode
   /** Left out when there is no position to go to. */
   onRestart?(): void
@@ -27,18 +28,13 @@ export function DonePanel({ rep, color, version, unreviewed, done, save, onResta
     [rep, color, version],
   )
   const clashes = useMemo(() => conflicts(rep, color), [rep, color, version])
+  // The keys are for the first button of the row.
+  const First = done || unreviewed > 0 ? Button : NextButton
 
   return (
     <div className="card done">
       <h2>{done ? 'All done' : kept}</h2>
       {done && <p>{kept}</p>}
-      {unreviewed > 0 && (
-        <p className="warn">
-          <button className="link" onClick={onNextUnreviewed}>
-            Review {plural(unreviewed, 'skipped position')}
-          </button>
-        </p>
-      )}
       {multiple.length > 0 && (
         <div className="multi">
           <p>Alternatives for {sideName(color)} ({multiple.length})</p>
@@ -78,11 +74,12 @@ export function DonePanel({ rep, color, version, unreviewed, done, save, onResta
       {(done || onRestart) && (
         <div className="row-actions">
           {done && save}
-          {onRestart && (
-            <Button onClick={onRestart}>
-              First position
-            </Button>
+          {unreviewed > 0 && (
+            <NextButton title="Next unreviewed position" variant="filled" onClick={onNextUnreviewed}>
+              Review {plural(unreviewed, 'skipped position')}
+            </NextButton>
           )}
+          {onRestart && <First title="First position" onClick={onRestart}>First position</First>}
         </div>
       )}
     </div>

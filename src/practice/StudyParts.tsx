@@ -14,6 +14,7 @@ import { BoardPanel, EvalFrame } from '../ui/Evaluation'
 import { repertoireName, sideName } from '../ui/format'
 import { LineRow } from '../ui/LineNav'
 import { ModeSwitch } from '../ui/ModeSwitch'
+import { NextButton } from '../ui/NextButton'
 import { openReplace } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
 import { chapterStart, MovesCard, useExplore } from './ExploreLines'
@@ -75,7 +76,7 @@ export function StudyEnd({ area, color, settings, rep, later, children }: {
         {rep && <LineRow nav={explore.nav}>{explore.path}</LineRow>}
       </section>
       <BoardPanel area={area} fen={fen}>
-        {explore.looking ? explore.card(<Button onClick={explore.reset}>Back to learning</Button>) : (
+        {explore.looking ? explore.card(<NextButton title="Back to learning" onClick={explore.reset}>Back to learning</NextButton>) : (
           <section className="card drill-task quiz-end" aria-labelledby="quiz-end-title">{children}</section>
         )}
         {rep && <MovesCard>{explore.tree}</MovesCard>}

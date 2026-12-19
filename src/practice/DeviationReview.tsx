@@ -326,6 +326,7 @@ function MistakeBoard({
   const [arrowsOn, setArrowsOn] = useState(true)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [right, setRight] = useState(false)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
   const entry = { open: keyboardOpen, setOpen: setKeyboardOpen }
   const { position } = item
@@ -347,7 +348,7 @@ function MistakeBoard({
   const sound = () => unlockFor(settings)
 
   const nav = (
-    <PositionNav label={`Position ${index + 1} of ${total}`} positionKey={position.key} done={index + 1} total={total}
+    <PositionNav label={`Position ${index + 1} of ${total}`} positionKey={position.key} done={index + 1} total={total} plain={quiz && !right}
       onPrev={index > 0 ? () => onSelect(index - 1) : undefined} onNext={last ? undefined : () => onSelect(index + 1)} />
   )
 
@@ -366,7 +367,7 @@ function MistakeBoard({
     return (
       <section className="departure-board deviation-board game-quiz" aria-label="Quiz: your moves after opponent deviations">
         {nav}
-        <QuizTurn key={position.key + '/' + attempt} fen={visits[0].reply.fen} line={lineOf(visits[0])} color={color} judge={judgeMove} onPending={onTry}
+        <QuizTurn key={position.key + '/' + attempt} fen={visits[0].reply.fen} line={lineOf(visits[0])} color={color} judge={judgeMove} onPending={onTry} onRight={setRight}
           settings={settings} loading={loading} last={last} entry={entry} onNext={() => onSelect(index + 1)}
           onRestart={() => {
             setAttempt(attempt + 1)

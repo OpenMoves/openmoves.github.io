@@ -1,5 +1,5 @@
 import { Button } from '@mantine/core'
-import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState, type ComponentProps } from 'react'
 import { arrow, TrainingBoard } from '../board/TrainingBoard'
 import type { LoadedDoc } from '../doc'
 import { analysis, targetOf, useAnalysis } from '../engine/analysis'
@@ -44,6 +44,7 @@ import { LineNav, LineRow, lineSteps, MovePath } from './LineNav'
 import { MaxDepth } from './MaxDepth'
 import { Segments } from './ModeSwitch'
 import { moveArrows } from './moveArrows'
+import { NextButton } from './NextButton'
 import { Outline } from './Outline'
 import { PositionNav } from './PositionNav'
 import { ProgressCounts } from './ProgressCounts'
@@ -480,11 +481,12 @@ export function ReviewScreen({ doc, color, initial }: Props) {
   )
 
   /** In the top bar, and again once every position is done. */
-  const saveButton = (size?: 'sm') => (
-    <Button size={size} variant={doc.study && !unsaved ? 'default' : 'filled'} disabled={!!practiceIssue || saving} onClick={() => practice()}>
-      {saving ? 'Saving…' : saveLabel}
-    </Button>
-  )
+  const saveProps: ComponentProps<typeof NextButton> = {
+    variant: doc.study && !unsaved ? 'default' : 'filled',
+    disabled: !!practiceIssue || saving,
+    onClick: () => void practice(),
+    children: saving ? 'Saving…' : saveLabel,
+  }
 
   return (
     <div className="review" inert={saving} aria-busy={saving}>
@@ -492,7 +494,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
         <Button size="sm" onClick={() => setDownloadOpen(true)}>
           Download PGN
         </Button>
-        {saveButton('sm')}
+        <Button size="sm" {...saveProps} />
       </AppHeader>
       <main className="review-main">
         {wide ? (
@@ -536,7 +538,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
               version={version}
               unreviewed={unreviewed}
               done={!unreviewed && !progress.fresh}
-              save={saveButton()}
+              save={<NextButton title={saveLabel} {...saveProps} />}
               onRestart={branches.length ? () => go(branches[0]) : undefined}
               onNextUnreviewed={goNextUnreviewed}
               onJump={go}
