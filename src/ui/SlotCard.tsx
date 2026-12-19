@@ -223,10 +223,10 @@ function SavedFile({
     <>
       {name === null ? (
         <div className="file-line">
-          <span className="file-icon" aria-hidden="true">♞</span>
+          <span className={`file-icon${inStudy ? '' : ' not-in-study'}`} aria-hidden="true">♞</span>
           <strong title={fileDetails.join(' · ')}>
             {repertoireName(fileName)}
-            {unsaved && <span className="unsaved"> (Unsaved)</span>}
+            {unsaved && <span className="unsaved"> {inStudy ? '(Unsaved)' : '(Not in Study)'}</span>}
           </strong>
         </div>
       ) : (

@@ -55,7 +55,7 @@ Choose White or Black in Study or Reduce, then **+ Add repertoire**. You can:
 - try a sample.
 
 Reduce lists your Study repertoires too. Its changes to one stay in Reduce, marked (Unsaved), until
-you save them to Study. A partial import shows where an invalid move stopped it, and **Replace** imports a corrected copy. OpenMoves downloads Lichess studies
+you save them to Study. Repertoires that are only in Reduce are marked (Not in Study). A partial import shows where an invalid move stopped it, and **Replace** imports a corrected copy. OpenMoves downloads Lichess studies
 through the [study export API](https://lichess.org/api#tag/Studies/operation/studyAllChaptersPgn).
 It never sends your PGNs or progress anywhere.
 

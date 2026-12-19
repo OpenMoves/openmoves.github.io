@@ -460,7 +460,7 @@ export function ReviewScreen({ doc, color, initial }: Props) {
       <div className="setup-title">
         <h1 title={doc.fileName}>
           {repertoireName(doc.fileName)}
-          {(unsaved || !doc.study) && <span className="unsaved" role="status"> (Unsaved)</span>}
+          {(unsaved || !doc.study) && <span className="unsaved" role="status"> {doc.study ? '(Unsaved)' : '(Not in Study)'}</span>}
         </h1>
       </div>
       {stats.branches > 1 && (

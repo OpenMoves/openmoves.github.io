@@ -435,6 +435,10 @@ kbd {
   color: var(--accent);
   font-size: 1.4rem;
 }
+.file-icon.not-in-study {
+  background: color-mix(in srgb, var(--sq-dark) 22%, var(--surface));
+  color: color-mix(in srgb, var(--sq-dark) 80%, var(--text));
+}
 .warnings {
   font-size: 0.95rem;
   overflow-wrap: anywhere;
