@@ -9,6 +9,7 @@ import type { Slot } from '../storage/keys'
 import { renameSlot, SIDES, store, type SlotInfo, type Tool } from '../storage/slots'
 import { ImportPanel } from './ImportPanel'
 import { ProgressBar } from './ProgressBar'
+import { LearnBar } from './ProgressCounts'
 import { RepertoireMenu } from './RepertoireMenu'
 import { formatSize, plural, repertoireName, sideName, timeAgo } from './format'
 
@@ -366,20 +367,5 @@ export function PracticeCounts({
       {fresh > 0 && <> · {fresh.toLocaleString()} new</>}
       {learned > 0 && <> · {learned.toLocaleString()} up to date</>}
     </>
-  )
-}
-
-/** Progress for the current practice selection. */
-export function LearnBar({ counts }: { counts: { total: number; learned: number; due: number } }) {
-  const t = counts.total || 1
-  return (
-    <div
-      className="progress stacked"
-      role="img"
-      aria-label={`${counts.learned} of ${counts.total} up to date, ${counts.due} due`}
-    >
-      <div style={{ width: `${(counts.learned / t) * 100}%` }} />
-      <div className="due" style={{ width: `${(counts.due / t) * 100}%` }} />
-    </div>
   )
 }

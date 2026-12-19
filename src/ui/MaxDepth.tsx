@@ -8,7 +8,7 @@ export function MaxDepth({ value, deepest, onChange }: {
   onChange(value: number | null): void
 }) {
   const depth = Math.min(value ?? deepest, deepest)
-  const presets = [...[3, 6, 10, 15].filter((n) => n < deepest), deepest]
+  const presets = [...[3, 6, 8, 10, 15].filter((n) => n < deepest), deepest]
   const set = (n: number) => onChange(n >= deepest ? null : n)
   return (
     <div className="depth" onClick={(e) => releaseFocus(e.target as HTMLElement)}>

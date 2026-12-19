@@ -11,7 +11,9 @@ White and Black. Each has its own settings, progress and link.
 
 - **Study** schedules spaced-repetition reviews for each move you play. **Learn** drills new
   moves, and **Review** covers up to 10 due moves. Reviews grow from 4 hours to 180 days. The
-  trainer plays the opponent's replies, and **Explore lines** shows both sides of a chapter.
+  trainer plays the opponent's replies. **Moves** lists each chapter's variations and comments,
+  without the moves you are still to be asked. Once you have answered you can play on from
+  the position, or try moves of your own.
   Switch Study from **Learn** to **Practice** for a quiz on random positions from the same
   selection. Practice is unscored and never changes Study progress.
 - **Review mistakes** compares your Lichess or Chess.com games, and any PGN files you upload,

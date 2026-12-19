@@ -3,7 +3,7 @@ import type { Color } from '../pgn/types'
 import type { Repertoire, RNode } from '../repertoire'
 import type { PracticeSettings } from '../storage/slots'
 import { lineText, moveText, plural, sideName } from '../ui/format'
-import { ExploreLines } from './StudyDialog'
+import { ExploreLines } from './ExploreLines'
 import { DepartureBoard } from './DepartureBoard'
 import type { DepartureGroup } from './departures'
 import type { CheckedGame, GameCheck, GameRow } from './gameCheck'
@@ -103,7 +103,7 @@ export function GameResults({ batch, rep, color, settings, onChange, practicing,
   const extra = !practicing && !quiz && line ? (
     <section className="card study-panel game-extra">
       <button className="link" onClick={() => setLine(null)}>← Back to game</button>
-      <ExploreLines view={{ node: line, chapter: line.chapters[0] }} rep={rep} color={color} settings={settings} />
+      <ExploreLines move={line} rep={rep} color={color} settings={settings} />
     </section>
   ) : null
   const excluded = local.received - count

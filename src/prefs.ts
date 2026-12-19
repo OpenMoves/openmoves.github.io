@@ -9,14 +9,20 @@ export interface Prefs {
   order: Order
   /** Reduce shows the comments on its moves in full. */
   fullComments: boolean
+  /** Learn's list of moves is closed. */
+  hideMoves: boolean
 }
 
 export function loadPrefs(): Prefs {
   try {
     const p = JSON.parse(readLocal(PREFS_KEY) ?? '{}') as Partial<Prefs>
-    return { order: p.order === 'line' ? 'line' : 'depth', fullComments: p.fullComments === true }
+    return {
+      order: p.order === 'line' ? 'line' : 'depth',
+      fullComments: p.fullComments === true,
+      hideMoves: p.hideMoves === true,
+    }
   } catch {
-    return { order: 'depth', fullComments: false }
+    return { order: 'depth', fullComments: false, hideMoves: false }
   }
 }
 

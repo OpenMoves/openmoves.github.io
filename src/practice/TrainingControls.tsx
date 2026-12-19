@@ -14,6 +14,7 @@ import { Choice, type Option } from '../ui/Choice'
 import { confirm } from '../ui/dialogs'
 import { MaxDepth } from '../ui/MaxDepth'
 import { Tip } from '../ui/Tip'
+import { ChapterPicker } from './ChapterPicker'
 import { ADVANCE_DELAYS, PAUSES, PLAYBACK_SPEEDS, playbackSpeed } from './playback'
 import { previewSounds, stopSounds, unlockAudio, unlockFor } from './sound'
 import { MAX_RETRY_GAP } from './srs'
@@ -44,38 +45,11 @@ export function TrainingControls({ deepest, titles, settings: s, onSettings, onR
   const sound = s.sound !== false
   useEffect(() => stopSounds, [])
   const update = (patch: Partial<PracticeSettings>) => onSettings({ ...s, ...patch })
-  const toggleChapter = (i: number) => {
-    const current = s.chapters ?? titles.map((_, j) => j)
-    const chapters = current.includes(i) ? current.filter((c) => c !== i) : [...current, i].sort((a, b) => a - b)
-    update({ chapters: chapters.length === titles.length ? null : chapters })
-  }
   return (
     <>
       <MaxDepth value={s.maxMove} deepest={deepest} onChange={(maxMove) => update({ maxMove })} />
       {(titles.length > 1 || s.chapters?.length === 0) && (
-        <details className="chapters">
-          <summary>
-            <span>
-              Chapters · <strong>{s.chapters ? s.chapters.length + ' of ' + titles.length : 'all ' + titles.length}</strong>
-            </span>
-          </summary>
-          <div className="chapter-list">
-            <div className="chapter-bulk">
-              <button className="link" onClick={() => update({ chapters: null })}>
-                All
-              </button>
-              <button className="link" onClick={() => update({ chapters: [] })}>
-                None
-              </button>
-            </div>
-            {titles.map((t, i) => (
-              <Checkbox key={i} className="check" label={t}
-                  checked={!s.chapters || s.chapters.includes(i)}
-                  onChange={() => toggleChapter(i)}
-                />
-            ))}
-          </div>
-        </details>
+        <ChapterPicker titles={titles} value={s.chapters} onChange={(chapters) => update({ chapters })} />
       )}
       <details className="training-groups">
         <summary>Advanced settings</summary>

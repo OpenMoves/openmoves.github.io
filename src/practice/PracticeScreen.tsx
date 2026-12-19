@@ -14,16 +14,15 @@ import {
 } from '../storage/slots'
 import { Footer } from '../ui/Chrome'
 import { confirm } from '../ui/dialogs'
+import { Foldable } from '../ui/Foldable'
 import { plural, sideName, timeAgo } from '../ui/format'
-import { LearnBar } from '../ui/SlotCard'
+import { ProgressCounts } from '../ui/ProgressCounts'
 import { whenLeaving } from '../ui/whenLeaving'
 import { buildDeck, atDepth, type Exercise } from './deck'
 import { DefaultsSeen, TrainingControls } from './TrainingControls'
-import { MoveList } from './MoveList'
 import { PracticeQuiz } from './PracticeQuiz'
-import { StudyDialog, type StudyView } from './StudyDialog'
 import { StudyEnd, StudyHeader, StudySide } from './StudyParts'
-import { sessionChoices, type Session } from './session'
+import { sessionChoices, stillToAsk, type Session } from './session'
 import { unlockFor } from './sound'
 import { buildLines } from './lines'
 import { answer, applyAnswers, countMoves, summarize, type Answer, type Outcome, type Progress } from './srs'
@@ -78,15 +77,14 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   }, [rep, color, settings.chapters])
   const deck = useMemo(() => atDepth(all, settings.maxMove), [all, settings.maxMove])
   const deepest = useMemo(() => all.reduce((n, item) => Math.max(n, item.move.moveNo), 1), [all])
+  const later = useMemo(() => stillToAsk(deck, progress, Date.now()), [deck, progress])
   const [running, setRunning] = useState<{ session: Session; id: number } | null>(() => {
     const session = quiz ? null : nextSession(deck, progress)
     return session && { session, id: 1 }
   })
-  const [study, setStudy] = useState<StudyView | null>(null)
 
   const run = (session: Session | null) => {
     setNotice(undefined)
-    setStudy(null)
     setRunning((prev) => session && { session, id: (prev?.id ?? 0) + 1 })
   }
   const start = (session: Session) => {
@@ -99,7 +97,6 @@ export function PracticeScreen({ color, doc, guard }: Props) {
     if (quiz) {
       setRunning(null)
       setNotice(undefined)
-      setStudy(null)
       window.scrollTo(0, 0)
     } else if (wasQuiz.current) {
       run(nextSession(deck, progress))
@@ -116,6 +113,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   useLayoutEffect(() => {
     window.scrollTo(0, 0)
   }, [running])
+  const noChapters = settings.chapters?.length === 0
 
   // A write may still be in flight even when the debounce queue is empty.
   const settingsWrite = useRef<Promise<boolean> | null>(null)
@@ -301,12 +299,11 @@ export function PracticeScreen({ color, doc, guard }: Props) {
     <>
       <section className="card drill-stats">
         <h2>Progress</h2>
-        <div className="counts" aria-live={running ? 'off' : 'polite'}>
-          <Count n={counts.due} label="due" tone="due" />
-          <Count n={counts.fresh} label="new" />
-          <Count n={counts.learned} label="up to date" tone="learned" />
-        </div>
-        <LearnBar counts={counts} />
+        <ProgressCounts live={!running} parts={[
+          { n: counts.due, label: 'due', tone: 'due' },
+          { n: counts.fresh, label: 'new' },
+          { n: counts.learned, label: 'up to date', tone: 'learned' },
+        ]} />
         {/* During a session, only when there is another kind to switch to. */}
         {running && choices.some(({ session }) => session.mode !== mode) && (
           <div className="row-actions session-actions">{startButtons(mode)}</div>
@@ -318,8 +315,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         )}
         {(resetElsewhere || conflict) && <p className="warn" role="status">{resetElsewhere || conflict}</p>}
       </section>
-      <details className="card live-settings" open>
-        <summary>Study settings</summary>
+      <Foldable className="card live-settings" title="Study settings" open>
         <div className="drill-settings">
           <TrainingControls
             settings={settings}
@@ -329,8 +325,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
             onReset={Object.keys(progress).length ? reset : undefined}
           />
         </div>
-      </details>
-      <MoveList deck={deck} progress={progress} rep={rep} onStudy={setStudy} onStart={start} />
+      </Foldable>
     </>
   )
   let page: React.ReactNode
@@ -349,7 +344,7 @@ export function PracticeScreen({ color, doc, guard }: Props) {
         onSave={saveBeforeLeaving}
         onExit={(message) => {
           flush()
-          setNotice(message)
+          setNotice(noChapters ? undefined : message)
           setRunning(null)
         }}
         onPractice={() => {
@@ -365,13 +360,13 @@ export function PracticeScreen({ color, doc, guard }: Props) {
       <div className="trainer" onPointerDownCapture={() => unlockFor(settings)}>
         <StudyHeader doc={doc} settings={settings} onSettings={changeSettings} />
         <main className="drill-grid">
-          <StudyEnd area="practice" color={color} settings={settings}>
+          <StudyEnd area="practice" color={color} settings={settings} rep={rep} later={later}>
             <h2 id="quiz-end-title" tabIndex={-1} ref={focusHeading}>
               {notice ? 'Session finished' : counts.total ? 'Nothing due right now' : 'No moves to study'}
             </h2>
             <p role="status">
               {notice ?? (counts.total ? Number.isFinite(counts.nextDue) ? `Next review ${timeAgo(counts.nextDue)}.` : 'No reviews due.'
-                : settings.chapters?.length === 0 ? 'Pick at least one chapter in Study settings.'
+                : noChapters ? 'Pick at least one chapter in Study settings.'
                 : `No moves for ${sideName(color)} at this depth.`)}
             </p>
             <div className="row-actions session-actions">
@@ -388,9 +383,6 @@ export function PracticeScreen({ color, doc, guard }: Props) {
   return (
     <DefaultsSeen.Provider value={defaultsSeen}>
       {page}
-      {study && (
-        <StudyDialog view={study} rep={rep} color={color} settings={settings} onClose={() => setStudy(null)} />
-      )}
     </DefaultsSeen.Provider>
   )
 }
@@ -398,12 +390,4 @@ export function PracticeScreen({ color, doc, guard }: Props) {
 function focusHeading(node: HTMLElement | null) {
   // A reattached heading must not take focus from the current result or move input.
   if (document.activeElement === document.body) node?.focus({ preventScroll: true })
-}
-
-function Count({ n, label, tone }: { n: number; label: string; tone?: 'due' | 'learned' }) {
-  return (
-    <span className={`count${tone ? ` ${tone}` : ''}`}>
-      <strong>{n.toLocaleString()}</strong> {label}
-    </span>
-  )
 }

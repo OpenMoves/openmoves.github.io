@@ -6,13 +6,11 @@ import { plural, timeAgo } from '../ui/format'
 import type { Exercise } from './deck'
 import { practiceLine } from './lines'
 import { pairedReview, type ReviewPick } from './pairedReview'
-import type { StartOverride } from './playback'
-import { countMoves, MAX_RETRY_GAP, pickNext, summarize, type Attempt, type Progress } from './srs'
+import { countMoves, MAX_RETRY_GAP, moveStatus, pickNext, summarize, type Attempt, type Progress } from './srs'
 
 export interface Session {
   mode: 'review' | 'learn' | 'extra' | 'target'
   items: Exercise[]
-  startOverride?: StartOverride
   /** A single unscored position from a game. Any prepared answer counts. */
   replies?: Exercise[]
 }
@@ -36,7 +34,7 @@ export function positionSession(prepared: RNode[]): Session {
       opponentForks: new Map(),
     }
   })
-  return { mode: 'target', items: [replies[0]], startOverride: 'skip', replies }
+  return { mode: 'target', items: [replies[0]], replies }
 }
 
 const REVIEW_SIZE = 10
@@ -112,6 +110,13 @@ export function sessionProgress(session: Session, history: Attempt[]) {
     } else retries.delete(item.key)
   }
   return { remaining, retries, completed: session.items.length - remaining.size }
+}
+
+/** The cards that are new or due, and those a session still has `remaining`. */
+export function stillToAsk(deck: Exercise[], progress: Progress, now: number, remaining: Iterable<string> = []): Set<string> {
+  const cards = new Set(remaining)
+  for (const { key } of deck) if (moveStatus(progress[key], now) !== 'learned') cards.add(key)
+  return cards
 }
 
 /** One pass for reviews and targeted practice. In learning, a demonstration or

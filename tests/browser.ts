@@ -31,8 +31,6 @@ function press(key: string) {
 
 function checkWidth() {
   check(document.documentElement.scrollWidth <= window.innerWidth, 'Page scrolls horizontally')
-  const dialog = document.querySelector('.study-dialog .dialog-inner')
-  if (dialog) check(dialog.scrollWidth <= dialog.clientWidth, 'Dialog scrolls horizontally')
 }
 
 function checkTools(active: string) {
@@ -193,30 +191,8 @@ async function run() {
   check(button('Add to my repertoire').classList.contains('primary'), 'Missing primary practice action')
   button('Add to my repertoire').click()
   await waitFor(() => document.querySelector('.session-actions'), 'Could not practice a single line')
-  const study = () => document.querySelector<HTMLDialogElement>('.study-dialog')
   const analysis = () => document.querySelector<HTMLElement>('main.game-page')
-  const visible = () => study()?.innerText ?? analysis()?.innerText ?? ''
-  button('Explore lines').focus()
-  button('Explore lines').click()
-  await waitFor(() => study()?.open, 'Missing explorer')
-  press('ArrowRight')
-  await waitFor(() => visible().includes('Source note.'), 'Missing source comment')
-  press('ArrowRight')
-  await waitFor(() => visible().includes('1…e5'), 'Missing opponent move')
-  press('ArrowLeft')
-  await waitFor(() => visible().includes('Source note.'), 'Did not return to the annotated move')
-  const explorer = study()!.querySelector('.study-grid')!
-  for (const key of nextKeys) {
-    check(sendKey(explorer, key), 'Study did not handle Next ' + key)
-    await waitFor(() => visible().includes('1…e5'), 'Study failed to advance')
-    check(button('Next →', explorer).disabled && !sendKey(explorer, key), 'Study skipped the end of the line')
-    press('ArrowLeft')
-    await waitFor(() => visible().includes('Source note.'), 'Lost study Back')
-  }
-  checkWidth()
-  study()!.close()
-  await waitFor(() => !study(), 'Explorer did not close')
-  check(document.activeElement === button('Explore lines'), 'Explorer did not return focus')
+  const visible = () => analysis()?.innerText ?? ''
 
   // Study's old Review mistakes link opens Review for this repertoire.
   const studyUrl = location.hash

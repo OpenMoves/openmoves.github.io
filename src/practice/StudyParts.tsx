@@ -6,6 +6,7 @@ import type { MouseEvent, ReactNode } from 'react'
 import type { EvalArea } from '../engine/evaluation'
 import type { PracticeDoc } from '../pages/actions'
 import { START_FEN, type Color } from '../pgn/types'
+import type { Repertoire } from '../repertoire'
 import { routeHref } from '../router'
 import type { PracticeSettings } from '../storage/slots'
 import { TrainingBoard } from '../board/TrainingBoard'
@@ -15,6 +16,7 @@ import { repertoireName, sideName } from '../ui/format'
 import { ModeSwitch } from '../ui/ModeSwitch'
 import { openReplace } from '../ui/SlotCard'
 import { Warnings } from '../ui/Warnings'
+import { MovesCard, useExplore } from './ExploreLines'
 import { playMove, stopSounds, unlockAudio } from './sound'
 
 type Follow = (event: MouseEvent<HTMLAnchorElement>) => void
@@ -52,20 +54,33 @@ export function StudySide({ doc, practice, onMode, children }: {
   )
 }
 
-/** The starting position, with what to do next beside it. */
-export function StudyEnd({ area, color, settings, children }: {
-  area: EvalArea; color: Color; settings: PracticeSettings; children: ReactNode
+/** The starting position, with what to do next beside it. With `rep` you can look around from there. */
+export function StudyEnd({ area, color, settings, rep, later, children }: {
+  area: EvalArea; color: Color; settings: PracticeSettings; rep?: Repertoire; later?: ReadonlySet<string>; children: ReactNode
 }) {
+  const chapter = settings.chapters?.[0] ?? 0
+  const start = rep?.nodeOf.get(rep.games[chapter].root)!.pos
+  const explore = useExplore({ rep: rep ?? null, chapter, start, steps: [], later, settings })
+  const fen = rep ? explore.fen : START_FEN
   return (
     <>
       <section className="drill-board">
-        <EvalFrame area={area} fen={START_FEN} orientation={color}>
-          <TrainingBoard fen={START_FEN} color={color} settings={settings}
-            label={`Starting position · ${sideName(color)} at bottom`} />
+        <EvalFrame area={area} fen={fen} orientation={color}>
+          <TrainingBoard fen={fen} color={color} settings={settings} last={explore.last} enabled={!!rep} playBoth
+            onPlay={rep && explore.play} label={`${explore.title} · ${sideName(color)} at bottom`} />
         </EvalFrame>
+        {explore.looking && (
+          <>
+            {explore.nav(<button className="link" onClick={explore.reset}>Back to learning</button>)}
+            <div className="drill-path"><span>{explore.path}</span></div>
+          </>
+        )}
       </section>
-      <BoardPanel area={area} fen={START_FEN}>
-        <section className="card drill-task quiz-end" aria-labelledby="quiz-end-title">{children}</section>
+      <BoardPanel area={area} fen={fen}>
+        {explore.looking ? explore.card : (
+          <section className="card drill-task quiz-end" aria-labelledby="quiz-end-title">{children}</section>
+        )}
+        {rep && <MovesCard>{explore.tree}</MovesCard>}
       </BoardPanel>
     </>
   )

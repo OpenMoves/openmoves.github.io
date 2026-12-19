@@ -24,17 +24,6 @@ const at = (san: string) => deck.find((item) => item.move.san === san)!
 const last = deck.find((item) => item.ply === 8)!
 
 describe('review replay', () => {
-  it.each([true, false])('applies a Browse moves choice to one question only (new: %s)', (firstTime) => {
-    const preferences = { newMoveStart: 'watch', replayScope: 'last' } as const
-    const from = reviewStart(last, null, preferences.replayScope)
-    expect(planTurns(last, firstTime, from, preferences, 'skip')).toMatchObject([{ ply: last.ply, playback: null }])
-    expect(planTurns(last, firstTime, from, preferences, 'play').map((turn) => turn.ply)).toEqual([0, 2, 4, 6, 8])
-    expect(planTurns(last, firstTime, from, preferences)[0].playback).toEqual({
-      kind: 'replay',
-      ply: firstTime ? 0 : from,
-    })
-  })
-
   it('chooses independently how to reach new moves and reviews', () => {
     const settings = { newMoveStart: 'watch', replayScope: 'play' } as const
     const from = reviewStart(last, null, settings.replayScope)

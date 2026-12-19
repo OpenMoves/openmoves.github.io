@@ -10,8 +10,6 @@ export function playbackSpeed(saved?: number): number {
 }
 
 export type ReplayScope = 'full' | 'last' | 'two' | 'play' | 'skip'
-/** A choice in Browse moves applies only to the selected question. */
-export type StartOverride = 'play' | 'skip'
 
 export const PAUSES = [170, 340, 700, 1100]
 export const ADVANCE_DELAYS = [500, 1000, 2000, 3000, 5000]
@@ -91,9 +89,8 @@ export function planTurns(
   firstTime: boolean,
   replayFrom: number | null,
   settings: Pick<PracticeSettings, 'newMoveStart' | 'replayScope'> = {},
-  startOverride?: StartOverride,
 ): Turn[] {
-  const mode = startOverride ?? (firstTime ? (settings.newMoveStart ?? 'play') : settings.replayScope)
+  const mode = firstTime ? (settings.newMoveStart ?? 'play') : settings.replayScope
   if (mode !== 'play') {
     const from = mode === 'skip' || item.ply === 0 ? null : firstTime ? 0 : replayFrom
     return [{ ...item, playback: from == null ? null : { kind: 'replay', ply: from } }]

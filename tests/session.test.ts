@@ -41,7 +41,6 @@ describe('session boundaries', () => {
   it('offers one direct position with every prepared reply even with all chapters filtered out', () => {
     const rep = buildRepertoire(parsePgn('1.e4 e5 2.Nf3 *\n[Event "Other"]\n1.e4 e5 2.Nc3 *').games)
     const session = positionSession(rep.positions[2].moves)
-    expect(session.startOverride).toBe('skip')
     expect(session.items).toHaveLength(1)
     expect(session.replies?.map((r) => [r.move.san, r.chapter, r.position.id])).toEqual([
       ['Nf3', 0, 2],
@@ -131,7 +130,7 @@ describe('session boundaries', () => {
   })
 
   it('finishes targeted and extra practice without extending or advancing early dates', () => {
-    const target: Session = { mode: 'target', items: [deck[12]], startOverride: 'skip' }
+    const target: Session = { mode: 'target', items: [deck[12]] }
     expect(run(target, {}, 'learned')).toEqual(target.items)
     const progress = Object.fromEntries(deck.map((item) => [item.key, answer(undefined, 'right', 1)]))
     const [{ session }] = sessionChoices(deck, progress, now)
